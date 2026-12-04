@@ -76,17 +76,33 @@ interface PortfolioDao {
     @Query("SELECT * FROM portfolios WHERE id = :id LIMIT 1") suspend fun getPortfolio(id: String): PortfolioEntity?
     @Insert suspend fun insertInstrument(instrument: InstrumentEntity)
     @Query("SELECT * FROM instruments WHERE symbol = :symbol AND currency = :currency LIMIT 1") suspend fun findInstrument(symbol: String, currency: String): InstrumentEntity?
+    @Query("SELECT * FROM instruments WHERE id = :id LIMIT 1") suspend fun getInstrument(id: String): InstrumentEntity?
     @Insert suspend fun insertLedgerEvent(event: LedgerEventEntity)
     @Query("SELECT * FROM ledger_events WHERE portfolioId = :portfolioId ORDER BY occurredAtEpochMillis, id") suspend fun getLedgerEvents(portfolioId: String): List<LedgerEventEntity>
 
     /**
      * Validates the complete portfolio ledger and appends the event atomically.
-     * The transaction prevents two concurrent writers from validating against
-     * the same stale projection and then both spending the same cash balance.
+     * Instrument currency is checked against the event before projecting it.
      */
     @Transaction
     suspend fun appendValidatedLedgerEvent(event: LedgerEventEntity) {
         require(event.id.isNotBlank() && event.portfolioId.isNotBlank()) { "Event and portfolio IDs are required" }
+        val type = LedgerType.valueOf(event.type)
+        when (type) {
+            LedgerType.BUY, LedgerType.SELL -> {
+                val instrumentId = event.instrumentId
+                    ?: throw IllegalArgumentException("$type requires an instrument")
+                val instrument = getInstrument(instrumentId)
+                    ?: throw IllegalArgumentException("Unknown instrument: $instrumentId")
+                require(instrument.currency == event.currency) {
+                    "Event currency must match instrument currency"
+                }
+            }
+            LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> require(event.instrumentId == null) {
+                "$type cannot reference an instrument"
+            }
+        }
+
         val current = getLedgerEvents(event.portfolioId).map { it.toDomainEvent() }
         LedgerProjector.project(current + event.toDomainEvent())
         insertLedgerEvent(event)
