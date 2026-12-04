@@ -16,6 +16,8 @@ val releaseSigningPartiallyConfigured =
 require(!releaseSigningPartiallyConfigured) {
     "Release signing requires ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
 }
+val configuredVersionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+require(configuredVersionCode > 0) { "VERSION_CODE must be a positive integer." }
 
 android {
     namespace = "com.aportiq.app"
@@ -25,9 +27,8 @@ android {
         applicationId = "com.aportiq.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+        versionCode = configuredVersionCode
         versionName = System.getenv("VERSION_NAME") ?: "0.1.0"
-        require(versionCode > 0) { "VERSION_CODE must be a positive integer." }
     }
 
     signingConfigs {
