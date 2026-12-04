@@ -17,8 +17,19 @@ class LedgerProjectorTest {
         val result = LedgerProjector.project(events)
         assertEquals(0, result.cashByCurrency["EUR"]!!.compareTo(d("693")))
         assertEquals(0, result.positions["ABC"]!!.quantity.compareTo(d("2.5")))
-        // Weighted acquisition cost: (202 + 153) / 3 = 118.333...; sale does not change unit cost.
         assertEquals(0, result.positions["ABC"]!!.averageCost.compareTo(d("118.3333333333333333")))
+    }
+
+    @Test fun sameTimestampEventsRetainStableInputOrder() {
+        val events = listOf(
+            LedgerEvent(LedgerType.DEPOSIT, "EUR", d("10"), occurredAtEpochMillis = 100),
+            LedgerEvent(LedgerType.BUY, "EUR", d("-10"), "ABC", d("1"), d("10"), d("0"), 100)
+        )
+
+        val result = LedgerProjector.project(events)
+
+        assertEquals(0, result.cashByCurrency["EUR"]!!.compareTo(d("0")))
+        assertEquals(0, result.positions["ABC"]!!.quantity.compareTo(d("1")))
     }
 
     @Test fun rejectsOverselling() {
@@ -32,6 +43,7 @@ class LedgerProjectorTest {
             fail("Expected oversell rejection")
         } catch (_: LedgerException) { }
     }
+
     @Test fun rejectsWithdrawalThatWouldOverdrawCash() {
         val events = listOf(
             LedgerEvent(LedgerType.DEPOSIT, "EUR", d("20"), occurredAtEpochMillis = 1),
@@ -52,5 +64,26 @@ class LedgerProjectorTest {
             LedgerProjector.project(events)
             fail("Expected insufficient cash rejection")
         } catch (_: LedgerException) { }
+    }
+
+    @Test fun rejectsNegativeFees() {
+        val event = LedgerEvent(
+            LedgerType.DEPOSIT, "EUR", d("20"), fee = d("-1"), occurredAtEpochMillis = 1
+        )
+        try {
+            LedgerProjector.project(listOf(event))
+            fail("Expected negative fee rejection")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun exactDecimalValuesAreNotConvertedThroughBinaryFloatingPoint() {
+        val result = LedgerProjector.project(
+            listOf(
+                LedgerEvent(LedgerType.DEPOSIT, "EUR", d("0.30"), occurredAtEpochMillis = 1),
+                LedgerEvent(LedgerType.BUY, "EUR", d("-0.30"), "ABC", d("3"), d("0.10"), d("0"), 2)
+            )
+        )
+        assertEquals(0, result.cashByCurrency["EUR"]!!.compareTo(d("0")))
+        assertEquals(0, result.positions["ABC"]!!.averageCost.compareTo(d("0.10")))
     }
 }
