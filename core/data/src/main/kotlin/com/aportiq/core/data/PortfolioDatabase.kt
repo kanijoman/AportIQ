@@ -4,8 +4,6 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.TypeConverter
-import androidx.room.TypeConverters
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import androidx.room.Index
@@ -72,6 +70,7 @@ interface PortfolioDao {
     @Query("SELECT * FROM portfolios ORDER BY createdAtEpochMillis DESC") fun observePortfolios(): Flow<List<PortfolioEntity>>
     @Query("SELECT * FROM portfolios WHERE id = :id LIMIT 1") suspend fun getPortfolio(id: String): PortfolioEntity?
     @Insert suspend fun insertInstrument(instrument: InstrumentEntity)
+    @Query("SELECT * FROM instruments WHERE symbol = :symbol AND currency = :currency LIMIT 1") suspend fun findInstrument(symbol: String, currency: String): InstrumentEntity?
     @Insert suspend fun insertLedgerEvent(event: LedgerEventEntity)
     @Query("SELECT * FROM ledger_events WHERE portfolioId = :portfolioId ORDER BY occurredAtEpochMillis, id") suspend fun getLedgerEvents(portfolioId: String): List<LedgerEventEntity>
 }
