@@ -4,7 +4,7 @@ Documento operativo para asistentes de desarrollo. Mantenerlo breve: describe re
 
 ## Identidad y estado
 
-AportIQ es una herramienta privada para análisis y gestión asistida de inversiones, inicialmente para uso personal y un grupo reducido. Universo a estudiar: acciones y exposición a metales. Estado: definición/diseño; no asumir estrategias validadas ni integración de broker real.
+AportIQ es una herramienta privada para análisis y gestión asistida de inversiones. La primera versión es monousuario por instancia: un propietario puede gestionar varias carteras y sus cuentas de broker; no hay usuarios adicionales, invitaciones ni roles internos. Cada usuario que la utilice tendrá su propia instancia. Universo a estudiar: acciones y exposición a metales. Estado: definición/diseño; no asumir estrategias validadas ni integración de broker real.
 
 ## Mapa documental
 
