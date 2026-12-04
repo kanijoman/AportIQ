@@ -29,7 +29,11 @@ AportIQ nace como una aplicación de uso personal y, eventualmente, de un grupo 
 
 El universo inicial comprende acciones y metales. Se investigarán vehículos negociables concretos (acciones, ETF/ETC u otros instrumentos disponibles), sin asumir que una referencia spot sea directamente invertible. EOD será el candidato natural para la primera operativa; intradía queda como posible evolución condicionada a datos, costes, latencia, liquidez y validación.
 
-## Foundation Android\n\nLa implementación inicial se desarrolla en la rama [`feature/foundation-android`](https://github.com/kanijoman/AportIQ/tree/feature/foundation-android). El estado, módulos, modelo Room y tareas pendientes están descritos en [docs/FOUNDATION.md](docs/FOUNDATION.md). El proyecto aún no se considera validado hasta completar la compilación y las pruebas en CI.\n\n## Documentación
+## Foundation Android
+
+La implementación inicial se desarrolla en la rama [`feature/foundation-android`](https://github.com/kanijoman/AportIQ/tree/feature/foundation-android). El estado, módulos, modelo Room y tareas pendientes están descritos en [docs/FOUNDATION.md](docs/FOUNDATION.md). El proyecto aún no se considera validado hasta completar la compilación y las pruebas en CI.
+
+## Documentación
 
 | Documento | Contenido |
 |---|---|
