@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -62,7 +64,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 Scaffold { padding ->
-                    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("AportIQ", style = MaterialTheme.typography.headlineMedium)
                         Text("Foundation 0.1 · Libro contable local")
 
@@ -130,6 +132,7 @@ class MainActivity : ComponentActivity() {
                                         ))
                                     }.onSuccess {
                                         message = "Operación registrada"
+                                        ledgerRevision++
                                         symbol = ""; quantity = ""; price = ""; fee = "0"; cashFlow = ""
                                     }.onFailure { message = it.message ?: "No se pudo registrar la operación" }
                                 }
