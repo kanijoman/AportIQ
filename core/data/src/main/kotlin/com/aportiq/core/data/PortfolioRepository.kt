@@ -1,0 +1,33 @@
+package com.aportiq.core.data
+
+import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+
+class PortfolioRepository(private val dao: PortfolioDao) {
+    fun observePortfolios(): Flow<List<PortfolioEntity>> = dao.observePortfolios()
+
+    suspend fun createPortfolio(name: String, baseCurrency: String) {
+        require(name.isNotBlank()) { "Portfolio name is required" }
+        require(baseCurrency.matches(Regex("[A-Z]{3}"))) { "Currency must be ISO 4217 code" }
+        dao.insertPortfolio(PortfolioEntity(UUID.randomUUID().toString(), name.trim(), baseCurrency, System.currentTimeMillis()))
+    }
+
+    suspend fun getOrCreateInstrument(symbol: String, currency: String): InstrumentEntity {
+        val normalized = symbol.trim().uppercase()
+        require(normalized.isNotBlank()) { "Instrument symbol is required" }
+        require(currency.matches(Regex("[A-Z]{3}"))) { "Invalid currency" }
+        return dao.findInstrument(normalized, currency) ?: InstrumentEntity(
+            id = UUID.randomUUID().toString(), symbol = normalized, name = normalized,
+            currency = currency, assetType = "EQUITY"
+        ).also { dao.insertInstrument(it) }
+    }
+
+    suspend fun appendEvent(event: LedgerEventEntity) {
+        require(event.id.isNotBlank() && event.portfolioId.isNotBlank())
+        require(event.cashAmount.toBigDecimalOrNull() != null) { "Invalid cash amount" }
+        require(event.quantity.toBigDecimalOrNull() != null && event.unitPrice.toBigDecimalOrNull() != null && event.fee.toBigDecimalOrNull() != null)
+        dao.insertLedgerEvent(event)
+    }
+
+    suspend fun ledgerEvents(portfolioId: String): List<LedgerEventEntity> = dao.getLedgerEvents(portfolioId)
+}

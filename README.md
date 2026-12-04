@@ -4,7 +4,7 @@
 
 AportIQ nace como una aplicación de uso personal y, eventualmente, de un grupo reducido de personas de confianza. Su objetivo es analizar mercados, gestionar varias carteras, evaluar estrategias y preparar operaciones con controles explícitos. No se plantea inicialmente como producto comercial.
 
-> **Estado del proyecto:** definición y diseño inicial. No existe todavía una estrategia validada ni ejecución real conectada a un broker. Toda estrategia deberá demostrar su comportamiento antes de utilizar capital real.
+> **Estado del proyecto:** arquitectura y dominio v0.1 cerrados; implementación inicial de Foundation Android en curso. No existe todavía una estrategia validada ni ejecución real conectada a un broker. Toda estrategia deberá demostrar su comportamiento antes de utilizar capital real.
 
 ## Objetivos
 
@@ -28,6 +28,10 @@ AportIQ nace como una aplicación de uso personal y, eventualmente, de un grupo 
 ## Alcance inicial a estudiar
 
 El universo inicial comprende acciones y metales. Se investigarán vehículos negociables concretos (acciones, ETF/ETC u otros instrumentos disponibles), sin asumir que una referencia spot sea directamente invertible. EOD será el candidato natural para la primera operativa; intradía queda como posible evolución condicionada a datos, costes, latencia, liquidez y validación.
+
+## Foundation Android
+
+La implementación inicial se desarrolla en la rama [`feature/foundation-android`](https://github.com/kanijoman/AportIQ/tree/feature/foundation-android). El estado, módulos, modelo Room y tareas pendientes están descritos en [docs/FOUNDATION.md](docs/FOUNDATION.md). El proyecto aún no se considera validado hasta completar la compilación y las pruebas en CI.
 
 ## Documentación
 
