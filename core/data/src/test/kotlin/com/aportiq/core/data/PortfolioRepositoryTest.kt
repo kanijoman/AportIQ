@@ -91,6 +91,35 @@ class PortfolioRepositoryTest {
     }
 
     @Test
+    fun rejectsInstrumentCurrencyMismatchWithoutPersistingEvent() = runBlocking {
+        repository.createPortfolio("Multidivisa", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+        val usdInstrument = repository.getOrCreateInstrument("USD1", "USD")
+        repository.appendEvent(
+            LedgerEventEntity(
+                id = "deposit-eur", portfolioId = portfolio.id, instrumentId = null,
+                type = "DEPOSIT", currency = "EUR", quantity = "0", unitPrice = "0",
+                fee = "0", cashAmount = "100", occurredAtEpochMillis = 1
+            )
+        )
+
+        try {
+            repository.appendEvent(
+                LedgerEventEntity(
+                    id = "buy-wrong-currency", portfolioId = portfolio.id, instrumentId = usdInstrument.id,
+                    type = "BUY", currency = "EUR", quantity = "1", unitPrice = "10",
+                    fee = "0", cashAmount = "-10", occurredAtEpochMillis = 2
+                )
+            )
+            fail("Expected instrument currency mismatch")
+        } catch (_: IllegalArgumentException) {
+            // The event is rejected before the ledger projection is changed.
+        }
+
+        assertEquals(listOf("deposit-eur"), repository.ledgerEvents(portfolio.id).map { it.id })
+    }
+
+    @Test
     fun rejectsEventsForUnknownPortfolios() = runBlocking {
         try {
             repository.appendEvent(

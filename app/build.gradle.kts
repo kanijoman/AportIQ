@@ -3,16 +3,60 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+val releaseSigningValues = listOf(
+    System.getenv("ANDROID_KEYSTORE_PATH").orEmpty(),
+    System.getenv("ANDROID_KEYSTORE_PASSWORD").orEmpty(),
+    System.getenv("ANDROID_KEY_ALIAS").orEmpty(),
+    System.getenv("ANDROID_KEY_PASSWORD").orEmpty()
+)
+val releaseSigningConfigured = releaseSigningValues.all(String::isNotBlank)
+val releaseSigningPartiallyConfigured =
+    releaseSigningValues.any(String::isNotBlank) && !releaseSigningConfigured
+require(!releaseSigningPartiallyConfigured) {
+    "Release signing requires ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD."
+}
+val configuredVersionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+require(configuredVersionCode > 0) { "VERSION_CODE must be a positive integer." }
+
 android {
     namespace = "com.aportiq.app"
     compileSdk = 36
-    defaultConfig { applicationId = "com.aportiq.app"; minSdk = 26; targetSdk = 36; versionCode = 1; versionName = "0.1.0" }
+
+    defaultConfig {
+        applicationId = "com.aportiq.app"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = configuredVersionCode
+        versionName = System.getenv("VERSION_NAME") ?: "0.1.0"
+    }
+
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH")!!)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
 }
+
 dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:data"))
