@@ -2,7 +2,7 @@
 
 ## Estado
 
-Scaffold inicial en la rama `feature/foundation-android`. Esta entrega establece Gradle, módulos, el primer modelo Room y una pantalla mínima de alta de carteras. No debe considerarse todavía una contabilidad validada ni una versión lista para producción.
+Scaffold inicial en la rama `feature/foundation-android`. Esta entrega establece Gradle, módulos, el primer modelo Room y una pantalla mínima para crear carteras y registrar aportaciones, retiradas, compras y ventas, con consulta de efectivo y posiciones proyectadas. No debe considerarse todavía una contabilidad validada ni una versión lista para producción.
 
 ## Módulos
 
@@ -29,6 +29,6 @@ Abrir la raíz del repositorio en Android Studio con JDK 17 y Android SDK Platfo
 - Completar el wrapper Gradle con la versión elegida desde Android Studio o con `gradle wrapper`.
 - Generar y versionar el esquema Room exportado.
 - Añadir migraciones explícitas y pruebas instrumentadas de persistencia.
-- Completar alta de instrumentos y registro de eventos desde UI.
-- Ampliar las pruebas del motor contable: comisiones, errores, movimientos de efectivo, orden estable, reversos y redondeos.
+- Ampliar las pruebas del motor contable: orden estable, reversos, precisión y redondeos.
+- Añadir pruebas instrumentadas de persistencia, relaciones y restricciones.
 - Ejecutar build y tests en entorno Android SDK real; este scaffold no se declara compilado hasta disponer de esa evidencia.
