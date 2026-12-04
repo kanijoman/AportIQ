@@ -6,6 +6,7 @@ import org.junit.Test
 
 class LedgerProjectorTest {
     private fun d(value: String) = BigDecimal(value)
+
     @Test fun buysAndPartialSalesPreserveWeightedAverageCost() {
         val events = listOf(
             LedgerEvent(LedgerType.DEPOSIT, "EUR", d("1000"), occurredAtEpochMillis = 1),
@@ -16,14 +17,19 @@ class LedgerProjectorTest {
         val result = LedgerProjector.project(events)
         assertEquals(0, result.cashByCurrency["EUR"]!!.compareTo(d("693")))
         assertEquals(0, result.positions["ABC"]!!.quantity.compareTo(d("2.5")))
-        assertEquals(0, result.positions["ABC"]!!.averageCost.compareTo(d("121.2")))
+        // Weighted acquisition cost: (202 + 153) / 3 = 118.333...; sale does not change unit cost.
+        assertEquals(0, result.positions["ABC"]!!.averageCost.compareTo(d("118.3333333333333333")))
     }
+
     @Test fun rejectsOverselling() {
         val events = listOf(
             LedgerEvent(LedgerType.DEPOSIT, "EUR", d("100"), occurredAtEpochMillis = 1),
             LedgerEvent(LedgerType.BUY, "EUR", d("-50"), "ABC", d("1"), d("50"), d("0"), 2),
             LedgerEvent(LedgerType.SELL, "EUR", d("10"), "ABC", d("2"), d("5"), d("0"), 3)
         )
-        try { LedgerProjector.project(events); fail("Expected oversell rejection") } catch (_: LedgerException) { }
+        try {
+            LedgerProjector.project(events)
+            fail("Expected oversell rejection")
+        } catch (_: LedgerException) { }
     }
 }
