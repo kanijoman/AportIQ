@@ -137,7 +137,8 @@ class MainActivity : ComponentActivity() {
                                     }.onFailure { message = it.message ?: "No se pudo registrar la operación" }
                                 }
                             }, enabled = selected != null) { Text("Registrar operación") }
-                            Text("Estado contable", style = MaterialTheme.typography.titleSmall)\n                            Text(ledgerSummary, style = MaterialTheme.typography.bodyMedium)
+                            Text("Estado contable", style = MaterialTheme.typography.titleSmall)
+                            Text(ledgerSummary, style = MaterialTheme.typography.bodyMedium)
                         }
                         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                     }
