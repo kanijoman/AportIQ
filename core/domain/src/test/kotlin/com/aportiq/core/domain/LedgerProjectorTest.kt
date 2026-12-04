@@ -1,0 +1,29 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import org.junit.Assert.*
+import org.junit.Test
+
+class LedgerProjectorTest {
+    private fun d(value: String) = BigDecimal(value)
+    @Test fun buysAndPartialSalesPreserveWeightedAverageCost() {
+        val events = listOf(
+            LedgerEvent(LedgerType.DEPOSIT, "EUR", d("1000"), occurredAtEpochMillis = 1),
+            LedgerEvent(LedgerType.BUY, "EUR", d("-202"), "ABC", d("2"), d("100"), d("2"), 2),
+            LedgerEvent(LedgerType.BUY, "EUR", d("-153"), "ABC", d("1"), d("150"), d("3"), 3),
+            LedgerEvent(LedgerType.SELL, "EUR", d("48"), "ABC", d("0.5"), d("100"), d("2"), 4)
+        )
+        val result = LedgerProjector.project(events)
+        assertEquals(0, result.cashByCurrency["EUR"]!!.compareTo(d("693")))
+        assertEquals(0, result.positions["ABC"]!!.quantity.compareTo(d("2.5")))
+        assertEquals(0, result.positions["ABC"]!!.averageCost.compareTo(d("121.2")))
+    }
+    @Test fun rejectsOverselling() {
+        val events = listOf(
+            LedgerEvent(LedgerType.DEPOSIT, "EUR", d("100"), occurredAtEpochMillis = 1),
+            LedgerEvent(LedgerType.BUY, "EUR", d("-50"), "ABC", d("1"), d("50"), d("0"), 2),
+            LedgerEvent(LedgerType.SELL, "EUR", d("10"), "ABC", d("2"), d("5"), d("0"), 3)
+        )
+        try { LedgerProjector.project(events); fail("Expected oversell rejection") } catch (_: LedgerException) { }
+    }
+}
