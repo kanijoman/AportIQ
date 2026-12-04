@@ -58,3 +58,7 @@ No añadir al repositorio credenciales de broker, tokens, extractos, saldos real
 ## Aviso
 
 AportIQ es una herramienta personal de análisis y gestión. Sus cálculos y señales no garantizan resultados ni sustituyen el criterio del titular. Antes de cualquier operación real deben verificarse el software, los datos, los costes, los controles de riesgo y las condiciones del broker. La decisión final de inversión corresponde siempre al usuario.
+
+## Backlog
+
+El seguimiento del trabajo se realiza en [GitHub Issues](https://github.com/kanijoman/AportIQ/issues), organizado por fases y prioridades.
