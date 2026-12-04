@@ -1,8 +1,16 @@
 # Carteras, posiciones y ledger
 
-## Modelo de cartera
+## Modelo de instancia y propiedad
 
-Cada cartera tendrá propietario, nombre, moneda base, estado, permisos y política de riesgo. Los usuarios/miembros solo accederán a las carteras autorizadas. Separación por titular es requisito, incluso en una instancia compartida.
+AportIQ funciona inicialmente como **una instancia por propietario**. Una instancia tiene un único propietario y puede contener varias carteras independientes, todas pertenecientes a esa persona. Cada usuario que utilice AportIQ tendrá su propia instancia y sus propios datos y credenciales.
+
+No se implementan en el MVP usuarios adicionales, invitaciones, carteras compartidas ni roles dentro de una instancia. Monousuario no significa desprotegido: el acceso a una instancia remota y sus secretos deben protegerse en función del modo de despliegue.
+
+## Carteras y cuentas de broker
+
+Una cartera representa una unidad lógica de inversión y seguimiento, con nombre, moneda base, estado y política de riesgo. El propietario puede separar, por ejemplo, estrategias, objetivos, horizontes o grupos de activos en carteras diferentes.
+
+Una cuenta de broker es la cuenta externa donde se mantienen efectivo, instrumentos y órdenes. No debe suponerse que una cartera equivale siempre a una cuenta de broker: una cuenta podría alimentar varias carteras virtuales, o una cartera podría consolidar posiciones de más de una cuenta, si el modelo operativo lo requiere. Esta relación deberá definirse antes de implementar la reconciliación.
 
 ## Libro de operaciones como fuente de verdad
 
@@ -27,8 +35,8 @@ Usar decimales exactos para importes, cantidades y precios; nunca float binario 
 
 ## Reconciliación
 
-Contrastar posiciones, efectivo, órdenes y fills con fuentes externas (extractos/API). Las discrepancias deben quedar visibles y bloquear nuevas operaciones sensibles hasta resolverlas. Mantener historial de ajustes y su autor/razón.
+Contrastar posiciones, efectivo, órdenes y fills con fuentes externas (extractos/API). Las discrepancias deben quedar visibles y bloquear nuevas operaciones sensibles hasta resolverlas. Mantener historial de ajustes y su razón.
 
-## Acceso multiusuario
+## Evolución futura
 
-AportIQ tendrá identidades individuales para cada usuario. El acceso a los datos se concede por cartera: una persona solo puede consultar o gestionar las carteras a las que haya sido autorizada. Esta restricción debe aplicarse en backend y persistencia, también ante peticiones directas, y comprobarse con pruebas de aislamiento. La tecnología de autenticación y la matriz concreta de roles/permisos se decidirán en arquitectura y diseño del modelo de dominio.
+El modelo puede incorporar más de un usuario o titular en el futuro, pero no debe introducir ahora tablas, roles, invitaciones ni políticas de autorización que no sean necesarias para la instancia monousuario. Priorizar la separación correcta entre propietario, cuentas de broker, carteras y eventos financieros.
