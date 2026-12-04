@@ -78,15 +78,22 @@ interface PortfolioDao {
     @Query("SELECT * FROM instruments WHERE symbol = :symbol AND currency = :currency LIMIT 1") suspend fun findInstrument(symbol: String, currency: String): InstrumentEntity?
     @Query("SELECT * FROM instruments WHERE id = :id LIMIT 1") suspend fun getInstrument(id: String): InstrumentEntity?
     @Insert suspend fun insertLedgerEvent(event: LedgerEventEntity)
-    @Query("SELECT * FROM ledger_events WHERE portfolioId = :portfolioId ORDER BY occurredAtEpochMillis, id") suspend fun getLedgerEvents(portfolioId: String): List<LedgerEventEntity>
+    @Query("SELECT * FROM ledger_events WHERE id = :id LIMIT 1") suspend fun getLedgerEvent(id: String): LedgerEventEntity?
+    @Query("SELECT * FROM ledger_events WHERE reversesEventId = :eventId LIMIT 1") suspend fun getReversalFor(eventId: String): LedgerEventEntity?
+    @Query("SELECT * FROM ledger_events WHERE portfolioId = :portfolioId ORDER BY occurredAtEpochMillis, rowid")
+    suspend fun getLedgerEvents(portfolioId: String): List<LedgerEventEntity>
 
     /**
      * Validates the complete portfolio ledger and appends the event atomically.
-     * Instrument currency is checked against the event before projecting it.
+     * A compensating event must exactly mirror one existing event and may only
+     * reverse it once. Projection validates the resulting effective history.
      */
     @Transaction
     suspend fun appendValidatedLedgerEvent(event: LedgerEventEntity) {
         require(event.id.isNotBlank() && event.portfolioId.isNotBlank()) { "Event and portfolio IDs are required" }
+        require(getPortfolio(event.portfolioId) != null) { "Unknown portfolio: ${event.portfolioId}" }
+        require(getLedgerEvent(event.id) == null) { "Duplicate ledger event ID: ${event.id}" }
+
         val type = LedgerType.valueOf(event.type)
         when (type) {
             LedgerType.BUY, LedgerType.SELL -> {
@@ -101,6 +108,29 @@ interface PortfolioDao {
             LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> require(event.instrumentId == null) {
                 "$type cannot reference an instrument"
             }
+        }
+
+        event.reversesEventId?.let { targetId ->
+            require(targetId.isNotBlank()) { "Reversal target ID is required" }
+            val original = getLedgerEvent(targetId)
+                ?: throw IllegalArgumentException("Unknown reversal target: $targetId")
+            require(original.portfolioId == event.portfolioId) {
+                "A reversal must belong to the original portfolio"
+            }
+            require(original.reversesEventId == null) { "A reversal cannot reverse another reversal" }
+            require(getReversalFor(targetId) == null) { "Event $targetId has already been reversed" }
+            require(event.occurredAtEpochMillis >= original.occurredAtEpochMillis) {
+                "Reversal cannot predate its original event"
+            }
+            require(
+                event.type == original.type &&
+                    event.currency == original.currency &&
+                    BigDecimal(event.cashAmount).compareTo(BigDecimal(original.cashAmount)) == 0 &&
+                    event.instrumentId == original.instrumentId &&
+                    BigDecimal(event.quantity).compareTo(BigDecimal(original.quantity)) == 0 &&
+                    BigDecimal(event.unitPrice).compareTo(BigDecimal(original.unitPrice)) == 0 &&
+                    BigDecimal(event.fee).compareTo(BigDecimal(original.fee)) == 0
+            ) { "A compensating event must preserve the original economic fields" }
         }
 
         val current = getLedgerEvents(event.portfolioId).map { it.toDomainEvent() }
@@ -118,6 +148,8 @@ private fun LedgerEventEntity.toDomainEvent() = LedgerEvent(
     unitPrice = BigDecimal(unitPrice),
     fee = BigDecimal(fee),
     occurredAtEpochMillis = occurredAtEpochMillis,
+    id = id,
+    reversesEventId = reversesEventId
 )
 
 @Database(
