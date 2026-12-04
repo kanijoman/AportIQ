@@ -23,10 +23,13 @@ class PortfolioRepository(private val dao: PortfolioDao) {
     }
 
     suspend fun appendEvent(event: LedgerEventEntity) {
-        require(event.id.isNotBlank() && event.portfolioId.isNotBlank())
+        require(event.id.isNotBlank() && event.portfolioId.isNotBlank()) { "Event and portfolio IDs are required" }
+        require(event.currency.matches(Regex("[A-Z]{3}"))) { "Invalid currency" }
         require(event.cashAmount.toBigDecimalOrNull() != null) { "Invalid cash amount" }
-        require(event.quantity.toBigDecimalOrNull() != null && event.unitPrice.toBigDecimalOrNull() != null && event.fee.toBigDecimalOrNull() != null)
-        dao.insertLedgerEvent(event)
+        require(event.quantity.toBigDecimalOrNull() != null) { "Invalid quantity" }
+        require(event.unitPrice.toBigDecimalOrNull() != null) { "Invalid unit price" }
+        require(event.fee.toBigDecimalOrNull() != null) { "Invalid fee" }
+        dao.appendValidatedLedgerEvent(event)
     }
 
     suspend fun ledgerEvents(portfolioId: String): List<LedgerEventEntity> = dao.getLedgerEvents(portfolioId)

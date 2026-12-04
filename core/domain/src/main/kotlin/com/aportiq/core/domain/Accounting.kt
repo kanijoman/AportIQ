@@ -35,6 +35,9 @@ class LedgerException(message: String) : IllegalArgumentException(message)
  * positive for deposits/sales, negative for withdrawals/purchases.
  * BUY cashAmount must equal -(quantity * unitPrice + fee); SELL cashAmount
  * must equal quantity * unitPrice - fee.
+ *
+ * Kotlin's stable sort preserves the caller's order for equal timestamps.
+ * The Room query supplies a persistent ID tie-breaker before mapping events.
  */
 object LedgerProjector {
     fun project(events: List<LedgerEvent>): PortfolioSnapshot {
