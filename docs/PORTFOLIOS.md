@@ -28,3 +28,7 @@ Usar decimales exactos para importes, cantidades y precios; nunca float binario 
 ## Reconciliación
 
 Contrastar posiciones, efectivo, órdenes y fills con fuentes externas (extractos/API). Las discrepancias deben quedar visibles y bloquear nuevas operaciones sensibles hasta resolverlas. Mantener historial de ajustes y su autor/razón.
+
+## Acceso multiusuario
+
+AportIQ tendrá identidades individuales para cada usuario. El acceso a los datos se concede por cartera: una persona solo puede consultar o gestionar las carteras a las que haya sido autorizada. Esta restricción debe aplicarse en backend y persistencia, también ante peticiones directas, y comprobarse con pruebas de aislamiento. La tecnología de autenticación y la matriz concreta de roles/permisos se decidirán en arquitectura y diseño del modelo de dominio.
