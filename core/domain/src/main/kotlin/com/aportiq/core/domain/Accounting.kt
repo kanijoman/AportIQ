@@ -13,7 +13,9 @@ data class LedgerEvent(
     val quantity: BigDecimal = BigDecimal.ZERO,
     val unitPrice: BigDecimal = BigDecimal.ZERO,
     val fee: BigDecimal = BigDecimal.ZERO,
-    val occurredAtEpochMillis: Long
+    val occurredAtEpochMillis: Long,
+    val id: String = "",
+    val reversesEventId: String? = null
 )
 
 data class Position(
@@ -31,16 +33,62 @@ data class PortfolioSnapshot(
 class LedgerException(message: String) : IllegalArgumentException(message)
 
 /**
- * Pure deterministic ledger projection. cashAmount is the signed cash movement:
- * positive for deposits/sales, negative for withdrawals/purchases.
- * BUY cashAmount must equal -(quantity * unitPrice + fee); SELL cashAmount
- * must equal quantity * unitPrice - fee.
+ * Pure ledger projection. A compensating record repeats the original event's
+ * economic fields and points to it through reversesEventId. Both records are
+ * excluded from the effective ledger; the remaining history is replayed.
+ * This models a correction, not a cash/position transaction at the correction
+ * date. The correction is accepted only when the resulting complete ledger
+ * remains valid.
  *
- * Kotlin's stable sort preserves the caller's order for equal timestamps.
- * The Room query supplies a persistent ID tie-breaker before mapping events.
+ * Equal effective timestamps retain input order. Persistence must therefore
+ * return rows in timestamp + insertion (rowid) order.
  */
 object LedgerProjector {
     fun project(events: List<LedgerEvent>): PortfolioSnapshot {
+        val nonBlankIds = events.mapNotNull { it.id.takeIf(String::isNotBlank) }
+        if (nonBlankIds.size != nonBlankIds.toSet().size) {
+            throw LedgerException("Ledger event IDs must be unique")
+        }
+
+        val byId = events.filter { it.id.isNotBlank() }.associateBy { it.id }
+        val reversalTargets = mutableSetOf<String>()
+        val reversedIds = mutableSetOf<String>()
+
+        events.filter { it.reversesEventId != null }.forEach { reversal ->
+            val targetId = reversal.reversesEventId
+                ?: throw LedgerException("Missing reversal target")
+            if (reversal.id.isBlank() || targetId.isBlank() || reversal.id == targetId) {
+                throw LedgerException("Reversal and target IDs are required and must differ")
+            }
+            val original = byId[targetId] ?: throw LedgerException("Unknown reversal target: $targetId")
+            if (original.reversesEventId != null) {
+                throw LedgerException("A reversal cannot reverse another reversal")
+            }
+            if (!reversalTargets.add(targetId)) {
+                throw LedgerException("Event $targetId has already been reversed")
+            }
+            if (reversal.occurredAtEpochMillis < original.occurredAtEpochMillis) {
+                throw LedgerException("Reversal cannot predate its original event")
+            }
+            if (reversal.type != original.type ||
+                reversal.currency != original.currency ||
+                reversal.cashAmount.compareTo(original.cashAmount) != 0 ||
+                reversal.instrumentId != original.instrumentId ||
+                reversal.quantity.compareTo(original.quantity) != 0 ||
+                reversal.unitPrice.compareTo(original.unitPrice) != 0 ||
+                reversal.fee.compareTo(original.fee) != 0
+            ) {
+                throw LedgerException("A compensating event must preserve the original economic fields")
+            }
+            reversedIds += targetId
+            reversedIds += reversal.id
+        }
+
+        val effectiveEvents = events.filterNot { it.id.isNotBlank() && it.id in reversedIds }
+        return projectEffective(effectiveEvents)
+    }
+
+    private fun projectEffective(events: List<LedgerEvent>): PortfolioSnapshot {
         val cash = mutableMapOf<String, BigDecimal>()
         data class MutablePosition(var quantity: BigDecimal, var cost: BigDecimal, val currency: String)
         val positions = mutableMapOf<String, MutablePosition>()
