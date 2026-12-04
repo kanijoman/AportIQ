@@ -1,0 +1,32 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+secrets/
+
+# Local financial data (never commit account statements or balances)
+private-data/
+portfolio-exports/
+statements/
+*.csv
+*.parquet
+*.sqlite
+*.db
+
+# Python
+__pycache__/
+.pytest_cache/
+.venv/
+venv/
+
+# Frontend
+node_modules/
+dist/
+coverage/
+.DS_Store
+Thumbs.db
