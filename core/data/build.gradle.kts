@@ -4,8 +4,14 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
 }
-android { namespace = "com.aportiq.core.data"; compileSdk = 36
+android {
+    namespace = "com.aportiq.core.data"
+    compileSdk = 36
     defaultConfig { minSdk = 26 }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
 }
 room { schemaDirectory("$projectDir/schemas") }
 dependencies {
