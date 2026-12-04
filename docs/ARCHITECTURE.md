@@ -4,6 +4,10 @@
 
 Mantener separadas las responsabilidades de datos, contabilidad de cartera, estrategias, riesgo, ejecución y reporting. La arquitectura debe permitir comenzar con análisis EOD y paper trading, sin bloquear una posible evolución intradía ni depender prematuramente de un broker.
 
+## Modelo de instancia
+
+La primera versión es monousuario por instancia: cada despliegue pertenece a un único propietario y puede gestionar varias carteras y una o varias cuentas de broker de esa persona. No se implementa multi-tenancy, invitaciones, roles internos ni autorización usuario-cartera en el MVP. El modo de despliegue (local o remoto) determinará cómo proteger el acceso a la instancia y los secretos. Esta simplificación no elimina la necesidad de controles de seguridad ni de separar los entornos paper y real.
+
 ## Componentes lógicos
 
 1. **Ingesta de datos:** conectores a fuentes de mercado, FX, calendarios, instrumentos y acciones corporativas.
