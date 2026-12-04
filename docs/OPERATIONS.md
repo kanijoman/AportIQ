@@ -2,6 +2,8 @@
 
 ## Entornos
 
+AportIQ es monousuario por instancia. Si se ejecuta localmente, el acceso queda restringido al entorno del propietario y a la protección del dispositivo. Si se expone en una red o servidor, debe existir una barrera de acceso privada (por ejemplo, autenticación en el perímetro, VPN o mecanismo equivalente) antes de habilitar el uso; no asumir que la UI oculta endpoints ni que una instancia remota es segura por ser monousuario. Los detalles dependerán del despliegue elegido en la Issue #2.
+
 Separar configuración y credenciales de desarrollo, paper y real. El entorno por defecto debe ser no operativo y sin capacidad de enviar órdenes reales. Los secretos se gestionan fuera del repositorio mediante variables seguras o un gestor de secretos.
 
 ## Configuración
