@@ -2,7 +2,7 @@ name: Android Foundation CI
 
 on:
   push:
-    branches: [main, "feature/**"]
+    branches: [main, "feature/**", "fix/**"]
   pull_request:
     branches: [main]
 
@@ -52,6 +52,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          disable-linux-hardware-acceleration: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: ./gradlew :core:data:connectedDebugAndroidTest
       - name: Build release Android App Bundle
         run: ./gradlew :app:bundleRelease
