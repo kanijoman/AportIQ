@@ -4,7 +4,7 @@ AportIQ uses GitHub Dependabot to keep its build stack and CI actions current.
 
 ## Scope
 
-- **Gradle**: Gradle wrapper, build plugins and dependencies declared in Gradle files and the Version Catalog (`gradle/libs.versions.toml`).
+- **Gradle**: build plugins and dependencies declared in Gradle files and the Version Catalog (`gradle/libs.versions.toml`).
 - **GitHub Actions**: actions referenced by workflows under `.github/workflows/`.
 
 ## Schedule and pull requests
@@ -27,4 +27,6 @@ Dependabot is an update proposal mechanism, not an automatic approval mechanism.
 
 ## Operational notes
 
-Dependabot's Gradle ecosystem supports Gradle version catalogs and the Gradle wrapper. Ensure the wrapper is committed to the repository so wrapper updates can be proposed. Dependabot configuration is read from `.github/dependabot.yml`; GitHub reports configuration errors in the repository's Dependabot alerts/Insights area and in its update logs.
+Dependabot's Gradle ecosystem supports Gradle version catalogs and the Gradle wrapper. **The repository does not currently contain the Gradle Wrapper** (`gradlew` and `gradle/wrapper/gradle-wrapper.properties`), so this configuration will update declared Gradle dependencies and plugins but cannot yet propose wrapper distribution updates. Add and commit the wrapper in a separate foundation task to enable that capability.
+
+Dependabot configuration is read from `.github/dependabot.yml`; GitHub reports configuration errors in the repository's Dependabot alerts/Insights area and in its update logs.
