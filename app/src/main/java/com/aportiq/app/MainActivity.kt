@@ -12,12 +12,14 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
-import com.aportiq.core.data.InstrumentEntity
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
 import java.math.BigDecimal
+import com.aportiq.core.domain.LedgerEvent
+import com.aportiq.core.domain.LedgerProjector
+import com.aportiq.core.domain.LedgerType
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -38,8 +40,27 @@ class MainActivity : ComponentActivity() {
                 var fee by remember { mutableStateOf("0") }
                 var cashFlow by remember { mutableStateOf("") }
                 var message by remember { mutableStateOf<String?>(null) }
+                var ledgerRevision by remember { mutableIntStateOf(0) }
+                var ledgerSummary by remember { mutableStateOf("Selecciona una cartera para consultar su libro.") }
 
                 LaunchedEffect(Unit) { repository.observePortfolios().collect { portfolios = it } }
+                LaunchedEffect(selected?.id, ledgerRevision) {
+                    val portfolio = selected
+                    if (portfolio != null) {
+                        val events = repository.ledgerEvents(portfolio.id).map { row ->
+                            LedgerEvent(
+                                type = LedgerType.valueOf(row.type), currency = row.currency,
+                                cashAmount = BigDecimal(row.cashAmount), instrumentId = row.instrumentId,
+                                quantity = BigDecimal(row.quantity), unitPrice = BigDecimal(row.unitPrice),
+                                fee = BigDecimal(row.fee), occurredAtEpochMillis = row.occurredAtEpochMillis
+                            )
+                        }
+                        val snapshot = LedgerProjector.project(events)
+                        val cash = snapshot.cashByCurrency.entries.joinToString { "${it.key}: ${it.value.toPlainString()}" }.ifBlank { "0" }
+                        val positions = snapshot.positions.values.joinToString { "${it.instrumentId}: ${it.quantity.toPlainString()} uds. · coste medio ${it.averageCost.toPlainString()}" }.ifBlank { "Sin posiciones" }
+                        ledgerSummary = "Efectivo — $cash\nPosiciones — $positions"
+                    }
+                }
                 Scaffold { padding ->
                     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("AportIQ", style = MaterialTheme.typography.headlineMedium)
@@ -93,7 +114,7 @@ class MainActivity : ComponentActivity() {
                                         val q = if (eventType == "BUY" || eventType == "SELL") BigDecimal(quantity) else zero
                                         val p = if (eventType == "BUY" || eventType == "SELL") BigDecimal(price) else zero
                                         val f = if (eventType == "BUY" || eventType == "SELL") BigDecimal(fee) else zero
-                                        val instrument = if (eventType == "BUY" || eventType == "SELL") repository.getOrCreateInstrument(symbol, currency) else null
+                                        val instrument = if (eventType == "BUY" || eventType == "SELL") repository.getOrCreateInstrument(symbol, portfolio.baseCurrency) else null
                                         val cash = when (eventType) {
                                             "DEPOSIT" -> BigDecimal(cashFlow)
                                             "WITHDRAWAL" -> BigDecimal(cashFlow).negate()
@@ -102,7 +123,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                         repository.appendEvent(LedgerEventEntity(
                                             id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
-                                            instrumentId = instrument?.id, type = eventType, currency = currency,
+                                            instrumentId = instrument?.id, type = eventType, currency = portfolio.baseCurrency,
                                             quantity = q.toPlainString(), unitPrice = p.toPlainString(),
                                             fee = f.toPlainString(), cashAmount = cash.toPlainString(),
                                             occurredAtEpochMillis = System.currentTimeMillis()
@@ -112,7 +133,7 @@ class MainActivity : ComponentActivity() {
                                         symbol = ""; quantity = ""; price = ""; fee = "0"; cashFlow = ""
                                     }.onFailure { message = it.message ?: "No se pudo registrar la operación" }
                                 }
-                            }, enabled = selected != null) { Text("Registrar operación") }
+                            }, enabled = selected != null) { Text("Registrar operación") }\n                            Text("Estado contable", style = MaterialTheme.typography.titleSmall)\n                            Text(ledgerSummary, style = MaterialTheme.typography.bodyMedium)
                         }
                         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                     }
