@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
 }
+
 android {
     namespace = "com.aportiq.core.data"
     compileSdk = 36
@@ -13,12 +14,17 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
 room { schemaDirectory("$projectDir/schemas") }
+
 dependencies {
     implementation(project(":core:domain"))
     api(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.ext.junit)
