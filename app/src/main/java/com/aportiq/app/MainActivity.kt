@@ -3,6 +3,7 @@ package com.aportiq.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,8 +12,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.aportiq.core.data.InstrumentEntity
+import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.PortfolioDatabase
+import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
+import java.math.BigDecimal
+import java.util.UUID
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -23,24 +29,92 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 var name by remember { mutableStateOf("") }
                 var currency by remember { mutableStateOf("EUR") }
-                var portfolios by remember { mutableStateOf(emptyList<com.aportiq.core.data.PortfolioEntity>()) }
+                var portfolios by remember { mutableStateOf(emptyList<PortfolioEntity>()) }
+                var selected by remember { mutableStateOf<PortfolioEntity?>(null) }
+                var eventType by remember { mutableStateOf("DEPOSIT") }
+                var symbol by remember { mutableStateOf("") }
+                var quantity by remember { mutableStateOf("") }
+                var price by remember { mutableStateOf("") }
+                var fee by remember { mutableStateOf("0") }
+                var cashFlow by remember { mutableStateOf("") }
+                var message by remember { mutableStateOf<String?>(null) }
+
                 LaunchedEffect(Unit) { repository.observePortfolios().collect { portfolios = it } }
                 Scaffold { padding ->
-                    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("AportIQ", style = MaterialTheme.typography.headlineMedium)
-                        Text("Foundation 0.1 · Carteras")
+                        Text("Foundation 0.1 · Libro contable local")
+
                         OutlinedTextField(name, { name = it }, label = { Text("Nombre de cartera") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { Text("Moneda base (ISO 4217)") }, modifier = Modifier.fillMaxWidth())
                         Button(onClick = {
-                            lifecycleScope.launch { repository.createPortfolio(name, currency); name = "" }
+                            lifecycleScope.launch {
+                                runCatching { repository.createPortfolio(name, currency) }
+                                    .onSuccess { name = ""; message = "Cartera creada" }
+                                    .onFailure { message = it.message ?: "No se pudo crear la cartera" }
+                            }
                         }, enabled = name.isNotBlank() && currency.matches(Regex("[A-Z]{3}"))) { Text("Crear cartera") }
-                        HorizontalDivider()
-                        Text("Carteras existentes", style = MaterialTheme.typography.titleMedium)
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                        Text("Carteras", style = MaterialTheme.typography.titleMedium)
+                        LazyColumn(Modifier.heightIn(max = 160.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             items(portfolios, key = { it.id }) { portfolio ->
-                                ListItem(headlineContent = { Text(portfolio.name) }, supportingContent = { Text("Moneda base: ${portfolio.baseCurrency}") })
+                                ListItem(
+                                    modifier = Modifier.clickable { selected = portfolio },
+                                    headlineContent = { Text(portfolio.name) },
+                                    supportingContent = { Text("Moneda: ${portfolio.baseCurrency}") },
+                                    trailingContent = { if (selected?.id == portfolio.id) Text("Seleccionada") }
+                                )
                             }
                         }
+
+                        if (selected != null) {
+                            HorizontalDivider()
+                            Text("Registrar operación · ${selected!!.name}", style = MaterialTheme.typography.titleMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("DEPOSIT", "WITHDRAWAL", "BUY", "SELL").forEach { type ->
+                                    FilterChip(selected = eventType == type, onClick = { eventType = type }, label = { Text(type) })
+                                }
+                            }
+                            if (eventType == "BUY" || eventType == "SELL") {
+                                OutlinedTextField(symbol, { symbol = it.uppercase() }, label = { Text("Símbolo") }, modifier = Modifier.fillMaxWidth())
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(quantity, { quantity = it }, label = { Text("Cantidad") }, modifier = Modifier.weight(1f))
+                                    OutlinedTextField(price, { price = it }, label = { Text("Precio unitario") }, modifier = Modifier.weight(1f))
+                                }
+                                OutlinedTextField(fee, { fee = it }, label = { Text("Comisión") }, modifier = Modifier.fillMaxWidth())
+                            } else {
+                                OutlinedTextField(cashFlow, { cashFlow = it }, label = { Text("Importe") }, modifier = Modifier.fillMaxWidth())
+                            }
+                            Button(onClick = {
+                                lifecycleScope.launch {
+                                    runCatching {
+                                        val portfolio = selected ?: error("Selecciona una cartera")
+                                        val zero = BigDecimal.ZERO
+                                        val q = if (eventType == "BUY" || eventType == "SELL") BigDecimal(quantity) else zero
+                                        val p = if (eventType == "BUY" || eventType == "SELL") BigDecimal(price) else zero
+                                        val f = if (eventType == "BUY" || eventType == "SELL") BigDecimal(fee) else zero
+                                        val instrument = if (eventType == "BUY" || eventType == "SELL") repository.getOrCreateInstrument(symbol, currency) else null
+                                        val cash = when (eventType) {
+                                            "DEPOSIT" -> BigDecimal(cashFlow)
+                                            "WITHDRAWAL" -> BigDecimal(cashFlow).negate()
+                                            "BUY" -> q.multiply(p).add(f).negate()
+                                            else -> q.multiply(p).subtract(f)
+                                        }
+                                        repository.appendEvent(LedgerEventEntity(
+                                            id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
+                                            instrumentId = instrument?.id, type = eventType, currency = currency,
+                                            quantity = q.toPlainString(), unitPrice = p.toPlainString(),
+                                            fee = f.toPlainString(), cashAmount = cash.toPlainString(),
+                                            occurredAtEpochMillis = System.currentTimeMillis()
+                                        ))
+                                    }.onSuccess {
+                                        message = "Operación registrada"
+                                        symbol = ""; quantity = ""; price = ""; fee = "0"; cashFlow = ""
+                                    }.onFailure { message = it.message ?: "No se pudo registrar la operación" }
+                                }
+                            }, enabled = selected != null) { Text("Registrar operación") }
+                        }
+                        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                     }
                 }
             }
