@@ -9,7 +9,7 @@ AportIQ nace como una aplicación de uso personal y, eventualmente, de un grupo 
 ## Objetivos
 
 - Analizar oportunidades de inversión en acciones y exposición a metales, con posibilidad de ampliar el universo de instrumentos.
-- Gestionar varias carteras independientes, sus posiciones, efectivo, flujos, operaciones, costes y divisa base.
+- Gestionar varias carteras independientes dentro de una instancia monousuario, con sus posiciones, efectivo, flujos, operaciones, costes y divisa base.
 - Reconstruir posiciones y coste medio desde un libro de operaciones verificable.
 - Evaluar señales de compra y venta, perfiles de riesgo y objetivos configurables.
 - Validar estrategias con datos históricos y simulación en papel antes de operar.
@@ -53,7 +53,7 @@ El universo inicial comprende acciones y metales. Se investigarán vehículos ne
 
 El backlog vive en **GitHub Issues**. Las tareas iniciales están organizadas por fases y prioridad P0/P1/P2. Antes de empezar una funcionalidad, revisar issues abiertos y los documentos especializados.
 
-No añadir al repositorio credenciales de broker, tokens, extractos, saldos reales ni datos personales. Los datos financieros privados deben permanecer fuera de Git y separados por cartera/propietario.
+No añadir al repositorio credenciales de broker, tokens, extractos, saldos reales ni datos personales. Cada instancia corresponde a un único propietario; otras personas utilizan sus propias instancias independientes. Los datos financieros privados deben permanecer fuera de Git y separados por instancia/cartera.
 
 ## Aviso
 
