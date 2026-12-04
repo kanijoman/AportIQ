@@ -50,7 +50,9 @@ object LedgerProjector {
                     if (event.cashAmount.signum() == 0) throw LedgerException("Cash flow cannot be zero")
                     if (event.type == LedgerType.DEPOSIT && event.cashAmount.signum() < 0) throw LedgerException("Deposit must increase cash")
                     if (event.type == LedgerType.WITHDRAWAL && event.cashAmount.signum() > 0) throw LedgerException("Withdrawal must decrease cash")
-                    cash[event.currency] = (cash[event.currency] ?: BigDecimal.ZERO).add(event.cashAmount)
+                    val newCash = (cash[event.currency] ?: BigDecimal.ZERO).add(event.cashAmount)
+                    if (newCash < BigDecimal.ZERO) throw LedgerException("Insufficient cash for withdrawal")
+                    cash[event.currency] = newCash
                 }
                 LedgerType.BUY -> {
                     val id = event.instrumentId ?: throw LedgerException("BUY requires instrument")
@@ -73,6 +75,7 @@ object LedgerProjector {
                     if (p.quantity < event.quantity) throw LedgerException("Insufficient position quantity")
                     if (p.currency != event.currency) throw LedgerException("Currency mismatch")
                     val expected = event.quantity.multiply(event.unitPrice).subtract(event.fee)
+                    if (expected < BigDecimal.ZERO) throw LedgerException("SELL fees exceed gross proceeds")
                     if (event.cashAmount.compareTo(expected) != 0) throw LedgerException("SELL cash movement does not match gross less fee")
                     cash[event.currency] = (cash[event.currency] ?: BigDecimal.ZERO).add(event.cashAmount)
                     val remaining = p.quantity.subtract(event.quantity)
