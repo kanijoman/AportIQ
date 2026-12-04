@@ -36,14 +36,15 @@ class LedgerException(message: String) : IllegalArgumentException(message)
  * Pure ledger projection. A compensating record repeats the original event's
  * economic fields and points to it through reversesEventId. Both records are
  * excluded from the effective ledger; the remaining history is replayed.
- * This models a correction, not a cash/position transaction at the correction
- * date. The correction is accepted only when the resulting complete ledger
- * remains valid.
  *
  * Equal effective timestamps retain input order. Persistence must therefore
  * return rows in timestamp + insertion (rowid) order.
  */
 object LedgerProjector {
+    /** Precision used when exposing per-unit average cost. */
+    const val AVERAGE_COST_SCALE = 16
+    private val roundingMode = RoundingMode.HALF_EVEN
+
     fun project(events: List<LedgerEvent>): PortfolioSnapshot {
         val nonBlankIds = events.mapNotNull { it.id.takeIf(String::isNotBlank) }
         if (nonBlankIds.size != nonBlankIds.toSet().size) {
@@ -98,6 +99,13 @@ object LedgerProjector {
             require(event.fee >= BigDecimal.ZERO) { "Fee cannot be negative" }
             when (event.type) {
                 LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> {
+                    if (event.instrumentId != null ||
+                        event.quantity.compareTo(BigDecimal.ZERO) != 0 ||
+                        event.unitPrice.compareTo(BigDecimal.ZERO) != 0 ||
+                        event.fee.compareTo(BigDecimal.ZERO) != 0
+                    ) {
+                        throw LedgerException("${event.type} cannot contain instrument, price, quantity or fee fields")
+                    }
                     if (event.cashAmount.signum() == 0) throw LedgerException("Cash flow cannot be zero")
                     if (event.type == LedgerType.DEPOSIT && event.cashAmount.signum() < 0) throw LedgerException("Deposit must increase cash")
                     if (event.type == LedgerType.WITHDRAWAL && event.cashAmount.signum() > 0) throw LedgerException("Withdrawal must decrease cash")
@@ -106,7 +114,8 @@ object LedgerProjector {
                     cash[event.currency] = newCash
                 }
                 LedgerType.BUY -> {
-                    val id = event.instrumentId ?: throw LedgerException("BUY requires instrument")
+                    val id = event.instrumentId?.takeIf(String::isNotBlank)
+                        ?: throw LedgerException("BUY requires instrument")
                     require(event.quantity > BigDecimal.ZERO && event.unitPrice > BigDecimal.ZERO) { "BUY quantity and price must be positive" }
                     val expected = event.quantity.multiply(event.unitPrice).add(event.fee).negate()
                     if (event.cashAmount.compareTo(expected) != 0) throw LedgerException("BUY cash movement does not match gross plus fee")
@@ -120,7 +129,8 @@ object LedgerProjector {
                     positions[id] = MutablePosition(oldQty.add(event.quantity), oldCost.add(event.quantity.multiply(event.unitPrice)).add(event.fee), event.currency)
                 }
                 LedgerType.SELL -> {
-                    val id = event.instrumentId ?: throw LedgerException("SELL requires instrument")
+                    val id = event.instrumentId?.takeIf(String::isNotBlank)
+                        ?: throw LedgerException("SELL requires instrument")
                     require(event.quantity > BigDecimal.ZERO && event.unitPrice > BigDecimal.ZERO) { "SELL quantity and price must be positive" }
                     val p = positions[id] ?: throw LedgerException("Cannot sell an unowned instrument")
                     if (p.quantity < event.quantity) throw LedgerException("Insufficient position quantity")
@@ -130,7 +140,11 @@ object LedgerProjector {
                     if (event.cashAmount.compareTo(expected) != 0) throw LedgerException("SELL cash movement does not match gross less fee")
                     cash[event.currency] = (cash[event.currency] ?: BigDecimal.ZERO).add(event.cashAmount)
                     val remaining = p.quantity.subtract(event.quantity)
-                    val removedCost = p.cost.multiply(event.quantity).divide(p.quantity, 16, RoundingMode.HALF_EVEN)
+                    val removedCost = if (remaining.signum() == 0) {
+                        p.cost
+                    } else {
+                        p.cost.multiply(event.quantity).divide(p.quantity, AVERAGE_COST_SCALE, roundingMode)
+                    }
                     p.quantity = remaining
                     p.cost = if (remaining.signum() == 0) BigDecimal.ZERO else p.cost.subtract(removedCost)
                     if (remaining.signum() == 0) positions.remove(id)
@@ -138,7 +152,7 @@ object LedgerProjector {
             }
         }
         val immutablePositions = positions.mapValues { (id, p) ->
-            Position(id, p.quantity, p.cost.divide(p.quantity, 16, RoundingMode.HALF_EVEN), p.currency)
+            Position(id, p.quantity, p.cost.divide(p.quantity, AVERAGE_COST_SCALE, roundingMode), p.currency)
         }
         return PortfolioSnapshot(cash.toMap(), immutablePositions)
     }
