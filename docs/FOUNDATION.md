@@ -16,15 +16,21 @@ La escritura se valida dentro de una transacción Room: existencia de cartera e 
 
 ## Persistencia y esquema
 
-La versión de base de datos continúa en 1 porque este lote no cambia las entidades ni las columnas; `reversesEventId` ya existía. No se necesita una migración para esta corrección de comportamiento. Room exporta el esquema durante CI como artefacto de verificación. Antes de cambiar entidades o versión, debe incorporarse al repositorio el JSON generado de Room y una migración explícita probada desde cada versión soportada.
+La versión de base de datos continúa en 1 porque el lote de integridad del ledger no cambió entidades ni columnas; `reversesEventId` ya existía. No se necesita una migración para esa corrección de comportamiento. Room exporta el esquema durante los workflows como artefacto de verificación. Antes de cambiar entidades o versión, debe incorporarse al repositorio el JSON generado de Room y una migración explícita probada desde cada versión soportada.
 
-## Pruebas y compilación
+## Workflows y pruebas
 
 Desde la raíz, con JDK 17 y Android SDK Platform 36:
 
 - `./gradlew test`: pruebas unitarias de dominio y persistencia Room bajo Robolectric.
 - `./gradlew :app:assembleDebug`: compilación de validación.
 - `./gradlew :app:bundleRelease`: generación del AAB de distribución.
-- `./gradlew connectedDebugAndroidTest`: pruebas instrumentadas con dispositivo o emulador conectado.
+- `./gradlew :core:data:connectedDebugAndroidTest`: pruebas instrumentadas con dispositivo o emulador conectado.
 
-GitHub Actions ejecuta tests, compilación debug y AAB. El AAB se conserva como artefacto descargable durante 30 días; no se genera APK ni se publica automáticamente en Play Console.
+GitHub Actions separa las responsabilidades:
+
+- **Android CI**: tests unitarios y compilación debug en cada PR y push a `main`; no arranca emulador ni genera el AAB.
+- **Android Release Validation**: manual (`workflow_dispatch`) o al publicar un GitHub Release. Ejecuta tests, compilación debug y `bundleRelease`, y publica el AAB como artefacto descargable durante 30 días.
+- **Android Nightly**: queda disponible solo bajo ejecución manual mientras se resuelve el entorno del emulador (Issue #48). No se considera validada la persistencia instrumentada hasta que `connectedDebugAndroidTest` se ejecute y pase.
+
+El AAB se sube manualmente a Play Console. No se genera APK como entregable ni se publica automáticamente en Play Console. La firma release se configura mediante los cuatro secretos `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` y `ANDROID_KEY_PASSWORD`; sin ellos, el workflow puede generar un AAB no firmado que sirve para validar la compilación, pero no para distribuirlo en Play Console.

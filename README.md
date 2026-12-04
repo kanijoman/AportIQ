@@ -31,7 +31,7 @@ El universo inicial comprende acciones y metales. Se investigarán vehículos ne
 
 ## Foundation Android
 
-La implementación inicial se desarrolla en la rama [`feature/foundation-android`](https://github.com/kanijoman/AportIQ/tree/feature/foundation-android). El estado, módulos, modelo Room y tareas pendientes están descritos en [docs/FOUNDATION.md](docs/FOUNDATION.md). El proyecto aún no se considera validado hasta completar la compilación y las pruebas en CI.
+Foundation es una aplicación Android local-first, monousuario por instalación y con soporte para múltiples carteras. El estado, módulos, modelo Room, ledger y estrategia de pruebas están descritos en [docs/FOUNDATION.md](docs/FOUNDATION.md). La validación instrumentada de persistencia Room sigue pendiente de resolver el entorno de emulación (Issue #48).
 
 ## Documentación
 
