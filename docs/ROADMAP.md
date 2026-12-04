@@ -39,3 +39,7 @@ Evaluar, no presuponer, operaciones sin aprobación individual para subconjuntos
 Fundamentos → datos y normalización → ledger y costes → estrategia/riesgo/backtesting → paper trading → informes y broker → ejecución real supervisada → eventual autonomía.
 
 Las prioridades P0/P1/P2 de Issues marcan importancia, no sustituyen las dependencias.
+
+## Backlog
+
+[Consultar las GitHub Issues de AportIQ](https://github.com/kanijoman/AportIQ/issues). Cada tarea incluye fase, prioridad y criterios de aceptación.
