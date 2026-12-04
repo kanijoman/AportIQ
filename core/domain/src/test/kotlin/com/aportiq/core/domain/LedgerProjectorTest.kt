@@ -32,4 +32,25 @@ class LedgerProjectorTest {
             fail("Expected oversell rejection")
         } catch (_: LedgerException) { }
     }
+    @Test fun rejectsWithdrawalThatWouldOverdrawCash() {
+        val events = listOf(
+            LedgerEvent(LedgerType.DEPOSIT, "EUR", d("20"), occurredAtEpochMillis = 1),
+            LedgerEvent(LedgerType.WITHDRAWAL, "EUR", d("-25"), occurredAtEpochMillis = 2)
+        )
+        try {
+            LedgerProjector.project(events)
+            fail("Expected cash overdraft rejection")
+        } catch (_: LedgerException) { }
+    }
+
+    @Test fun rejectsBuyWhenCashIsInsufficient() {
+        val events = listOf(
+            LedgerEvent(LedgerType.DEPOSIT, "EUR", d("50"), occurredAtEpochMillis = 1),
+            LedgerEvent(LedgerType.BUY, "EUR", d("-51"), "ABC", d("1"), d("50"), d("1"), 2)
+        )
+        try {
+            LedgerProjector.project(events)
+            fail("Expected insufficient cash rejection")
+        } catch (_: LedgerException) { }
+    }
 }
