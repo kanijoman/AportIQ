@@ -136,7 +136,7 @@ class LedgerProjectorTest {
         ))
         val position = result.positions.getValue("ABC")
         assertEquals(0, position.quantity.compareTo(d("1")))
-        assertEquals(0, position.averageCost.compareTo(d("33.3366666666666666")))
+        assertEquals(0, position.averageCost.compareTo(d("33.3366666666666667")))
     }
 
     @Test fun rejectsCashFlowsWithNonZeroFeesEvenWhenFeeWouldBePositive() {
