@@ -94,8 +94,8 @@ object PortfolioPerformanceCalculator {
         val effectiveEvents = asOfEvents.filterNot { it.id.isNotBlank() && it.id in reversedIds }
             .sortedBy { it.occurredAtEpochMillis }
 
-        val openCostByInstrument = mutableMapOf<String, BigDecimal>()
-        val quantityByInstrument = mutableMapOf<String, BigDecimal>()
+        val openCostByAccountInstrument = mutableMapOf<Pair<String, String>, BigDecimal>()
+        val quantityByAccountInstrument = mutableMapOf<Pair<String, String>, BigDecimal>()
         val realizedComponents = mutableListOf<PnlComponent>()
         val feeComponents = mutableListOf<PnlComponent>()
         val externalFlowComponents = mutableListOf<PnlComponent>()
@@ -104,21 +104,23 @@ object PortfolioPerformanceCalculator {
             when (event.type) {
                 LedgerType.BUY -> {
                     val id = requireNotNull(event.instrumentId)
-                    val oldCost = openCostByInstrument[id] ?: BigDecimal.ZERO
-                    val oldQuantity = quantityByInstrument[id] ?: BigDecimal.ZERO
-                    openCostByInstrument[id] = oldCost
+                    val key = requireNotNull(event.brokerAccountId) to id
+                    val oldCost = openCostByAccountInstrument[key] ?: BigDecimal.ZERO
+                    val oldQuantity = quantityByAccountInstrument[key] ?: BigDecimal.ZERO
+                    openCostByAccountInstrument[key] = oldCost
                         .add(event.quantity.multiply(event.unitPrice))
                         .add(event.fee)
-                    quantityByInstrument[id] = oldQuantity.add(event.quantity)
+                    quantityByAccountInstrument[key] = oldQuantity.add(event.quantity)
                     if (event.fee.signum() > 0) {
                         feeComponents += PnlComponent(event.fee, event.currency, event.occurredAtEpochMillis)
                     }
                 }
                 LedgerType.SELL -> {
                     val id = requireNotNull(event.instrumentId)
-                    val oldQuantity = quantityByInstrument[id]
-                        ?: throw LedgerException("Cannot calculate realized P&L for an unowned instrument")
-                    val oldCost = openCostByInstrument.getValue(id)
+                    val key = requireNotNull(event.brokerAccountId) to id
+                    val oldQuantity = quantityByAccountInstrument[key]
+                        ?: throw LedgerException("Cannot calculate realized P&L for an unowned instrument in this account")
+                    val oldCost = openCostByAccountInstrument.getValue(key)
                     val remaining = oldQuantity.subtract(event.quantity)
                     val removedCost = if (remaining.signum() == 0) oldCost else
                         oldCost.multiply(event.quantity).divide(oldQuantity, LedgerProjector.AVERAGE_COST_SCALE, roundingMode)
@@ -127,8 +129,8 @@ object PortfolioPerformanceCalculator {
                         event.currency,
                         event.occurredAtEpochMillis
                     )
-                    quantityByInstrument[id] = remaining
-                    openCostByInstrument[id] = if (remaining.signum() == 0) BigDecimal.ZERO else oldCost.subtract(removedCost)
+                    quantityByAccountInstrument[key] = remaining
+                    openCostByAccountInstrument[key] = if (remaining.signum() == 0) BigDecimal.ZERO else oldCost.subtract(removedCost)
                     if (event.fee.signum() > 0) {
                         feeComponents += PnlComponent(event.fee, event.currency, event.occurredAtEpochMillis)
                     }
@@ -154,6 +156,11 @@ object PortfolioPerformanceCalculator {
             )
             conversion.observation?.let(usedFx::add)
             return conversion.value
+        }
+
+        val openCostByInstrument = mutableMapOf<String, BigDecimal>()
+        openCostByAccountInstrument.forEach { (key, cost) ->
+            openCostByInstrument[key.second] = (openCostByInstrument[key.second] ?: BigDecimal.ZERO).add(cost)
         }
 
         var cashValueBase = BigDecimal.ZERO
