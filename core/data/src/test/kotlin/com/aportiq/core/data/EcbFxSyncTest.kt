@@ -132,4 +132,39 @@ class EcbFxSyncTest {
         assertEquals(0, count)
         assertEquals(0, database.fxObservationDao().count())
     }
+
+    @Test
+    fun repeatedSyncsPersistRevisionsWithTheirActualReceiptTimes() = runBlocking {
+        val firstReceivedAt = Instant.parse("2024-01-05T10:00:00Z").toEpochMilli()
+        val secondReceivedAt = Instant.parse("2024-01-06T10:00:00Z").toEpochMilli()
+        val firstCsv = listOf(header, "D,USD,EUR,SP00,A,2024-01-02,1.0912").joinToString("\n")
+        val revisedCsv = firstCsv.replace("1.0912", "1.0913")
+
+        assertEquals(
+            1,
+            syncFor(firstCsv, firstReceivedAt).sync(
+                setOf("USD"), LocalDate.parse("2024-01-02"), LocalDate.parse("2024-01-02")
+            )
+        )
+        assertEquals(
+            1,
+            syncFor(revisedCsv, secondReceivedAt).sync(
+                setOf("USD"), LocalDate.parse("2024-01-02"), LocalDate.parse("2024-01-02")
+            )
+        )
+
+        val beforeRevision = repository.observationsAsOf(
+            EcbFxProvider.SOURCE_ID, FxRateType.REFERENCE, firstReceivedAt, 10 * 24 * 60 * 60 * 1000L
+        ).single()
+        val afterRevision = repository.observationsAsOf(
+            EcbFxProvider.SOURCE_ID, FxRateType.REFERENCE, secondReceivedAt, 10 * 24 * 60 * 60 * 1000L
+        ).single()
+
+        assertEquals("1.0912", beforeRevision.rate.toPlainString())
+        assertEquals(firstReceivedAt, beforeRevision.receivedAtEpochMillis)
+        assertEquals("1.0913", afterRevision.rate.toPlainString())
+        assertEquals(secondReceivedAt, afterRevision.receivedAtEpochMillis)
+        assertEquals(2, database.fxObservationDao().count())
+    }
+
 }
