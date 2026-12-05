@@ -30,6 +30,7 @@ universe.csv es una plantilla, no una lista de símbolos verificados. Cada fila 
 
 - bars.csv: barras raw normalizadas con proveedor, mapping, fecha, OHLCV, moneda, base de precio y recepción.
 - summary.csv: resultado por instrumento/proveedor, estado, metadatos, rango de fechas, barras, duplicados, OHLC inválido y discrepancia de moneda/MIC.
+- comparison.csv: comparación de cierres en fechas coincidentes y con la moneda/MIC esperados, con diferencia absoluta y porcentual respecto a EODHD.
 
 El script no elige ganador. Una discrepancia requiere investigar venue, sesión, corporate actions, licencia y metodología. El recuento de barras no es un test de integridad histórica: festivos y cierres distintos requieren calendario MIC.
 
