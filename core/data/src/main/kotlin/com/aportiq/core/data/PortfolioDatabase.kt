@@ -116,6 +116,12 @@ interface PortfolioDao {
     @Query("SELECT * FROM ledger_events WHERE portfolioId = :portfolioId ORDER BY occurredAtEpochMillis, rowid")
     suspend fun getLedgerEvents(portfolioId: String): List<LedgerEventEntity>
 
+    @Query("SELECT * FROM ledger_events WHERE portfolioId = :portfolioId AND brokerAccountId = :accountId AND accountAttribution = 'ACCOUNT' ORDER BY occurredAtEpochMillis, rowid")
+    suspend fun getLedgerEventsForAccount(portfolioId: String, accountId: String): List<LedgerEventEntity>
+
+    @Query("SELECT broker_accounts.* FROM broker_accounts INNER JOIN portfolio_broker_accounts ON broker_accounts.id = portfolio_broker_accounts.brokerAccountId WHERE portfolio_broker_accounts.portfolioId = :portfolioId ORDER BY broker_accounts.displayName, broker_accounts.id")
+    suspend fun getBrokerAccountsForPortfolio(portfolioId: String): List<BrokerAccountEntity>
+
     /** Validates the complete portfolio ledger and appends one non-transfer event atomically. */
     @Transaction
     suspend fun appendValidatedLedgerEvent(event: LedgerEventEntity) {

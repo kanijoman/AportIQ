@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.aportiq.core.data.BrokerAccountEntity
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
@@ -35,6 +36,9 @@ class MainActivity : ComponentActivity() {
                 var currency by remember { mutableStateOf("EUR") }
                 var portfolios by remember { mutableStateOf(emptyList<PortfolioEntity>()) }
                 var selected by remember { mutableStateOf<PortfolioEntity?>(null) }
+                var brokerAccounts by remember { mutableStateOf(emptyList<BrokerAccountEntity>()) }
+                var selectedAccountId by remember { mutableStateOf<String?>(null) }
+                var accountLedgerSummary by remember { mutableStateOf("Selecciona una cuenta para consultar sus movimientos.") }
                 var eventType by remember { mutableStateOf("DEPOSIT") }
                 var symbol by remember { mutableStateOf("") }
                 var quantity by remember { mutableStateOf("") }
@@ -61,10 +65,34 @@ class MainActivity : ComponentActivity() {
                                 transferId = row.transferId, reversesTransferId = row.reversesTransferId
                             )
                         }
-                        val snapshot = LedgerProjector.project(events)
+                        val projection = LedgerProjector.projectDetailed(events)
+                        val snapshot = projection.consolidated
                         val cash = snapshot.cashByCurrency.entries.joinToString { "${it.key}: ${it.value.toPlainString()}" }.ifBlank { "0" }
                         val positions = snapshot.positions.values.joinToString { "${it.instrumentId}: ${it.quantity.toPlainString()} uds. · coste medio ${it.averageCost.toPlainString()}" }.ifBlank { "Sin posiciones" }
-                        ledgerSummary = "Efectivo — $cash\nPosiciones — $positions"
+                        val accountCash = projection.accounts.entries.joinToString("; ") { (id, accountSnapshot) ->
+                            val label = brokerAccounts.firstOrNull { it.id == id }?.displayName ?: id
+                            "$label: " + accountSnapshot.cashByCurrency.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }
+                        }.ifBlank { "Sin efectivo atribuido a cuentas" }
+                        val portfolioCash = projection.cashByCurrencyAtPortfolioLevel.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }
+                        val legacyCash = projection.cashByCurrencyLegacyUnattributed.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }
+                        ledgerSummary = "Efectivo consolidado — $cash\nPor cuenta — $accountCash\nNivel cartera — $portfolioCash\nHistórico sin atribución — $legacyCash\nPosiciones — $positions"
+                    }
+                }
+                LaunchedEffect(selected?.id, ledgerRevision, selectedAccountId, brokerAccounts) {
+                    val portfolio = selected
+                    if (portfolio != null) {
+                        brokerAccounts = repository.brokerAccounts(portfolio.id)
+                        val rows = selectedAccountId?.let { repository.ledgerEventsForAccount(portfolio.id, it) }
+                            ?: repository.ledgerEvents(portfolio.id)
+                        accountLedgerSummary = rows.takeLast(12).asReversed().joinToString("\n") { row ->
+                            val accountLabel = row.brokerAccountId?.let { id ->
+                                brokerAccounts.firstOrNull { it.id == id }?.displayName ?: id
+                            } ?: if (row.accountAttribution == "PORTFOLIO") "Cartera" else "Histórico"
+                            "${row.type} · $accountLabel · ${row.currency} ${row.cashAmount} · ${row.occurredAtEpochMillis}"
+                        }.ifBlank { "No hay movimientos para este filtro." }
+                    } else {
+                        brokerAccounts = emptyList()
+                        selectedAccountId = null
                     }
                 }
                 Scaffold { padding ->
@@ -143,6 +171,15 @@ class MainActivity : ComponentActivity() {
                             }, enabled = selected != null) { Text("Registrar operación") }
                             Text("Estado contable", style = MaterialTheme.typography.titleSmall)
                             Text(ledgerSummary, style = MaterialTheme.typography.bodyMedium)
+
+                            Text("Movimientos por cuenta", style = MaterialTheme.typography.titleSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(selected = selectedAccountId == null, onClick = { selectedAccountId = null }, label = { Text("Todas") })
+                                brokerAccounts.forEach { account ->
+                                    FilterChip(selected = selectedAccountId == account.id, onClick = { selectedAccountId = account.id }, label = { Text(account.displayName) })
+                                }
+                            }
+                            Text(accountLedgerSummary, style = MaterialTheme.typography.bodySmall)
                         }
                         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                     }
