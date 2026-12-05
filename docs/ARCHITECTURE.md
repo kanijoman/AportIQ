@@ -60,12 +60,6 @@ Intradía se reconsiderará únicamente cuando una estrategia concreta lo requie
 
 La comparativa de proveedores, alcance propuesto y reglas completas están en [Evaluación de proveedores, universo y modelo de datos](evaluaciones/2026-12-data-providers-universe-design.md).
 
-## Flujo de decisión
-
-Datos observados → validación de calidad → estado de cartera → estrategia → señal explicable → controles de riesgo → propuesta de orden → aprobación humana → adaptador paper/broker → fills → ledger → informes.
-
-La estrategia no puede saltarse el motor de riesgo. El adaptador de broker no modifica la cartera directamente: los fills y movimientos confirmados alimentan el ledger.
-
 ## Candidatos tecnológicos por evaluar
 
 | Capa | Candidatos | Criterios |
