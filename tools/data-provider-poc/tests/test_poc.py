@@ -45,6 +45,17 @@ class ProviderPocTests(unittest.TestCase):
         self.assertEqual(rows[0]["absolute_difference"], "1.0000000000")
         self.assertEqual(rows[0]["absolute_difference_pct_of_eodhd"], "1.000000")
 
+
+    def test_compare_bars_rejects_missing_provider_metadata(self):
+        bars = [
+            {"instrument_id":"equity-1","provider":"EODHD","date":"2026-12-04",
+             "close":"100","currency":"","mic":""},
+            {"instrument_id":"equity-1","provider":"TWELVE_DATA","date":"2026-12-04",
+             "close":"101","currency":"","mic":""},
+        ]
+        rows = poc.compare_bars(bars, [{"instrument_id":"equity-1","currency":"USD","mic":"XNAS"}])
+        self.assertEqual(rows, [])
+
     def test_quality_flags_currency_and_mic_mismatch(self):
         sample = {
             "date": "2026-12-04", "open": "10", "high": "12",
