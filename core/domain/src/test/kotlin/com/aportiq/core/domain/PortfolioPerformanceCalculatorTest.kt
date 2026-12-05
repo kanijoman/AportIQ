@@ -62,7 +62,8 @@ class PortfolioPerformanceCalculatorTest {
 
     @Test
     fun externalDepositIsNotReportedAsInvestmentProfit() {
-        val snapshot = calculate(listOf(event(LedgerType.DEPOSIT, "500", 1, "deposit"),\n                event(LedgerType.WITHDRAWAL, "-50", 2, "withdrawal")))
+        val snapshot = calculate(listOf(event(LedgerType.DEPOSIT, "500", 1, "deposit"),
+                event(LedgerType.WITHDRAWAL, "-50", 2, "withdrawal")))
         assertEquals(0, snapshot.totalEquityBase.compareTo(d("450")))
         assertEquals(0, snapshot.externalFlowsBase.compareTo(d("450")))
         assertEquals(0, snapshot.realizedPnlBase.compareTo(BigDecimal.ZERO))
