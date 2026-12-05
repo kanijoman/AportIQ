@@ -70,8 +70,8 @@ def quality(rows, expected_currency, expected_mic):
     return {"bars":len(rows),"first_date":min(dates) if dates else "",
       "last_date":max(dates) if dates else "","duplicate_dates":duplicates,"invalid_ohlc":invalid,
       "returned_currencies":"|".join(currencies),
-      "currency_match":not expected_currency or not currencies or expected_currency in currencies,
-      "returned_mics":"|".join(mics),"mic_match":not expected_mic or not mics or expected_mic in mics}
+      "currency_match":"UNVERIFIED" if expected_currency and not currencies else (not expected_currency or expected_currency in currencies),
+      "returned_mics":"|".join(mics),"mic_match":"UNVERIFIED" if expected_mic and not mics else (not expected_mic or expected_mic in mics)}
 
 
 def compare_bars(all_bars, universe):
