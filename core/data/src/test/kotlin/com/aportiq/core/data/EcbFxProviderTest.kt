@@ -92,6 +92,27 @@ class EcbFxProviderTest {
     }
 
     @Test
+    fun rejectsObservationDatedAfterActualIngestionTime() {
+        val csv = listOf(
+            "FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE",
+            "D,USD,EUR,SP00,A,2024-01-04,1.0912"
+        ).joinToString("\n")
+        val receivedAt = Instant.parse("2024-01-03T10:00:00Z").toEpochMilli()
+        val provider = EcbFxProvider(FakeTransport(csv)) { receivedAt }
+
+        try {
+            provider.fetchDailyReferenceRates(
+                setOf("USD"),
+                LocalDate.parse("2024-01-04"),
+                LocalDate.parse("2024-01-04")
+            )
+            throw AssertionError("Expected future observation rejection")
+        } catch (_: EcbFxProviderException) {
+            // Expected: do not fabricate a future receipt timestamp.
+        }
+    }
+
+    @Test
     fun returnsEmptyForHeaderOnlyResponse() {
         val provider = EcbFxProvider(FakeTransport(header)) { 1_800_000_000_000L }
 
