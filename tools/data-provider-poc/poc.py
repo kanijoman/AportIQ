@@ -88,9 +88,9 @@ def compare_bars(all_bars, universe):
             expected_currency = instrument.get("currency", "")
             expected_mic = instrument.get("mic", "")
             # Twelve Data returns MIC metadata; EODHD's mapping is explicit in the CSV.
-            if expected_currency and right.get("currency") and right["currency"] != expected_currency:
+            if expected_currency and right.get("currency") != expected_currency:
                 continue
-            if expected_mic and right.get("mic") and right["mic"] != expected_mic:
+            if expected_mic and right.get("mic") != expected_mic:
                 continue
             try:
                 eodhd_close, twelve_close = float(left["close"]), float(right["close"])
