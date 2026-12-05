@@ -22,6 +22,22 @@ class PortfolioRepository(private val dao: PortfolioDao) {
         ).also { dao.insertInstrument(it) }
     }
 
+    suspend fun ensureManualBrokerAccount(portfolioId: String): String =
+        dao.ensureManualBrokerAccount(portfolioId)
+
+    suspend fun createManualBrokerAccount(portfolioId: String, displayName: String): BrokerAccountEntity {
+        val normalizedName = displayName.trim()
+        require(normalizedName.isNotBlank()) { "Account name is required" }
+        require(!normalizedName.equals("Manual", ignoreCase = true)) { "Manual is a reserved account name" }
+        val account = BrokerAccountEntity(
+            id = UUID.randomUUID().toString(),
+            provider = "MANUAL",
+            displayName = normalizedName
+        )
+        dao.createBrokerAccountForPortfolio(portfolioId, account)
+        return account
+    }
+
     suspend fun appendEvent(event: LedgerEventEntity) {
         require(event.id.isNotBlank() && event.portfolioId.isNotBlank()) { "Event and portfolio IDs are required" }
         require(event.currency.matches(Regex("[A-Z]{3}"))) { "Invalid currency" }
