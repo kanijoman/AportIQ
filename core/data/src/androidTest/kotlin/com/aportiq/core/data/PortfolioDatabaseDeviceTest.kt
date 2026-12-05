@@ -30,6 +30,7 @@ class PortfolioDatabaseDeviceTest {
             val instrumentId = UUID.randomUUID().toString()
             dao.insertPortfolio(PortfolioEntity(portfolioId, "Persistencia", "EUR", 1))
             dao.insertInstrument(InstrumentEntity(instrumentId, "ABC", "ABC", "EUR", "EQUITY"))
+            val manualAccountId = dao.ensureManualBrokerAccount(portfolioId)
 
             dao.appendValidatedLedgerEvent(
                 LedgerEventEntity(
@@ -42,7 +43,9 @@ class PortfolioDatabaseDeviceTest {
                     unitPrice = "0",
                     fee = "0",
                     cashAmount = "100",
-                    occurredAtEpochMillis = 100
+                    occurredAtEpochMillis = 100,
+                    brokerAccountId = manualAccountId,
+                    accountAttribution = "ACCOUNT"
                 )
             )
             dao.appendValidatedLedgerEvent(
@@ -56,7 +59,9 @@ class PortfolioDatabaseDeviceTest {
                     unitPrice = "10",
                     fee = "1",
                     cashAmount = "-21",
-                    occurredAtEpochMillis = 100
+                    occurredAtEpochMillis = 100,
+                    brokerAccountId = manualAccountId,
+                    accountAttribution = "ACCOUNT"
                 )
             )
             database.close()
@@ -81,7 +86,11 @@ class PortfolioDatabaseDeviceTest {
                         fee = BigDecimal(row.fee),
                         occurredAtEpochMillis = row.occurredAtEpochMillis,
                         id = row.id,
-                        reversesEventId = row.reversesEventId
+                        reversesEventId = row.reversesEventId,
+                        brokerAccountId = row.brokerAccountId,
+                        accountAttribution = com.aportiq.core.domain.AccountAttribution.valueOf(row.accountAttribution),
+                        transferId = row.transferId,
+                        reversesTransferId = row.reversesTransferId
                     )
                 }
             )

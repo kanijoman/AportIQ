@@ -24,13 +24,17 @@ La validación se realiza sobre el historial completo antes de insertar un event
 
 Una cartera puede relacionarse con varias cuentas de broker mediante `portfolio_broker_accounts`. El ledger actual registra movimientos a nivel de cartera, no a nivel de cuenta. Por tanto, la proyección consolida efectivo y posiciones de la cartera y no permite todavía reconciliar saldos individuales por cuenta. No debe interpretarse la relación cartera-cuenta como una atribución automática de cada operación.
 
-La propuesta de atribución se documenta en [Diseño de atribución del ledger a cuentas de broker](decisions/2026-12-broker-account-ledger-attribution.md). Aún no está implementada: BUY/SELL deberán requerir cuenta; DEPOSIT/WITHDRAWAL podrán ser de cuenta o de cartera; los eventos históricos quedarán explícitamente como no atribuidos; y las transferencias internas se modelarán como parejas atómicas que no alteran el efectivo consolidado. La implementación requerirá migración Room v1 → v2 y pruebas de proyección/conciliación.
+La atribución está implementada en el dominio y en Room v2. BUY/SELL requieren una cuenta vinculada a la cartera. DEPOSIT/WITHDRAWAL pueden atribuirse a una cuenta o al nivel de cartera. Para conservar el flujo manual de la UI, los nuevos movimientos sin cuenta explícita se atribuyen a una cuenta local «Manual» creada y vinculada automáticamente. Un evento puede marcarse explícitamente como `PORTFOLIO` para registrar una aportación/retiro no atribuido a una cuenta.
+
+Los eventos históricos migrados desde v1 se marcan como `LEGACY_UNATTRIBUTED`, sin asignarles una cuenta por inferencia. Las nuevas escrituras no pueden crear eventos con esa atribución. Las transferencias internas se registran mediante una única operación transaccional que inserta las dos patas (salida/entrada), exige dos cuentas distintas vinculadas a la misma cartera, misma moneda, importe absoluto y fecha, y valida la proyección por cuenta y consolidada antes de persistir. Las patas no pueden escribirse individualmente ni compensarse por separado. Las transferencias entre carteras, FX y las correcciones emparejadas quedan fuera de alcance.
 
 ## Persistencia y esquema
 
-La versión de base de datos continúa en 1 porque este lote no cambia entidades ni columnas. No se necesita una migración para estas reglas de comportamiento. Room exporta el esquema durante los workflows como artefacto de verificación. Antes de cambiar entidades o versión, debe incorporarse al repositorio el JSON generado de Room y una migración explícita probada desde cada versión soportada.
+La base de datos está en versión 2. La migración explícita v1 → v2 recrea `ledger_events` para añadir `brokerAccountId`, `accountAttribution`, `transferId` y `reversesTransferId`, además de la clave foránea compuesta hacia `portfolio_broker_accounts(portfolioId, brokerAccountId)` e índices de consulta. La migración conserva todas las columnas y filas existentes, marca las filas antiguas como `LEGACY_UNATTRIBUTED` y no inventa atribuciones. La prueba instrumentada parte de una base v1 real y comprueba la conservación de valores y el estado legado tras abrirla con Room v2.
 
-La escritura se valida dentro de una transacción Room: existencia de cartera e instrumento, coherencia de moneda, unicidad de IDs, reglas de compensación y proyección completa antes de insertar. Las claves foráneas siguen protegiendo las relaciones.
+Room exporta el esquema durante los workflows como artefacto de verificación. Cualquier cambio futuro de entidades debe incorporar una migración explícita y una prueba desde cada versión soportada.
+
+La escritura se valida dentro de una transacción Room: existencia de cartera e instrumento, coherencia de moneda, unicidad de IDs, pertenencia de la cuenta a la cartera, reglas de compensación y proyección completa antes de insertar. La API de transferencias valida ambas patas y las inserta en una sola transacción; si falla cualquiera de las validaciones no se persiste ninguna. Las claves foráneas protegen la cartera, el instrumento y la pareja cartera-cuenta.
 
 ## Workflows y pruebas
 
@@ -39,7 +43,7 @@ Desde la raíz, con JDK 17 y Android SDK Platform 36:
 - `./gradlew test`: pruebas unitarias de dominio y persistencia Room bajo Robolectric.
 - `./gradlew :app:assembleDebug`: compilación de validación.
 - `./gradlew :app:bundleRelease`: generación del AAB de distribución.
-- `./gradlew :core:data:connectedDebugAndroidTest`: pruebas instrumentadas con dispositivo o emulador conectado.
+- `./gradlew :core:data:connectedDebugAndroidTest`: pruebas instrumentadas con dispositivo o emulador conectado, incluida la migración real v1 → v2 y persistencia tras reabrir la base de datos.
 
 GitHub Actions separa las responsabilidades:
 

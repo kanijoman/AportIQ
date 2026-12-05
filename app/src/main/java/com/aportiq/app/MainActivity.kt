@@ -54,7 +54,11 @@ class MainActivity : ComponentActivity() {
                                 type = LedgerType.valueOf(row.type), currency = row.currency,
                                 cashAmount = BigDecimal(row.cashAmount), instrumentId = row.instrumentId,
                                 quantity = BigDecimal(row.quantity), unitPrice = BigDecimal(row.unitPrice),
-                                fee = BigDecimal(row.fee), occurredAtEpochMillis = row.occurredAtEpochMillis
+                                fee = BigDecimal(row.fee), occurredAtEpochMillis = row.occurredAtEpochMillis,
+                                id = row.id, reversesEventId = row.reversesEventId,
+                                brokerAccountId = row.brokerAccountId,
+                                accountAttribution = com.aportiq.core.domain.AccountAttribution.valueOf(row.accountAttribution),
+                                transferId = row.transferId, reversesTransferId = row.reversesTransferId
                             )
                         }
                         val snapshot = LedgerProjector.project(events)

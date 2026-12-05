@@ -133,4 +133,77 @@ class PortfolioRepositoryTest {
             fail("Expected unknown portfolio rejection")
         } catch (_: IllegalArgumentException) { }
     }
+
+    @Test fun recordsBuyAgainstAutomaticallyLinkedManualAccount() = runBlocking {
+        repository.createPortfolio("Manual", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+        val instrument = repository.getOrCreateInstrument("abc", "EUR")
+        repository.appendEvent(LedgerEventEntity("deposit-manual", portfolio.id, null, "DEPOSIT", "EUR", "0", "0", "0", "100", 1))
+        repository.appendEvent(LedgerEventEntity("buy-manual", portfolio.id, instrument.id, "BUY", "EUR", "2", "10", "0", "-20", 2))
+        val buy = repository.ledgerEvents(portfolio.id).last()
+        assertEquals("ACCOUNT", buy.accountAttribution)
+        assertEquals("manual-${portfolio.id}", buy.brokerAccountId)
+        assertEquals(true, database.portfolioDao().isBrokerAccountLinked(portfolio.id, buy.brokerAccountId!!))
+    }
+
+    @Test fun appendsTransferAsAtomicPairAndPreservesConsolidatedCash() = runBlocking {
+        repository.createPortfolio("Transferencias", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+        val dao = database.portfolioDao()
+        dao.insertBrokerAccount(BrokerAccountEntity("account-a", "TEST", "A"))
+        dao.insertBrokerAccount(BrokerAccountEntity("account-b", "TEST", "B"))
+        dao.linkBrokerAccount(PortfolioBrokerAccountCrossRef(portfolio.id, "account-a"))
+        dao.linkBrokerAccount(PortfolioBrokerAccountCrossRef(portfolio.id, "account-b"))
+        repository.appendEvent(LedgerEventEntity(
+            "account-deposit", portfolio.id, null, "DEPOSIT", "EUR", "0", "0", "0", "100", 1,
+            brokerAccountId = "account-a", accountAttribution = "ACCOUNT"
+        ))
+        repository.appendTransfer(
+            LedgerEventEntity("transfer-out", portfolio.id, null, "TRANSFER_OUT", "EUR", "0", "0", "0", "-40", 2,
+                brokerAccountId = "account-a", accountAttribution = "ACCOUNT", transferId = "transfer-1"),
+            LedgerEventEntity("transfer-in", portfolio.id, null, "TRANSFER_IN", "EUR", "0", "0", "0", "40", 2,
+                brokerAccountId = "account-b", accountAttribution = "ACCOUNT", transferId = "transfer-1")
+        )
+        val rows = repository.ledgerEvents(portfolio.id)
+        assertEquals(listOf("account-deposit", "transfer-out", "transfer-in"), rows.map { it.id })
+        val projection = com.aportiq.core.domain.LedgerProjector.projectDetailed(rows.map {
+            com.aportiq.core.domain.LedgerEvent(
+                type = com.aportiq.core.domain.LedgerType.valueOf(it.type),
+                currency = it.currency,
+                cashAmount = it.cashAmount.toBigDecimal(),
+                instrumentId = it.instrumentId,
+                quantity = it.quantity.toBigDecimal(),
+                unitPrice = it.unitPrice.toBigDecimal(),
+                fee = it.fee.toBigDecimal(),
+                occurredAtEpochMillis = it.occurredAtEpochMillis,
+                id = it.id,
+                reversesEventId = it.reversesEventId,
+                brokerAccountId = it.brokerAccountId,
+                accountAttribution = com.aportiq.core.domain.AccountAttribution.valueOf(it.accountAttribution),
+                transferId = it.transferId,
+                reversesTransferId = it.reversesTransferId
+            )
+        })
+        assertEquals(0, projection.consolidated.cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("100")))
+        assertEquals(0, projection.accounts.getValue("account-a").cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("60")))
+        assertEquals(0, projection.accounts.getValue("account-b").cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("40")))
+    }
+
+    @Test fun rejectsTransferWithUnlinkedAccountWithoutPersistingEitherLeg() = runBlocking {
+        repository.createPortfolio("Transfer inválida", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+        val dao = database.portfolioDao()
+        dao.insertBrokerAccount(BrokerAccountEntity("account-a", "TEST", "A"))
+        dao.linkBrokerAccount(PortfolioBrokerAccountCrossRef(portfolio.id, "account-a"))
+        val outgoing = LedgerEventEntity("transfer-out", portfolio.id, null, "TRANSFER_OUT", "EUR", "0", "0", "0", "-10", 2,
+            brokerAccountId = "account-a", accountAttribution = "ACCOUNT", transferId = "transfer-bad")
+        val incoming = LedgerEventEntity("transfer-in", portfolio.id, null, "TRANSFER_IN", "EUR", "0", "0", "0", "10", 2,
+            brokerAccountId = "missing-account", accountAttribution = "ACCOUNT", transferId = "transfer-bad")
+        try {
+            repository.appendTransfer(outgoing, incoming)
+            fail("Expected unlinked account rejection")
+        } catch (_: IllegalArgumentException) { }
+        assertEquals(emptyList<LedgerEventEntity>(), repository.ledgerEvents(portfolio.id))
+    }
+
 }
