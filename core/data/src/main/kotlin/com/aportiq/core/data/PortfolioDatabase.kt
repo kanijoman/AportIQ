@@ -12,6 +12,7 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.ForeignKey
 import androidx.room.Transaction
+import androidx.room.OnConflictStrategy
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.aportiq.core.domain.AccountAttribution
@@ -84,7 +85,7 @@ data class LedgerEventEntity(
     val occurredAtEpochMillis: Long,
     val reversesEventId: String? = null,
     val brokerAccountId: String? = null,
-    val accountAttribution: String = "LEGACY_UNATTRIBUTED",
+    val accountAttribution: String = "PORTFOLIO",
     val transferId: String? = null,
     val reversesTransferId: String? = null
 )
@@ -94,8 +95,16 @@ interface PortfolioDao {
     @Insert suspend fun insertPortfolio(portfolio: PortfolioEntity)
     @Query("SELECT * FROM portfolios ORDER BY createdAtEpochMillis DESC, id") fun observePortfolios(): Flow<List<PortfolioEntity>>
     @Query("SELECT * FROM portfolios WHERE id = :id LIMIT 1") suspend fun getPortfolio(id: String): PortfolioEntity?
-    @Insert suspend fun insertBrokerAccount(account: BrokerAccountEntity)
-    @Insert suspend fun linkBrokerAccount(link: PortfolioBrokerAccountCrossRef)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertBrokerAccount(account: BrokerAccountEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun linkBrokerAccount(link: PortfolioBrokerAccountCrossRef)
+    @Transaction
+    suspend fun ensureManualBrokerAccount(portfolioId: String): String {
+        require(getPortfolio(portfolioId) != null) { "Unknown portfolio: $portfolioId" }
+        val accountId = "manual-$portfolioId"
+        insertBrokerAccount(BrokerAccountEntity(accountId, "MANUAL", "Manual"))
+        linkBrokerAccount(PortfolioBrokerAccountCrossRef(portfolioId, accountId))
+        return accountId
+    }
     @Query("SELECT EXISTS(SELECT 1 FROM portfolio_broker_accounts WHERE portfolioId = :portfolioId AND brokerAccountId = :accountId)")
     suspend fun isBrokerAccountLinked(portfolioId: String, accountId: String): Boolean
     @Insert suspend fun insertInstrument(instrument: InstrumentEntity)
