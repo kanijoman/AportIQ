@@ -41,7 +41,7 @@ Una misma acción puede tener varios listings, monedas y calendarios. ISIN ident
 
 ### Precio y calidad
 
-- Conservar precios raw y adjusted diferenciados. Raw para cotización/ejecución y reconstrucción económica; adjusted para análisis/retorno según metodología documentada.
+- Conservar precios raw y adjusted diferenciados. Raw para cotización y reconstrucción económica; adjusted para análisis/retorno según metodología documentada. Los fills reales y sus costes proceden del broker, no de precios EOD.
 - No aplicar corporate actions dos veces. Registrar si volumen está ajustado por splits.
 - Las series adjusted pueden cambiar retroactivamente; versionar snapshots usados en backtesting.
 - Deduplicar por proveedor + listing/símbolo externo + intervalo + event_time + price_basis + sesión.
