@@ -9,6 +9,7 @@ class StrategySignalContractTest {
     private fun validSignal() = StrategySignal(
         schemaVersion = StrategySignal.CURRENT_SCHEMA_VERSION,
         signalId = "signal-1",
+        evaluationId = "evaluation-1",
         portfolioId = "portfolio-1",
         instrumentId = "instrument-1",
         action = SignalAction.BUY,
@@ -21,6 +22,7 @@ class StrategySignalContractTest {
         currency = "EUR",
         priceObservedAtEpochMillis = 1_900,
         rationale = "Momentum and volatility conditions support a test entry.",
+        assumptions = listOf("Daily close is final for the evaluated session."),
         evidence = listOf(
             SignalEvidence(
                 feature = "momentum_20d",
@@ -66,6 +68,7 @@ class StrategySignalContractTest {
     @Test
     fun rejectsMissingIdentityOrStrategyVersion() {
         assertRejected(validSignal().copy(signalId = " "))
+        assertRejected(validSignal().copy(evaluationId = ""))
         assertRejected(validSignal().copy(portfolioId = ""))
         assertRejected(validSignal().copy(instrumentId = " "))
         assertRejected(validSignal().copy(strategyId = ""))
@@ -90,7 +93,9 @@ class StrategySignalContractTest {
     }
 
     @Test
-    fun requiresEvidenceAndInvalidationConditions() {
+    fun requiresAssumptionsEvidenceAndInvalidationConditions() {
+        assertRejected(validSignal().copy(assumptions = emptyList()))
+        assertRejected(validSignal().copy(assumptions = listOf(" ")))
         assertRejected(validSignal().copy(evidence = emptyList()))
         assertRejected(validSignal().copy(invalidationConditions = emptyList()))
     }
