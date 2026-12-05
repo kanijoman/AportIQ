@@ -73,6 +73,41 @@ def quality(rows, expected_currency, expected_mic):
       "currency_match":not expected_currency or not currencies or expected_currency in currencies,
       "returned_mics":"|".join(mics),"mic_match":not expected_mic or not mics or expected_mic in mics}
 
+
+def compare_bars(all_bars, universe):
+    by_key = {}
+    for bar in all_bars:
+        by_key.setdefault((bar["instrument_id"], bar["provider"]), {})[bar["date"]] = bar
+    comparisons = []
+    for instrument in universe:
+        instrument_id = instrument["instrument_id"]
+        eodhd = by_key.get((instrument_id, "EODHD"), {})
+        twelve = by_key.get((instrument_id, "TWELVE_DATA"), {})
+        for date in sorted(set(eodhd) & set(twelve)):
+            left, right = eodhd[date], twelve[date]
+            expected_currency = instrument.get("currency", "")
+            expected_mic = instrument.get("mic", "")
+            # Twelve Data returns MIC metadata; EODHD's mapping is explicit in the CSV.
+            if expected_currency and right.get("currency") and right["currency"] != expected_currency:
+                continue
+            if expected_mic and right.get("mic") and right["mic"] != expected_mic:
+                continue
+            try:
+                eodhd_close, twelve_close = float(left["close"]), float(right["close"])
+                if eodhd_close <= 0 or twelve_close <= 0:
+                    continue
+            except (TypeError, ValueError):
+                continue
+            difference = abs(eodhd_close - twelve_close)
+            comparisons.append({
+                "instrument_id": instrument_id, "date": date,
+                "currency": expected_currency, "mic": expected_mic,
+                "eodhd_close": left["close"], "twelve_data_close": right["close"],
+                "absolute_difference": f"{difference:.10f}",
+                "absolute_difference_pct_of_eodhd": f"{difference / eodhd_close * 100:.6f}",
+            })
+    return comparisons
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--universe",required=True,type=Path)
@@ -118,7 +153,12 @@ def main():
     columns=list(dict.fromkeys(k for row in summaries for k in row))
     with (args.out/"summary.csv").open("w",newline="",encoding="utf-8") as handle:
         writer=csv.DictWriter(handle,fieldnames=columns); writer.writeheader(); writer.writerows(summaries)
-    print(f"Wrote {len(all_bars)} bars and {len(summaries)} provider results to {args.out}")
+    comparisons=compare_bars(all_bars,enabled)
+    compare_columns=["instrument_id","date","currency","mic","eodhd_close","twelve_data_close",
+                     "absolute_difference","absolute_difference_pct_of_eodhd"]
+    with (args.out/"comparison.csv").open("w",newline="",encoding="utf-8") as handle:
+        writer=csv.DictWriter(handle,fieldnames=compare_columns); writer.writeheader(); writer.writerows(comparisons)
+    print(f"Wrote {len(all_bars)} bars, {len(summaries)} provider results and {len(comparisons)} matched dates to {args.out}")
     return 0 if all(row["status"]=="OK" for row in summaries) else 1
 
 if __name__=="__main__": raise SystemExit(main())
