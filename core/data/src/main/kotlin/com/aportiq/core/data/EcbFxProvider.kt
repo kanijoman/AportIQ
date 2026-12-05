@@ -91,9 +91,12 @@ class EcbFxProvider(
         val seriesKey = "D.${normalizedCurrencies.joinToString("+")}.EUR.SP00.A"
         val url = BASE_URL + seriesKey +
             "?format=csvdata&startPeriod=$startDate&endPeriod=$endDate"
+        val csv = transport.get(url)
+        // Receipt time must be sampled after the response has arrived, not before
+        // the request starts; otherwise network latency can leak data into an
+        // earlier point-in-time valuation.
         val receivedAt = nowEpochMillis()
         require(receivedAt >= 0) { "Invalid ingestion timestamp" }
-        val csv = transport.get(url)
         return parseCsv(csv, receivedAt, normalizedCurrencies)
     }
 
