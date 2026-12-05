@@ -22,7 +22,9 @@ La validación se realiza sobre el historial completo antes de insertar un event
 
 ### Cuentas de broker
 
-Una cartera puede relacionarse con varias cuentas de broker mediante `portfolio_broker_accounts`. El ledger actual registra movimientos a nivel de cartera, no a nivel de cuenta. Por tanto, la proyección consolida efectivo y posiciones de la cartera y no permite todavía reconciliar saldos individuales por cuenta. No debe interpretarse la relación cartera-cuenta como una atribución automática de cada operación. La atribución por cuenta requerirá una decisión de dominio y una migración explícita antes de habilitar conciliación por broker.
+Una cartera puede relacionarse con varias cuentas de broker mediante `portfolio_broker_accounts`. El ledger actual registra movimientos a nivel de cartera, no a nivel de cuenta. Por tanto, la proyección consolida efectivo y posiciones de la cartera y no permite todavía reconciliar saldos individuales por cuenta. No debe interpretarse la relación cartera-cuenta como una atribución automática de cada operación.
+
+La propuesta de atribución se documenta en [Diseño de atribución del ledger a cuentas de broker](decisions/2026-12-broker-account-ledger-attribution.md). Aún no está implementada: BUY/SELL deberán requerir cuenta; DEPOSIT/WITHDRAWAL podrán ser de cuenta o de cartera; los eventos históricos quedarán explícitamente como no atribuidos; y las transferencias internas se modelarán como parejas atómicas que no alteran el efectivo consolidado. La implementación requerirá migración Room v1 → v2 y pruebas de proyección/conciliación.
 
 ## Persistencia y esquema
 
