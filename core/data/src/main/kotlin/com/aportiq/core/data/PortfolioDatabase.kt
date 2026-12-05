@@ -12,6 +12,9 @@ import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.ForeignKey
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.aportiq.core.domain.AccountAttribution
 import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.LedgerType
@@ -49,12 +52,25 @@ data class InstrumentEntity(
     val assetType: String
 )
 
-@Entity(tableName = "ledger_events",
+@Entity(
+    tableName = "ledger_events",
     foreignKeys = [
         ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.RESTRICT),
-        ForeignKey(entity = InstrumentEntity::class, parentColumns = ["id"], childColumns = ["instrumentId"], onDelete = ForeignKey.RESTRICT)
+        ForeignKey(entity = InstrumentEntity::class, parentColumns = ["id"], childColumns = ["instrumentId"], onDelete = ForeignKey.RESTRICT),
+        ForeignKey(
+            entity = PortfolioBrokerAccountCrossRef::class,
+            parentColumns = ["portfolioId", "brokerAccountId"],
+            childColumns = ["portfolioId", "brokerAccountId"],
+            onDelete = ForeignKey.RESTRICT
+        )
     ],
-    indices = [Index("portfolioId"), Index("instrumentId"), Index(value = ["portfolioId", "occurredAtEpochMillis"])])
+    indices = [
+        Index("portfolioId"), Index("instrumentId"),
+        Index(value = ["portfolioId", "occurredAtEpochMillis"]),
+        Index(value = ["portfolioId", "brokerAccountId", "occurredAtEpochMillis"]),
+        Index("transferId")
+    ]
+)
 data class LedgerEventEntity(
     @PrimaryKey val id: String,
     val portfolioId: String,
@@ -66,7 +82,11 @@ data class LedgerEventEntity(
     val fee: String,
     val cashAmount: String,
     val occurredAtEpochMillis: Long,
-    val reversesEventId: String? = null
+    val reversesEventId: String? = null,
+    val brokerAccountId: String? = null,
+    val accountAttribution: String = "LEGACY_UNATTRIBUTED",
+    val transferId: String? = null,
+    val reversesTransferId: String? = null
 )
 
 @Dao
@@ -74,6 +94,10 @@ interface PortfolioDao {
     @Insert suspend fun insertPortfolio(portfolio: PortfolioEntity)
     @Query("SELECT * FROM portfolios ORDER BY createdAtEpochMillis DESC, id") fun observePortfolios(): Flow<List<PortfolioEntity>>
     @Query("SELECT * FROM portfolios WHERE id = :id LIMIT 1") suspend fun getPortfolio(id: String): PortfolioEntity?
+    @Insert suspend fun insertBrokerAccount(account: BrokerAccountEntity)
+    @Insert suspend fun linkBrokerAccount(link: PortfolioBrokerAccountCrossRef)
+    @Query("SELECT EXISTS(SELECT 1 FROM portfolio_broker_accounts WHERE portfolioId = :portfolioId AND brokerAccountId = :accountId)")
+    suspend fun isBrokerAccountLinked(portfolioId: String, accountId: String): Boolean
     @Insert suspend fun insertInstrument(instrument: InstrumentEntity)
     @Query("SELECT * FROM instruments WHERE symbol = :symbol AND currency = :currency LIMIT 1") suspend fun findInstrument(symbol: String, currency: String): InstrumentEntity?
     @Query("SELECT * FROM instruments WHERE id = :id LIMIT 1") suspend fun getInstrument(id: String): InstrumentEntity?
@@ -83,63 +107,121 @@ interface PortfolioDao {
     @Query("SELECT * FROM ledger_events WHERE portfolioId = :portfolioId ORDER BY occurredAtEpochMillis, rowid")
     suspend fun getLedgerEvents(portfolioId: String): List<LedgerEventEntity>
 
-    /**
-     * Validates the complete portfolio ledger and appends the event atomically.
-     * A compensating event must exactly mirror one existing event and may only
-     * reverse it once. Projection validates the resulting effective history.
-     */
+    /** Validates the complete portfolio ledger and appends one non-transfer event atomically. */
     @Transaction
     suspend fun appendValidatedLedgerEvent(event: LedgerEventEntity) {
-        require(event.id.isNotBlank() && event.portfolioId.isNotBlank()) { "Event and portfolio IDs are required" }
-        require(getPortfolio(event.portfolioId) != null) { "Unknown portfolio: ${event.portfolioId}" }
-        require(getLedgerEvent(event.id) == null) { "Duplicate ledger event ID: ${event.id}" }
-
-        val type = LedgerType.valueOf(event.type)
-        when (type) {
-            LedgerType.BUY, LedgerType.SELL -> {
-                val instrumentId = event.instrumentId
-                    ?: throw IllegalArgumentException("$type requires an instrument")
-                val instrument = getInstrument(instrumentId)
-                    ?: throw IllegalArgumentException("Unknown instrument: $instrumentId")
-                require(instrument.currency == event.currency) {
-                    "Event currency must match instrument currency"
-                }
-            }
-            LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> require(event.instrumentId == null) {
-                "$type cannot reference an instrument"
-            }
-            LedgerType.TRANSFER_OUT, LedgerType.TRANSFER_IN -> throw IllegalArgumentException(
-                "Transfers cannot be appended as individual events; the paired account-transfer API " +
-                    "will be introduced with the broker-account attribution schema migration"
-            )
-        }
-
+        validateNewEvent(event, allowTransfer = false)
         event.reversesEventId?.let { targetId ->
             require(targetId.isNotBlank()) { "Reversal target ID is required" }
-            val original = getLedgerEvent(targetId)
-                ?: throw IllegalArgumentException("Unknown reversal target: $targetId")
-            require(original.portfolioId == event.portfolioId) {
-                "A reversal must belong to the original portfolio"
-            }
+            val original = getLedgerEvent(targetId) ?: throw IllegalArgumentException("Unknown reversal target: $targetId")
+            require(original.portfolioId == event.portfolioId) { "A reversal must belong to the original portfolio" }
             require(original.reversesEventId == null) { "A reversal cannot reverse another reversal" }
-            require(getReversalFor(targetId) == null) { "Event $targetId has already been reversed" }
-            require(event.occurredAtEpochMillis >= original.occurredAtEpochMillis) {
-                "Reversal cannot predate its original event"
+            require(original.type != LedgerType.TRANSFER_IN.name && original.type != LedgerType.TRANSFER_OUT.name) {
+                "A transfer leg cannot be reversed individually"
             }
+            require(getReversalFor(targetId) == null) { "Event $targetId has already been reversed" }
+            require(event.occurredAtEpochMillis >= original.occurredAtEpochMillis) { "Reversal cannot predate its original event" }
             require(
-                event.type == original.type &&
-                    event.currency == original.currency &&
+                event.type == original.type && event.currency == original.currency &&
                     BigDecimal(event.cashAmount).compareTo(BigDecimal(original.cashAmount)) == 0 &&
                     event.instrumentId == original.instrumentId &&
                     BigDecimal(event.quantity).compareTo(BigDecimal(original.quantity)) == 0 &&
                     BigDecimal(event.unitPrice).compareTo(BigDecimal(original.unitPrice)) == 0 &&
-                    BigDecimal(event.fee).compareTo(BigDecimal(original.fee)) == 0
-            ) { "A compensating event must preserve the original economic fields" }
+                    BigDecimal(event.fee).compareTo(BigDecimal(original.fee)) == 0 &&
+                    event.brokerAccountId == original.brokerAccountId &&
+                    event.accountAttribution == original.accountAttribution
+            ) { "A compensating event must preserve the original economic and attribution fields" }
         }
-
+        require(event.reversesTransferId == null) { "Paired transfer corrections are not supported yet" }
         val current = getLedgerEvents(event.portfolioId).map { it.toDomainEvent() }
-        LedgerProjector.project(current + event.toDomainEvent())
+        LedgerProjector.projectDetailed(current + event.toDomainEvent())
         insertLedgerEvent(event)
+    }
+
+    /** Inserts both transfer legs together; no single-leg transfer can be persisted. */
+    @Transaction
+    suspend fun appendValidatedTransfer(outgoing: LedgerEventEntity, incoming: LedgerEventEntity) {
+        require(outgoing.id.isNotBlank() && incoming.id.isNotBlank() && outgoing.id != incoming.id) {
+            "Transfer legs require distinct event IDs"
+        }
+        require(outgoing.portfolioId == incoming.portfolioId) { "Transfer legs must belong to the same portfolio" }
+        require(outgoing.type == LedgerType.TRANSFER_OUT.name && incoming.type == LedgerType.TRANSFER_IN.name) {
+            "Transfer requires one TRANSFER_OUT and one TRANSFER_IN leg"
+        }
+        validateNewEvent(outgoing, allowTransfer = true)
+        validateNewEvent(incoming, allowTransfer = true)
+        require(outgoing.transferId != null && outgoing.transferId == incoming.transferId) {
+            "Transfer legs must share a transfer ID"
+        }
+        require(outgoing.brokerAccountId != incoming.brokerAccountId) { "Transfer accounts must be different" }
+        require(outgoing.currency == incoming.currency) { "Transfer currencies must match" }
+        require(outgoing.occurredAtEpochMillis == incoming.occurredAtEpochMillis) { "Transfer timestamps must match" }
+        require(BigDecimal(outgoing.cashAmount).compareTo(BigDecimal(incoming.cashAmount).negate()) == 0) {
+            "Transfer amounts must be equal and opposite"
+        }
+        require(outgoing.reversesEventId == null && incoming.reversesEventId == null &&
+            outgoing.reversesTransferId == null && incoming.reversesTransferId == null) {
+            "Transfer corrections are not supported yet"
+        }
+        require(getLedgerEvent(outgoing.id) == null && getLedgerEvent(incoming.id) == null) {
+            "Duplicate ledger event ID"
+        }
+        val current = getLedgerEvents(outgoing.portfolioId).map { it.toDomainEvent() }
+        LedgerProjector.projectDetailed(current + outgoing.toDomainEvent() + incoming.toDomainEvent())
+        insertLedgerEvent(outgoing)
+        insertLedgerEvent(incoming)
+    }
+
+    private suspend fun validateNewEvent(event: LedgerEventEntity, allowTransfer: Boolean) {
+        require(event.id.isNotBlank() && event.portfolioId.isNotBlank()) { "Event and portfolio IDs are required" }
+        require(getPortfolio(event.portfolioId) != null) { "Unknown portfolio: ${event.portfolioId}" }
+        require(getLedgerEvent(event.id) == null) { "Duplicate ledger event ID: ${event.id}" }
+        require(event.currency.matches(Regex("[A-Z]{3}"))) { "Invalid currency" }
+        val type = LedgerType.valueOf(event.type)
+        val attribution = AccountAttribution.valueOf(event.accountAttribution)
+        when (attribution) {
+            AccountAttribution.ACCOUNT -> {
+                val accountId = event.brokerAccountId
+                require(!accountId.isNullOrBlank()) { "$type requires a broker account" }
+                require(isBrokerAccountLinked(event.portfolioId, accountId)) {
+                    "Broker account $accountId is not linked to portfolio ${event.portfolioId}"
+                }
+            }
+            AccountAttribution.PORTFOLIO -> {
+                require(event.brokerAccountId == null) { "PORTFOLIO attribution cannot reference an account" }
+                require(type == LedgerType.DEPOSIT || type == LedgerType.WITHDRAWAL) {
+                    "Only DEPOSIT/WITHDRAWAL can use PORTFOLIO attribution"
+                }
+            }
+            AccountAttribution.LEGACY_UNATTRIBUTED -> throw IllegalArgumentException(
+                "LEGACY_UNATTRIBUTED is reserved for rows migrated from schema v1"
+            )
+        }
+        when (type) {
+            LedgerType.BUY, LedgerType.SELL -> {
+                require(attribution == AccountAttribution.ACCOUNT) { "$type requires ACCOUNT attribution" }
+                val instrumentId = event.instrumentId ?: throw IllegalArgumentException("$type requires an instrument")
+                val instrument = getInstrument(instrumentId) ?: throw IllegalArgumentException("Unknown instrument: $instrumentId")
+                require(instrument.currency == event.currency) { "Event currency must match instrument currency" }
+            }
+            LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> {
+                require(event.instrumentId == null) { "$type cannot reference an instrument" }
+                require(BigDecimal(event.quantity).signum() == 0 && BigDecimal(event.unitPrice).signum() == 0 &&
+                    BigDecimal(event.fee).signum() == 0) { "$type cannot contain quantity, price or fee" }
+            }
+            LedgerType.TRANSFER_OUT, LedgerType.TRANSFER_IN -> {
+                require(allowTransfer) { "Transfers must be appended as an atomic pair" }
+                require(attribution == AccountAttribution.ACCOUNT) { "Transfers require ACCOUNT attribution" }
+                require(event.instrumentId == null && BigDecimal(event.quantity).signum() == 0 &&
+                    BigDecimal(event.unitPrice).signum() == 0 && BigDecimal(event.fee).signum() == 0) {
+                    "Transfers cannot contain instrument, quantity, price or fee"
+                }
+                require(!event.transferId.isNullOrBlank()) { "Transfers require a transfer ID" }
+                require(event.reversesEventId == null && event.reversesTransferId == null) {
+                    "Transfer corrections are not supported yet"
+                }
+            }
+        }
     }
 }
 
@@ -153,12 +235,61 @@ private fun LedgerEventEntity.toDomainEvent() = LedgerEvent(
     fee = BigDecimal(fee),
     occurredAtEpochMillis = occurredAtEpochMillis,
     id = id,
-    reversesEventId = reversesEventId
+    reversesEventId = reversesEventId,
+    brokerAccountId = brokerAccountId,
+    accountAttribution = AccountAttribution.valueOf(accountAttribution),
+    transferId = transferId,
+    reversesTransferId = reversesTransferId
 )
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE ledger_events_v2 (
+                id TEXT NOT NULL PRIMARY KEY,
+                portfolioId TEXT NOT NULL,
+                instrumentId TEXT,
+                type TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                quantity TEXT NOT NULL,
+                unitPrice TEXT NOT NULL,
+                fee TEXT NOT NULL,
+                cashAmount TEXT NOT NULL,
+                occurredAtEpochMillis INTEGER NOT NULL,
+                reversesEventId TEXT,
+                brokerAccountId TEXT,
+                accountAttribution TEXT NOT NULL,
+                transferId TEXT,
+                reversesTransferId TEXT,
+                FOREIGN KEY(portfolioId) REFERENCES portfolios(id) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                FOREIGN KEY(instrumentId) REFERENCES instruments(id) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                FOREIGN KEY(portfolioId, brokerAccountId) REFERENCES portfolio_broker_accounts(portfolioId, brokerAccountId) ON UPDATE NO ACTION ON DELETE RESTRICT
+            )
+        """.trimIndent())
+        db.execSQL("""
+            INSERT INTO ledger_events_v2 (
+                id, portfolioId, instrumentId, type, currency, quantity, unitPrice, fee,
+                cashAmount, occurredAtEpochMillis, reversesEventId, brokerAccountId,
+                accountAttribution, transferId, reversesTransferId
+            )
+            SELECT id, portfolioId, instrumentId, type, currency, quantity, unitPrice, fee,
+                cashAmount, occurredAtEpochMillis, reversesEventId, NULL,
+                'LEGACY_UNATTRIBUTED', NULL, NULL
+            FROM ledger_events
+        """.trimIndent())
+        db.execSQL("DROP TABLE ledger_events")
+        db.execSQL("ALTER TABLE ledger_events_v2 RENAME TO ledger_events")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_ledger_events_portfolioId ON ledger_events(portfolioId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_ledger_events_instrumentId ON ledger_events(instrumentId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_ledger_events_portfolioId_occurredAtEpochMillis ON ledger_events(portfolioId, occurredAtEpochMillis)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_ledger_events_portfolioId_brokerAccountId_occurredAtEpochMillis ON ledger_events(portfolioId, brokerAccountId, occurredAtEpochMillis)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_ledger_events_transferId ON ledger_events(transferId)")
+    }
+}
 
 @Database(
     entities = [PortfolioEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, LedgerEventEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
@@ -169,6 +300,7 @@ abstract class PortfolioDatabase : RoomDatabase() {
 
         fun get(context: Context): PortfolioDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PortfolioDatabase::class.java, "aportiq.db")
+                .addMigrations(MIGRATION_1_2)
                 .build()
                 .also { INSTANCE = it }
         }
