@@ -33,3 +33,10 @@ jobs:
           python3 -m unittest discover -s tools/data-provider-poc/tests -v
       - name: Run unit tests and assemble Android app
         run: ./gradlew test :app:assembleDebug
+      - name: Upload Room schema
+        uses: actions/upload-artifact@v6
+        with:
+          name: room-schema-${{ github.run_number }}
+          path: core/data/schemas/com.aportiq.core.data.PortfolioDatabase/
+          if-no-files-found: error
+          retention-days: 30
