@@ -57,7 +57,7 @@ class EcbFxProviderTest {
         val csv = listOf(
             "FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE",
             "D,USD,EUR,SP00,A,2024-01-02,1.0912"
-        ).joinToString("\\n")
+        ).joinToString("\n")
         val beforeRequest = Instant.parse("2024-01-03T10:00:00Z").toEpochMilli()
         val afterResponse = Instant.parse("2024-01-03T10:00:05Z").toEpochMilli()
         var clock = beforeRequest
