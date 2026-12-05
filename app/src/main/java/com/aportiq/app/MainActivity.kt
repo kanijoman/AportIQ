@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
                     val portfolio = selected
                     if (portfolio != null) {
                         val manualId = repository.ensureManualBrokerAccount(portfolio.id)
+                        selectedAccountId = null
                         brokerAccounts = repository.brokerAccounts(portfolio.id)
                         operationAccountId = operationAccountId?.takeIf { id -> brokerAccounts.any { it.id == id } } ?: manualId
                         transferSourceAccountId = operationAccountId
@@ -154,6 +155,8 @@ class MainActivity : ComponentActivity() {
                                             accountName = ""
                                             brokerAccounts = repository.brokerAccounts(selected!!.id)
                                             operationAccountId = account.id
+                                            transferTargetAccountId = transferTargetAccountId?.takeIf { id -> id != account.id && brokerAccounts.any { it.id == id } }
+                                                ?: brokerAccounts.firstOrNull { it.id != transferSourceAccountId }?.id
                                             message = "Cuenta ${account.displayName} creada"
                                         }
                                         .onFailure { message = it.message ?: "No se pudo crear la cuenta" }
