@@ -166,7 +166,7 @@ object PortfolioPerformanceCalculator {
         var unrealizedPnlBase = BigDecimal.ZERO
         projection.consolidated.positions.forEach { (instrumentId, position) ->
             val price = marketPrices.asSequence()
-                .filter { it.instrumentId == instrumentId && it.observedAtEpochMillis <= valuationAtEpochMillis }
+                .filter { it.instrumentId == instrumentId && it.currency == position.currency && it.observedAtEpochMillis <= valuationAtEpochMillis }
                 .maxByOrNull { it.observedAtEpochMillis }
                 ?: throw LedgerException("Missing market price for $instrumentId at valuation time")
             if (valuationAtEpochMillis - price.observedAtEpochMillis > maxDataAgeMillis) {
