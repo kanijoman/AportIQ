@@ -124,6 +124,132 @@ class PortfolioAccountOperationsTest {
         assertEquals(listOf("small-deposit"), rows.map { it.id })
     }
 
+    @Test
+    fun correctsTransferWithInverseAtomicPairAndPreservesConsolidatedCash() = runBlocking {
+        val source = repository.createManualBrokerAccount(portfolioId, "Origen")
+        val target = repository.createManualBrokerAccount(portfolioId, "Destino")
+        repository.appendEvent(
+            LedgerEventEntity(
+                id = "correction-deposit",
+                portfolioId = portfolioId,
+                instrumentId = null,
+                type = "DEPOSIT",
+                currency = "EUR",
+                quantity = "0",
+                unitPrice = "0",
+                fee = "0",
+                cashAmount = "100",
+                occurredAtEpochMillis = 1,
+                brokerAccountId = source.id,
+                accountAttribution = "ACCOUNT"
+            )
+        )
+        repository.appendTransfer(
+            transferLeg("original-out", "TRANSFER_OUT", source.id, "-40", "original-transfer", 2),
+            transferLeg("original-in", "TRANSFER_IN", target.id, "40", "original-transfer", 2)
+        )
+
+        repository.correctTransfer(portfolioId, "original-transfer")
+
+        val rows = repository.ledgerEvents(portfolioId)
+        val correction = rows.filter { it.reversesTransferId == "original-transfer" }
+        assertEquals(2, correction.size)
+        assertEquals(1, correction.map { it.transferId }.distinct().size)
+        val projection = LedgerProjector.projectDetailed(rows.map { it.toDomain() })
+        assertEquals(0, projection.consolidated.cashByCurrency.getValue("EUR").compareTo(BigDecimal("100")))
+        assertEquals(0, projection.accounts.getValue(source.id).cashByCurrency.getValue("EUR").compareTo(BigDecimal("100")))
+        assertEquals(0, projection.accounts.getValue(target.id).cashByCurrency.getValue("EUR").compareTo(BigDecimal("0")))
+    }
+
+    @Test
+    fun correctionRejectsInsufficientRecipientCashWithoutPersistingEitherLeg() = runBlocking {
+        val source = repository.createManualBrokerAccount(portfolioId, "Origen")
+        val target = repository.createManualBrokerAccount(portfolioId, "Destino")
+        repository.appendEvent(
+            LedgerEventEntity(
+                id = "spent-deposit",
+                portfolioId = portfolioId,
+                instrumentId = null,
+                type = "DEPOSIT",
+                currency = "EUR",
+                quantity = "0",
+                unitPrice = "0",
+                fee = "0",
+                cashAmount = "40",
+                occurredAtEpochMillis = 1,
+                brokerAccountId = source.id,
+                accountAttribution = "ACCOUNT"
+            )
+        )
+        repository.appendTransfer(
+            transferLeg("spent-out", "TRANSFER_OUT", source.id, "-40", "spent-transfer", 2),
+            transferLeg("spent-in", "TRANSFER_IN", target.id, "40", "spent-transfer", 2)
+        )
+        repository.appendEvent(
+            LedgerEventEntity(
+                id = "spent-withdrawal",
+                portfolioId = portfolioId,
+                instrumentId = null,
+                type = "WITHDRAWAL",
+                currency = "EUR",
+                quantity = "0",
+                unitPrice = "0",
+                fee = "0",
+                cashAmount = "-25",
+                occurredAtEpochMillis = 3,
+                brokerAccountId = target.id,
+                accountAttribution = "ACCOUNT"
+            )
+        )
+        val before = repository.ledgerEvents(portfolioId)
+
+        try {
+            repository.correctTransfer(portfolioId, "spent-transfer")
+            throw AssertionError("Expected correction to reject insufficient recipient cash")
+        } catch (_: IllegalArgumentException) {
+            // Expected: the complete projection rejects the inverse transfer pair.
+        }
+
+        assertEquals(before.map { it.id }, repository.ledgerEvents(portfolioId).map { it.id })
+    }
+
+    @Test
+    fun transferCannotBeCorrectedTwice() = runBlocking {
+        val source = repository.createManualBrokerAccount(portfolioId, "Origen")
+        val target = repository.createManualBrokerAccount(portfolioId, "Destino")
+        repository.appendEvent(
+            LedgerEventEntity(
+                id = "duplicate-deposit",
+                portfolioId = portfolioId,
+                instrumentId = null,
+                type = "DEPOSIT",
+                currency = "EUR",
+                quantity = "0",
+                unitPrice = "0",
+                fee = "0",
+                cashAmount = "100",
+                occurredAtEpochMillis = 1,
+                brokerAccountId = source.id,
+                accountAttribution = "ACCOUNT"
+            )
+        )
+        repository.appendTransfer(
+            transferLeg("duplicate-out", "TRANSFER_OUT", source.id, "-40", "duplicate-transfer", 2),
+            transferLeg("duplicate-in", "TRANSFER_IN", target.id, "40", "duplicate-transfer", 2)
+        )
+        repository.correctTransfer(portfolioId, "duplicate-transfer")
+        val afterFirst = repository.ledgerEvents(portfolioId)
+
+        try {
+            repository.correctTransfer(portfolioId, "duplicate-transfer")
+            throw AssertionError("Expected duplicate correction to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: projector prevents correcting the same transfer twice.
+        }
+
+        assertEquals(afterFirst.map { it.id }, repository.ledgerEvents(portfolioId).map { it.id })
+    }
+
     private fun transferLeg(
         id: String,
         type: String,
