@@ -80,6 +80,27 @@ class PortfolioPerformanceCalculatorTest {
     }
 
     @Test
+    fun calculatesPnlForLegacyUnattributedHistoricalTrades() {
+        val legacy = AccountAttribution.LEGACY_UNATTRIBUTED
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "100", 1, "legacy-deposit")
+                .copy(brokerAccountId = null, accountAttribution = legacy),
+            event(LedgerType.BUY, "-52", 2, "legacy-buy", "ABC", "2", "25", "2")
+                .copy(brokerAccountId = null, accountAttribution = legacy),
+            event(LedgerType.SELL, "28", 3, "legacy-sell", "ABC", "1", "30", "2")
+                .copy(brokerAccountId = null, accountAttribution = legacy)
+        )
+        val snapshot = calculate(
+            events,
+            prices = listOf(MarketPriceObservation("ABC", "EUR", d("30"), 10, "feed"))
+        )
+
+        assertEquals(0, snapshot.realizedPnlBase.compareTo(d("2")))
+        assertEquals(0, snapshot.unrealizedPnlBase.compareTo(d("4")))
+        assertEquals(0, snapshot.externalFlowsBase.compareTo(d("100")))
+    }
+
+    @Test
     fun externalDepositIsNotReportedAsInvestmentProfit() {
         val snapshot = calculate(listOf(event(LedgerType.DEPOSIT, "500", 1, "deposit"),
                 event(LedgerType.WITHDRAWAL, "-50", 2, "withdrawal")))
