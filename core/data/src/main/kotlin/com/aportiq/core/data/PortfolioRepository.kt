@@ -1,5 +1,7 @@
 package com.aportiq.core.data
 
+import com.aportiq.core.domain.LedgerType
+import java.math.BigDecimal
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
@@ -57,6 +59,42 @@ class PortfolioRepository(private val dao: PortfolioDao) {
             "Invalid transfer amount"
         }
         dao.appendValidatedTransfer(outgoing, incoming)
+    }
+
+    suspend fun correctTransfer(portfolioId: String, originalTransferId: String) {
+        require(portfolioId.isNotBlank() && originalTransferId.isNotBlank()) {
+            "Portfolio and original transfer IDs are required"
+        }
+        val originalLegs = dao.getLedgerEvents(portfolioId).filter { it.transferId == originalTransferId }
+        require(originalLegs.size == 2) { "Original transfer does not exist as a complete pair" }
+        val originalOut = originalLegs.singleOrNull { it.type == LedgerType.TRANSFER_OUT.name }
+            ?: throw IllegalArgumentException("Original transfer has no unique outgoing leg")
+        val originalIn = originalLegs.singleOrNull { it.type == LedgerType.TRANSFER_IN.name }
+            ?: throw IllegalArgumentException("Original transfer has no unique incoming leg")
+        require(originalOut.reversesTransferId == null && originalIn.reversesTransferId == null) {
+            "A transfer correction cannot correct another correction"
+        }
+        val correctionId = UUID.randomUUID().toString()
+        val timestamp = maxOf(System.currentTimeMillis(), originalOut.occurredAtEpochMillis, originalIn.occurredAtEpochMillis)
+        val outgoing = originalIn.copy(
+            id = UUID.randomUUID().toString(),
+            type = LedgerType.TRANSFER_OUT.name,
+            cashAmount = BigDecimal(originalIn.cashAmount).negate().toPlainString(),
+            occurredAtEpochMillis = timestamp,
+            reversesEventId = null,
+            transferId = correctionId,
+            reversesTransferId = originalTransferId
+        )
+        val incoming = originalOut.copy(
+            id = UUID.randomUUID().toString(),
+            type = LedgerType.TRANSFER_IN.name,
+            cashAmount = BigDecimal(originalOut.cashAmount).negate().toPlainString(),
+            occurredAtEpochMillis = timestamp,
+            reversesEventId = null,
+            transferId = correctionId,
+            reversesTransferId = originalTransferId
+        )
+        dao.appendValidatedTransferCorrection(originalTransferId, outgoing, incoming)
     }
 
     suspend fun ledgerEvents(portfolioId: String): List<LedgerEventEntity> = dao.getLedgerEvents(portfolioId)
