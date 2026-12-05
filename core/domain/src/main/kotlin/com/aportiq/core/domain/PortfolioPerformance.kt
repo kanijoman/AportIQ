@@ -1,0 +1,279 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+enum class MarketPriceBasis { RAW, SPLIT_ADJUSTED, TOTAL_RETURN_ADJUSTED, UNKNOWN }
+
+/**
+ * A point-in-time market observation. RAW prices are required for portfolio
+ * valuation because ledger quantities represent actual units held.
+ */
+data class MarketPriceObservation(
+    val instrumentId: String,
+    val currency: String,
+    val price: BigDecimal,
+    val observedAtEpochMillis: Long,
+    val source: String,
+    val basis: MarketPriceBasis = MarketPriceBasis.RAW
+)
+
+/**
+ * FX rate convention: one unit of baseCurrency equals [rate] units of
+ * quoteCurrency. The observation is never assumed to be valid before its
+ * timestamp or beyond the caller's maximum age.
+ */
+data class FxObservation(
+    val baseCurrency: String,
+    val quoteCurrency: String,
+    val rate: BigDecimal,
+    val observedAtEpochMillis: Long,
+    val source: String
+)
+
+data class PortfolioPerformanceSnapshot(
+    val baseCurrency: String,
+    val valuationAtEpochMillis: Long,
+    val cashValueBase: BigDecimal,
+    val marketValueBase: BigDecimal,
+    val totalEquityBase: BigDecimal,
+    /** Acquisition cost translated at each buy's FX timestamp, including buy fees. */
+    val openCostBasisBase: BigDecimal,
+    /** Net sale proceeds translated at sale FX less the sold units' historical base cost. */
+    val realizedPnlBase: BigDecimal,
+    /** Current market value translated at valuation FX less historical base cost. */
+    val unrealizedPnlBase: BigDecimal,
+    /** Informational only: already reflected in cost basis and net sale proceeds. Do not subtract again. */
+    val feesBase: BigDecimal,
+    /** Signed external deposits (+) and withdrawals (-), translated at their event FX timestamps. */
+    val externalFlowsBase: BigDecimal,
+    val marketDataUsed: List<MarketPriceObservation>,
+    val fxDataUsed: List<FxObservation>
+) {
+    /** Security P&L, excluding FX changes on cash balances. */
+    val securityPnlBase: BigDecimal get() = realizedPnlBase.add(unrealizedPnlBase)
+
+    /** Total cumulative gain/loss after removing external flows at their event-date FX values. */
+    val totalPnlBase: BigDecimal get() = totalEquityBase.subtract(externalFlowsBase)
+
+    /** Residual cash/FX contribution needed to reconcile total P&L with security P&L. */
+    val cashAndFxContributionBase: BigDecimal get() = totalPnlBase.subtract(securityPnlBase)
+
+    /** Compatibility shorthand for the total portfolio gain/loss, not a return percentage. */
+    val investmentPnlBase: BigDecimal get() = totalPnlBase
+}
+
+/**
+ * Point-in-time valuation and P&L calculation over the append-only ledger.
+ *
+ * FX observations are used directly or inversely; no synthetic triangulation
+ * is performed. Realized P&L and fees use FX available at the transaction
+ * timestamp; open acquisition cost uses each buy's historical FX. Cash and
+ * market value use FX available at valuation time. External flows are converted
+ * at their own timestamps and excluded from total P&L. TWR/MWR and benchmark-
+ * relative returns are separate reporting concerns.
+ */
+object PortfolioPerformanceCalculator {
+    private val roundingMode = RoundingMode.HALF_EVEN
+    private const val FX_SCALE = 16
+
+    private data class FxConversion(
+        val value: BigDecimal,
+        val observation: FxObservation?
+    )
+
+    fun calculate(
+        events: List<LedgerEvent>,
+        marketPrices: List<MarketPriceObservation>,
+        fxObservations: List<FxObservation>,
+        baseCurrency: String,
+        valuationAtEpochMillis: Long,
+        maxDataAgeMillis: Long
+    ): PortfolioPerformanceSnapshot {
+        requireCurrency(baseCurrency)
+        require(maxDataAgeMillis >= 0) { "Maximum data age cannot be negative" }
+
+        validateMarketPrices(marketPrices)
+        validateFxObservations(fxObservations)
+
+        val asOfEvents = events.filter { it.occurredAtEpochMillis <= valuationAtEpochMillis }
+        val projection = LedgerProjector.projectDetailed(asOfEvents)
+        val reversedIds = asOfEvents.filter { it.reversesEventId != null }
+            .flatMap { listOf(it.id, requireNotNull(it.reversesEventId)) }
+            .toSet()
+        val effectiveEvents = asOfEvents.filterNot { it.id.isNotBlank() && it.id in reversedIds }
+            .sortedBy { it.occurredAtEpochMillis }
+
+        val usedPrices = mutableListOf<MarketPriceObservation>()
+        val usedFx = linkedSetOf<FxObservation>()
+
+        fun convert(amount: BigDecimal, currency: String, at: Long): BigDecimal {
+            if (amount.signum() == 0 || currency == baseCurrency) return amount
+            val conversion = convertCurrency(
+                amount, currency, baseCurrency, at, maxDataAgeMillis, fxObservations
+            )
+            conversion.observation?.let(usedFx::add)
+            return conversion.value
+        }
+
+        // Position basis is tracked per account, not pooled across accounts:
+        // selling from one broker must not consume another broker's cost basis.
+        // Legacy trades share an explicit unattributed bucket.
+        val positionCostBaseByAccount = mutableMapOf<Triple<AccountAttribution, String?, String>, BigDecimal>()
+        val quantityByAccount = mutableMapOf<Triple<AccountAttribution, String?, String>, BigDecimal>()
+        var realizedPnlBase = BigDecimal.ZERO
+        var feesBase = BigDecimal.ZERO
+        var externalFlowsBase = BigDecimal.ZERO
+
+        effectiveEvents.forEach { event ->
+            when (event.type) {
+                LedgerType.BUY -> {
+                    val instrumentId = requireNotNull(event.instrumentId)
+                    val key = Triple(event.accountAttribution, event.brokerAccountId, instrumentId)
+                    val costLocal = event.quantity.multiply(event.unitPrice).add(event.fee)
+                    val costBase = convert(costLocal, event.currency, event.occurredAtEpochMillis)
+                    positionCostBaseByAccount[key] =
+                        (positionCostBaseByAccount[key] ?: BigDecimal.ZERO).add(costBase)
+                    quantityByAccount[key] =
+                        (quantityByAccount[key] ?: BigDecimal.ZERO).add(event.quantity)
+                    feesBase = feesBase.add(convert(event.fee, event.currency, event.occurredAtEpochMillis))
+                }
+                LedgerType.SELL -> {
+                    val instrumentId = requireNotNull(event.instrumentId)
+                    val key = Triple(event.accountAttribution, event.brokerAccountId, instrumentId)
+                    val oldQuantity = quantityByAccount[key]
+                        ?: throw LedgerException("Cannot calculate realized P&L for an unowned instrument in this account")
+                    val oldCostBase = positionCostBaseByAccount.getValue(key)
+                    val remaining = oldQuantity.subtract(event.quantity)
+                    val removedCostBase = if (remaining.signum() == 0) oldCostBase else
+                        oldCostBase.multiply(event.quantity)
+                            .divide(oldQuantity, LedgerProjector.AVERAGE_COST_SCALE, roundingMode)
+                    val netProceedsBase = convert(
+                        event.cashAmount, event.currency, event.occurredAtEpochMillis
+                    )
+                    realizedPnlBase = realizedPnlBase.add(netProceedsBase.subtract(removedCostBase))
+                    quantityByAccount[key] = remaining
+                    positionCostBaseByAccount[key] =
+                        if (remaining.signum() == 0) BigDecimal.ZERO else oldCostBase.subtract(removedCostBase)
+                    feesBase = feesBase.add(convert(event.fee, event.currency, event.occurredAtEpochMillis))
+                }
+                LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> {
+                    externalFlowsBase = externalFlowsBase.add(
+                        convert(event.cashAmount, event.currency, event.occurredAtEpochMillis)
+                    )
+                }
+                LedgerType.TRANSFER_OUT, LedgerType.TRANSFER_IN -> Unit
+            }
+        }
+
+        val openCostBaseByInstrument = mutableMapOf<String, BigDecimal>()
+        positionCostBaseByAccount.forEach { (key, cost) ->
+            openCostBaseByInstrument[key.third] =
+                (openCostBaseByInstrument[key.third] ?: BigDecimal.ZERO).add(cost)
+        }
+        val openCostBasisBase = openCostBaseByInstrument.values.fold(BigDecimal.ZERO, BigDecimal::add)
+
+        var cashValueBase = BigDecimal.ZERO
+        projection.consolidated.cashByCurrency.forEach { (currency, amount) ->
+            cashValueBase = cashValueBase.add(convert(amount, currency, valuationAtEpochMillis))
+        }
+
+        var marketValueBase = BigDecimal.ZERO
+        projection.consolidated.positions.forEach { (instrumentId, position) ->
+            val price = marketPrices.asSequence()
+                .filter {
+                    it.instrumentId == instrumentId &&
+                        it.currency == position.currency &&
+                        it.observedAtEpochMillis <= valuationAtEpochMillis
+                }
+                .maxByOrNull { it.observedAtEpochMillis }
+                ?: throw LedgerException("Missing market price for $instrumentId at valuation time")
+            if (valuationAtEpochMillis - price.observedAtEpochMillis > maxDataAgeMillis) {
+                throw LedgerException("Market price for $instrumentId is stale")
+            }
+            if (price.basis != MarketPriceBasis.RAW) {
+                throw LedgerException("RAW market price required for held instrument $instrumentId")
+            }
+            usedPrices += price
+            val marketValue = position.quantity.multiply(price.price)
+            marketValueBase = marketValueBase.add(convert(marketValue, position.currency, valuationAtEpochMillis))
+        }
+
+        val unrealizedPnlBase = marketValueBase.subtract(openCostBasisBase)
+        val totalEquityBase = cashValueBase.add(marketValueBase)
+
+        return PortfolioPerformanceSnapshot(
+            baseCurrency = baseCurrency,
+            valuationAtEpochMillis = valuationAtEpochMillis,
+            cashValueBase = cashValueBase,
+            marketValueBase = marketValueBase,
+            totalEquityBase = totalEquityBase,
+            openCostBasisBase = openCostBasisBase,
+            realizedPnlBase = realizedPnlBase,
+            unrealizedPnlBase = unrealizedPnlBase,
+            feesBase = feesBase,
+            externalFlowsBase = externalFlowsBase,
+            marketDataUsed = usedPrices.distinctBy { it.instrumentId },
+            fxDataUsed = usedFx.toList()
+        )
+    }
+
+    private fun convertCurrency(
+        amount: BigDecimal,
+        fromCurrency: String,
+        toCurrency: String,
+        at: Long,
+        maxAgeMillis: Long,
+        observations: List<FxObservation>
+    ): FxConversion {
+        val candidate = observations.asSequence()
+            .filter { it.observedAtEpochMillis <= at }
+            .filter { at - it.observedAtEpochMillis <= maxAgeMillis }
+            .mapNotNull { observation ->
+                when {
+                    observation.baseCurrency == fromCurrency && observation.quoteCurrency == toCurrency ->
+                        Triple(observation, false, 1)
+                    observation.baseCurrency == toCurrency && observation.quoteCurrency == fromCurrency ->
+                        Triple(observation, true, 0)
+                    else -> null
+                }
+            }
+            .maxWithOrNull(compareBy<Triple<FxObservation, Boolean, Int>> { it.first.observedAtEpochMillis }.thenBy { it.third })
+            ?: throw LedgerException("Missing fresh FX observation for $fromCurrency/$toCurrency at $at")
+
+        val observation = candidate.first
+        val converted = if (candidate.second) {
+            amount.divide(observation.rate, FX_SCALE, roundingMode)
+        } else {
+            amount.multiply(observation.rate)
+        }
+        return FxConversion(converted, observation)
+    }
+
+    private fun validateMarketPrices(observations: List<MarketPriceObservation>) {
+        observations.forEach {
+            require(it.instrumentId.isNotBlank()) { "Market price instrument ID is required" }
+            requireCurrency(it.currency)
+            require(it.price.signum() > 0) { "Market price must be positive" }
+            require(it.source.isNotBlank()) { "Market price source is required" }
+        }
+        val keys = observations.map { Triple(it.instrumentId, it.currency, it.observedAtEpochMillis) }
+        require(keys.size == keys.toSet().size) { "Duplicate market price observation at the same instrument/time" }
+    }
+
+    private fun validateFxObservations(observations: List<FxObservation>) {
+        observations.forEach {
+            requireCurrency(it.baseCurrency)
+            requireCurrency(it.quoteCurrency)
+            require(it.baseCurrency != it.quoteCurrency) { "FX currencies must differ" }
+            require(it.rate.signum() > 0) { "FX rate must be positive" }
+            require(it.source.isNotBlank()) { "FX source is required" }
+        }
+        val keys = observations.map { Triple(it.baseCurrency, it.quoteCurrency, it.observedAtEpochMillis) }
+        require(keys.size == keys.toSet().size) { "Duplicate FX observation at the same pair/time" }
+    }
+
+    private fun requireCurrency(currency: String) {
+        require(currency.matches(Regex("[A-Z]{3}"))) { "Invalid currency: $currency" }
+    }
+}

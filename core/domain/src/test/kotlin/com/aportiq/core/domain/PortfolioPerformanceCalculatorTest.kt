@@ -1,0 +1,259 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import org.junit.Assert.*
+import org.junit.Test
+
+class PortfolioPerformanceCalculatorTest {
+    private fun d(value: String) = BigDecimal(value)
+
+    private fun event(
+        type: LedgerType,
+        amount: String,
+        at: Long,
+        id: String,
+        instrument: String? = null,
+        quantity: String = "0",
+        price: String = "0",
+        fee: String = "0"
+    ) = LedgerEvent(
+        type = type,
+        currency = "EUR",
+        cashAmount = d(amount),
+        instrumentId = instrument,
+        quantity = d(quantity),
+        unitPrice = d(price),
+        fee = d(fee),
+        occurredAtEpochMillis = at,
+        id = id,
+        brokerAccountId = "manual",
+        accountAttribution = AccountAttribution.ACCOUNT
+    )
+
+    private fun calculate(
+        events: List<LedgerEvent>,
+        prices: List<MarketPriceObservation> = emptyList(),
+        fx: List<FxObservation> = emptyList(),
+        base: String = "EUR",
+        at: Long = 10,
+        maxAge: Long = 10
+    ) = PortfolioPerformanceCalculator.calculate(events, prices, fx, base, at, maxAge)
+
+    @Test
+    fun separatesExternalFlowsFromRealizedAndUnrealizedInvestmentPnlAndIncludesFees() {
+        val snapshot = calculate(
+            events = listOf(
+                event(LedgerType.DEPOSIT, "1000", 1, "deposit"),
+                event(LedgerType.BUY, "-505", 2, "buy", "ABC", "5", "100", "5"),
+                event(LedgerType.SELL, "238", 3, "sell", "ABC", "2", "120", "2")
+            ),
+            prices = listOf(MarketPriceObservation("ABC", "EUR", d("130"), 10, "test-feed"))
+        )
+
+        assertEquals(0, snapshot.cashValueBase.compareTo(d("733")))
+        assertEquals(0, snapshot.marketValueBase.compareTo(d("390")))
+        assertEquals(0, snapshot.totalEquityBase.compareTo(d("1123")))
+        assertEquals(0, snapshot.openCostBasisBase.compareTo(d("303")))
+        assertEquals(0, snapshot.realizedPnlBase.compareTo(d("36")))
+        assertEquals(0, snapshot.unrealizedPnlBase.compareTo(d("87")))
+        assertEquals(0, snapshot.feesBase.compareTo(d("7")))
+        assertEquals(0, snapshot.externalFlowsBase.compareTo(d("1000")))
+    }
+
+    @Test
+    fun realizesProfitAgainstTheSellingAccountsOwnAverageCost() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "100", 1, "deposit-a").copy(brokerAccountId = "account-a"),
+            event(LedgerType.DEPOSIT, "200", 1, "deposit-b").copy(brokerAccountId = "account-b"),
+            event(LedgerType.BUY, "-10", 2, "buy-a", "ABC", "1", "10").copy(brokerAccountId = "account-a"),
+            event(LedgerType.BUY, "-100", 3, "buy-b", "ABC", "1", "100").copy(brokerAccountId = "account-b"),
+            event(LedgerType.SELL, "110", 4, "sell-b", "ABC", "1", "110").copy(brokerAccountId = "account-b")
+        )
+        val snapshot = calculate(
+            events,
+            prices = listOf(MarketPriceObservation("ABC", "EUR", d("10"), 10, "feed"))
+        )
+
+        assertEquals(0, snapshot.realizedPnlBase.compareTo(d("10")))
+        assertEquals(0, snapshot.unrealizedPnlBase.compareTo(BigDecimal.ZERO))
+        assertEquals(0, snapshot.openCostBasisBase.compareTo(d("10")))
+    }
+
+    @Test
+    fun calculatesPnlForLegacyUnattributedHistoricalTrades() {
+        val legacy = AccountAttribution.LEGACY_UNATTRIBUTED
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "100", 1, "legacy-deposit")
+                .copy(brokerAccountId = null, accountAttribution = legacy),
+            event(LedgerType.BUY, "-52", 2, "legacy-buy", "ABC", "2", "25", "2")
+                .copy(brokerAccountId = null, accountAttribution = legacy),
+            event(LedgerType.SELL, "28", 3, "legacy-sell", "ABC", "1", "30", "2")
+                .copy(brokerAccountId = null, accountAttribution = legacy)
+        )
+        val snapshot = calculate(
+            events,
+            prices = listOf(MarketPriceObservation("ABC", "EUR", d("30"), 10, "feed"))
+        )
+
+        assertEquals(0, snapshot.realizedPnlBase.compareTo(d("2")))
+        assertEquals(0, snapshot.unrealizedPnlBase.compareTo(d("4")))
+        assertEquals(0, snapshot.externalFlowsBase.compareTo(d("100")))
+    }
+
+    @Test
+    fun externalDepositIsNotReportedAsInvestmentProfit() {
+        val snapshot = calculate(listOf(event(LedgerType.DEPOSIT, "500", 1, "deposit"),
+                event(LedgerType.WITHDRAWAL, "-50", 2, "withdrawal")))
+        assertEquals(0, snapshot.totalEquityBase.compareTo(d("450")))
+        assertEquals(0, snapshot.externalFlowsBase.compareTo(d("450")))
+        assertEquals(0, snapshot.realizedPnlBase.compareTo(BigDecimal.ZERO))
+        assertEquals(0, snapshot.unrealizedPnlBase.compareTo(BigDecimal.ZERO))
+    }
+
+    @Test
+    fun usesHistoricalFxForExternalFlowsAndSalePnlAndCurrentFxForCashAndValuation() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "100", 2, "deposit").copy(currency = "USD"),
+            event(LedgerType.BUY, "-50", 3, "buy", "US-ABC", "1", "50").copy(currency = "USD"),
+            event(LedgerType.SELL, "60", 4, "sell", "US-ABC", "1", "60").copy(currency = "USD")
+        )
+        val snapshot = calculate(
+            events = events,
+            base = "EUR",
+            at = 10,
+            prices = emptyList(),
+            fx = listOf(
+                FxObservation("USD", "EUR", d("0.8"), 2, "fx-at-deposit"),
+                FxObservation("USD", "EUR", d("0.85"), 3, "fx-at-buy"),
+                FxObservation("USD", "EUR", d("0.9"), 4, "fx-at-sale"),
+                FxObservation("USD", "EUR", d("0.95"), 10, "fx-at-valuation")
+            )
+        )
+
+        assertEquals(0, snapshot.cashValueBase.compareTo(d("104.5")))
+        assertEquals(0, snapshot.marketValueBase.compareTo(BigDecimal.ZERO))
+        assertEquals(0, snapshot.realizedPnlBase.compareTo(d("11.5")))
+        assertEquals(0, snapshot.externalFlowsBase.compareTo(d("80")))
+        assertEquals(0, snapshot.totalPnlBase.compareTo(d("24.5")))
+        assertEquals(0, snapshot.cashAndFxContributionBase.compareTo(d("13")))
+        assertEquals(0, snapshot.fxDataUsed.map { it.source }.toSet().size.compareTo(4))
+    }
+
+    @Test
+    fun ignoresEventsAfterValuationTimestamp() {
+        val snapshot = calculate(
+            events = listOf(
+                event(LedgerType.DEPOSIT, "100", 1, "deposit"),
+                event(LedgerType.WITHDRAWAL, "-50", 11, "future-withdrawal")
+            )
+        )
+        assertEquals(0, snapshot.cashValueBase.compareTo(d("100")))
+        assertEquals(0, snapshot.externalFlowsBase.compareTo(d("100")))
+    }
+
+    @Test
+    fun excludesOrdinaryReversalAndOriginalFromPerformance() {
+        val buy = event(LedgerType.BUY, "-102", 2, "buy", "ABC", "2", "50", "2")
+        val reversal = buy.copy(id = "buy-reversal", occurredAtEpochMillis = 3, reversesEventId = "buy")
+        val snapshot = calculate(
+            events = listOf(event(LedgerType.DEPOSIT, "200", 1, "deposit"), buy, reversal)
+        )
+        assertEquals(0, snapshot.cashValueBase.compareTo(d("200")))
+        assertEquals(0, snapshot.feesBase.compareTo(BigDecimal.ZERO))
+        assertEquals(0, snapshot.openCostBasisBase.compareTo(BigDecimal.ZERO))
+    }
+
+    @Test
+    fun supportsInverseFxQuoteAndRejectsStaleFx() {
+        val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
+        val inverseAtEvent = FxObservation("EUR", "USD", d("1.25"), 1, "inverse-at-event")
+        val inverseAtValuation = FxObservation("EUR", "USD", d("1.25"), 10, "inverse-at-valuation")
+        val snapshot = calculate(
+            events,
+            base = "EUR",
+            fx = listOf(inverseAtEvent, inverseAtValuation)
+        )
+        assertEquals(0, snapshot.cashValueBase.compareTo(d("8")))
+        assertEquals(2, snapshot.fxDataUsed.size)
+
+        try {
+            calculate(events, base = "EUR", fx = listOf(inverseAtEvent), at = 10, maxAge = 5)
+            fail("Expected stale inverse FX observation rejection")
+        } catch (_: LedgerException) {
+            // Expected.
+        }
+    }
+
+    @Test
+    fun rejectsMissingFxAndDoesNotTriangulate() {
+        val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
+        val fx = listOf(FxObservation("USD", "GBP", d("0.8"), 1, "feed"))
+        try {
+            calculate(events, base = "EUR", fx = fx)
+            fail("Expected missing direct/inverse FX rate")
+        } catch (_: LedgerException) {
+            // Expected.
+        }
+    }
+
+    @Test
+    fun rejectsStaleOrFutureMarketDataAndNonRawPriceBasis() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "100", 1, "deposit"),
+            event(LedgerType.BUY, "-10", 2, "buy", "ABC", "1", "10")
+        )
+        val stale = MarketPriceObservation("ABC", "EUR", d("12"), 0, "feed")
+        try {
+            calculate(events, prices = listOf(stale), at = 10, maxAge = 5)
+            fail("Expected stale market data rejection")
+        } catch (_: LedgerException) {
+            // Expected.
+        }
+
+        val future = stale.copy(observedAtEpochMillis = 11)
+        try {
+            calculate(events, prices = listOf(future), at = 10)
+            fail("Future market prices must not be used")
+        } catch (_: LedgerException) {
+            // Expected.
+        }
+
+        val adjusted = stale.copy(observedAtEpochMillis = 10, basis = MarketPriceBasis.TOTAL_RETURN_ADJUSTED)
+        try {
+            calculate(events, prices = listOf(adjusted))
+            fail("Expected RAW price basis rejection")
+        } catch (_: LedgerException) {
+            // Expected.
+        }
+    }
+
+    @Test
+    fun ignoresFutureFxObservations() {
+        val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
+        val futureFx = FxObservation("USD", "EUR", d("0.9"), 11, "future-feed")
+        try {
+            calculate(events, fx = listOf(futureFx), base = "EUR", at = 10)
+            fail("Future FX observations must not be used")
+        } catch (_: LedgerException) {
+            // Expected.
+        }
+    }
+
+    @Test
+    fun rejectsDuplicateFxObservationAndInvalidSource() {
+        val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
+        val duplicate = FxObservation("USD", "EUR", d("0.9"), 1, "feed")
+        try {
+            calculate(events, fx = listOf(duplicate, duplicate))
+            fail("Expected duplicate FX observation rejection")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+        try {
+            calculate(events, fx = listOf(duplicate.copy(source = " ")))
+            fail("Expected missing source rejection")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+}
