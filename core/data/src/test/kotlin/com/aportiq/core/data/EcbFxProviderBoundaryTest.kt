@@ -155,4 +155,18 @@ class EcbFxProviderBoundaryTest {
             assertEquals(0, transport.calls)
         }
     }
+    @Test
+    fun trimsAndUppercasesRequestedCurrenciesBeforeBuildingSeriesKey() {
+        val transport = RecordingTransport(
+            "$header\\nD,USD,EUR,SP00,A,2024-01-02,1.2"
+        )
+        val (subject) = provider(transport = transport)
+
+        val observations = fetch(subject, setOf(" usd "))
+
+        assertEquals(1, observations.size)
+        assertEquals("USD", observations.single().quoteCurrency)
+        assertEquals(1, transport.calls)
+    }
+
 }
