@@ -130,7 +130,8 @@ class MainActivity : ComponentActivity() {
                             } ?: if (row.accountAttribution == "PORTFOLIO") "Cartera" else "Histórico"
                             val transferLabel = row.transferId?.let { " · transferencia ${it.take(8)}" } ?: ""
                             val correctionLabel = row.reversesTransferId?.let { " · corrige ${it.take(8)}" } ?: ""
-                            "${row.type} · $accountLabel · ${row.currency} ${row.cashAmount}$transferLabel$correctionLabel · ${row.occurredAtEpochMillis}"
+                            val correctionStatus = if (row.transferId != null && allRows.any { it.reversesTransferId == row.transferId }) " · corregida" else ""
+                            "${row.type} · $accountLabel · ${row.currency} ${row.cashAmount}$transferLabel$correctionLabel$correctionStatus · ${row.occurredAtEpochMillis}"
                         }.ifBlank { "No hay movimientos para este filtro." }
                     } else {
                         brokerAccounts = emptyList()
