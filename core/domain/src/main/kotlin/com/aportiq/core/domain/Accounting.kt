@@ -46,9 +46,9 @@ data class PortfolioProjection(
 class LedgerException(message: String) : IllegalArgumentException(message)
 
 /**
- * Pure ledger projection. A compensating record repeats the original event's
- * economic fields and points to it through reversesEventId. Both records are
- * excluded from the effective ledger; the remaining history is replayed.
+ * Pure ledger projection. Ordinary event reversals exclude the original and
+ * compensating event from the effective ledger. Transfer corrections are
+ * represented by a new inverse transfer pair and remain in the replayed history.
  *
  * Equal effective timestamps retain input order. Persistence must therefore
  * return rows in timestamp + insertion (rowid) order.
@@ -182,8 +182,11 @@ object LedgerProjector {
                 if (event.transferId.isNullOrBlank()) {
                     throw LedgerException("Transfers require a transfer ID")
                 }
-                if (event.reversesEventId != null || event.reversesTransferId != null) {
-                    throw LedgerException("Transfer corrections are not supported by this domain slice")
+                if (event.reversesEventId != null) {
+                    throw LedgerException("A transfer leg cannot use an individual event reversal")
+                }
+                if (event.reversesTransferId == event.transferId) {
+                    throw LedgerException("A transfer cannot correct itself")
                 }
             } else if (event.transferId != null || event.reversesTransferId != null) {
                 throw LedgerException("Only transfer events can contain transfer references")
@@ -217,8 +220,44 @@ object LedgerProjector {
             if (outgoing.cashAmount.signum() >= 0 || incoming.cashAmount.signum() <= 0) {
                 throw LedgerException("Transfer out must be negative and transfer in must be positive")
             }
-            (outgoing to "TRANSFER_OUT").let { (event, _) -> validateTransferFields(event) }
+            validateTransferFields(outgoing)
             validateTransferFields(incoming)
+        }
+
+        val byTransferId = transfers.groupBy { it.transferId!! }
+        val correctedTargets = mutableSetOf<String>()
+        byTransferId.values.filter { it.first().reversesTransferId != null }.forEach { correctionLegs ->
+            val targetId = correctionLegs.first().reversesTransferId
+                ?: throw LedgerException("Transfer correction target is required")
+            if (correctionLegs.any { it.reversesTransferId != targetId }) {
+                throw LedgerException("Both correction legs must reference the same original transfer")
+            }
+            if (!correctedTargets.add(targetId)) {
+                throw LedgerException("Transfer $targetId has already been corrected")
+            }
+            val originalLegs = byTransferId[targetId]
+                ?: throw LedgerException("Unknown transfer correction target: $targetId")
+            if (originalLegs.any { it.reversesTransferId != null }) {
+                throw LedgerException("A transfer correction cannot correct another correction")
+            }
+            val originalOut = originalLegs.single { it.type == LedgerType.TRANSFER_OUT }
+            val originalIn = originalLegs.single { it.type == LedgerType.TRANSFER_IN }
+            val correctionOut = correctionLegs.single { it.type == LedgerType.TRANSFER_OUT }
+            val correctionIn = correctionLegs.single { it.type == LedgerType.TRANSFER_IN }
+
+            if (correctionOut.brokerAccountId != originalIn.brokerAccountId ||
+                correctionIn.brokerAccountId != originalOut.brokerAccountId ||
+                correctionOut.currency != originalOut.currency ||
+                correctionIn.currency != originalIn.currency ||
+                correctionOut.cashAmount.compareTo(originalIn.cashAmount.negate()) != 0 ||
+                correctionIn.cashAmount.compareTo(originalOut.cashAmount.negate()) != 0
+            ) {
+                throw LedgerException("A transfer correction must reverse the original accounts and amounts")
+            }
+            val originalTimestamp = maxOf(originalOut.occurredAtEpochMillis, originalIn.occurredAtEpochMillis)
+            if (correctionOut.occurredAtEpochMillis < originalTimestamp) {
+                throw LedgerException("A transfer correction cannot predate its original transfer")
+            }
         }
     }
 
