@@ -37,27 +37,41 @@ data class PortfolioPerformanceSnapshot(
     val cashValueBase: BigDecimal,
     val marketValueBase: BigDecimal,
     val totalEquityBase: BigDecimal,
+    /** Acquisition cost translated at each buy's FX timestamp, including buy fees. */
     val openCostBasisBase: BigDecimal,
+    /** Net sale proceeds translated at sale FX less the sold units' historical base cost. */
     val realizedPnlBase: BigDecimal,
+    /** Current market value translated at valuation FX less historical base cost. */
     val unrealizedPnlBase: BigDecimal,
-    /** Informational only: already reflected in cost basis and sale proceeds. Do not subtract again. */
+    /** Informational only: already reflected in cost basis and net sale proceeds. Do not subtract again. */
     val feesBase: BigDecimal,
-    /** Signed external deposits (+) and withdrawals (-); never classified as investment P&L. */
+    /** Signed external deposits (+) and withdrawals (-), translated at their event FX timestamps. */
     val externalFlowsBase: BigDecimal,
     val marketDataUsed: List<MarketPriceObservation>,
     val fxDataUsed: List<FxObservation>
 ) {
-    val investmentPnlBase: BigDecimal get() = realizedPnlBase.add(unrealizedPnlBase)
+    /** Security P&L, excluding FX changes on cash balances. */
+    val securityPnlBase: BigDecimal get() = realizedPnlBase.add(unrealizedPnlBase)
+
+    /** Total cumulative gain/loss after removing external flows at their event-date FX values. */
+    val totalPnlBase: BigDecimal get() = totalEquityBase.subtract(externalFlowsBase)
+
+    /** Residual cash/FX contribution needed to reconcile total P&L with security P&L. */
+    val cashAndFxContributionBase: BigDecimal get() = totalPnlBase.subtract(securityPnlBase)
+
+    /** Compatibility shorthand for the total portfolio gain/loss, not a return percentage. */
+    val investmentPnlBase: BigDecimal get() = totalPnlBase
 }
 
 /**
  * Point-in-time valuation and P&L calculation over the append-only ledger.
  *
  * FX observations are used directly or inversely; no synthetic triangulation
- * is performed. Realized P&L, fees and external flows use FX available at the
- * event timestamp. Cash, open cost basis and market value use FX available at
- * the valuation timestamp. TWR/MWR and benchmark-relative returns are separate
- * reporting concerns.
+ * is performed. Realized P&L and fees use FX available at the transaction
+ * timestamp; open acquisition cost uses each buy's historical FX. Cash and
+ * market value use FX available at valuation time. External flows are converted
+ * at their own timestamps and excluded from total P&L. TWR/MWR and benchmark-
+ * relative returns are separate reporting concerns.
  */
 object PortfolioPerformanceCalculator {
     private val roundingMode = RoundingMode.HALF_EVEN
@@ -66,12 +80,6 @@ object PortfolioPerformanceCalculator {
     private data class FxConversion(
         val value: BigDecimal,
         val observation: FxObservation?
-    )
-
-    private data class PnlComponent(
-        val amount: BigDecimal,
-        val currency: String,
-        val timestamp: Long
     )
 
     fun calculate(
@@ -96,58 +104,6 @@ object PortfolioPerformanceCalculator {
         val effectiveEvents = asOfEvents.filterNot { it.id.isNotBlank() && it.id in reversedIds }
             .sortedBy { it.occurredAtEpochMillis }
 
-        val openCostByAccountInstrument = mutableMapOf<Triple<AccountAttribution, String?, String>, BigDecimal>()
-        val quantityByAccountInstrument = mutableMapOf<Triple<AccountAttribution, String?, String>, BigDecimal>()
-        val realizedComponents = mutableListOf<PnlComponent>()
-        val feeComponents = mutableListOf<PnlComponent>()
-        val externalFlowComponents = mutableListOf<PnlComponent>()
-
-        effectiveEvents.forEach { event ->
-            when (event.type) {
-                LedgerType.BUY -> {
-                    val id = requireNotNull(event.instrumentId)
-                    val key = Triple(event.accountAttribution, event.brokerAccountId, id)
-                    val oldCost = openCostByAccountInstrument[key] ?: BigDecimal.ZERO
-                    val oldQuantity = quantityByAccountInstrument[key] ?: BigDecimal.ZERO
-                    openCostByAccountInstrument[key] = oldCost
-                        .add(event.quantity.multiply(event.unitPrice))
-                        .add(event.fee)
-                    quantityByAccountInstrument[key] = oldQuantity.add(event.quantity)
-                    if (event.fee.signum() > 0) {
-                        feeComponents += PnlComponent(event.fee, event.currency, event.occurredAtEpochMillis)
-                    }
-                }
-                LedgerType.SELL -> {
-                    val id = requireNotNull(event.instrumentId)
-                    val key = Triple(event.accountAttribution, event.brokerAccountId, id)
-                    val oldQuantity = quantityByAccountInstrument[key]
-                        ?: throw LedgerException("Cannot calculate realized P&L for an unowned instrument in this account")
-                    val oldCost = openCostByAccountInstrument.getValue(key)
-                    val remaining = oldQuantity.subtract(event.quantity)
-                    val removedCost = if (remaining.signum() == 0) oldCost else
-                        oldCost.multiply(event.quantity).divide(oldQuantity, LedgerProjector.AVERAGE_COST_SCALE, roundingMode)
-                    realizedComponents += PnlComponent(
-                        event.cashAmount.subtract(removedCost),
-                        event.currency,
-                        event.occurredAtEpochMillis
-                    )
-                    quantityByAccountInstrument[key] = remaining
-                    openCostByAccountInstrument[key] = if (remaining.signum() == 0) BigDecimal.ZERO else oldCost.subtract(removedCost)
-                    if (event.fee.signum() > 0) {
-                        feeComponents += PnlComponent(event.fee, event.currency, event.occurredAtEpochMillis)
-                    }
-                }
-                LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> {
-                    externalFlowComponents += PnlComponent(
-                        event.cashAmount,
-                        event.currency,
-                        event.occurredAtEpochMillis
-                    )
-                }
-                LedgerType.TRANSFER_OUT, LedgerType.TRANSFER_IN -> Unit
-            }
-        }
-
         val usedPrices = mutableListOf<MarketPriceObservation>()
         val usedFx = linkedSetOf<FxObservation>()
 
@@ -160,10 +116,62 @@ object PortfolioPerformanceCalculator {
             return conversion.value
         }
 
-        val openCostByInstrument = mutableMapOf<String, BigDecimal>()
-        openCostByAccountInstrument.forEach { (key, cost) ->
-            openCostByInstrument[key.third] = (openCostByInstrument[key.third] ?: BigDecimal.ZERO).add(cost)
+        // Position basis is tracked per account, not pooled across accounts:
+        // selling from one broker must not consume another broker's cost basis.
+        // Legacy trades share an explicit unattributed bucket.
+        val positionCostBaseByAccount = mutableMapOf<Triple<AccountAttribution, String?, String>, BigDecimal>()
+        val quantityByAccount = mutableMapOf<Triple<AccountAttribution, String?, String>, BigDecimal>()
+        var realizedPnlBase = BigDecimal.ZERO
+        var feesBase = BigDecimal.ZERO
+        var externalFlowsBase = BigDecimal.ZERO
+
+        effectiveEvents.forEach { event ->
+            when (event.type) {
+                LedgerType.BUY -> {
+                    val instrumentId = requireNotNull(event.instrumentId)
+                    val key = Triple(event.accountAttribution, event.brokerAccountId, instrumentId)
+                    val costLocal = event.quantity.multiply(event.unitPrice).add(event.fee)
+                    val costBase = convert(costLocal, event.currency, event.occurredAtEpochMillis)
+                    positionCostBaseByAccount[key] =
+                        (positionCostBaseByAccount[key] ?: BigDecimal.ZERO).add(costBase)
+                    quantityByAccount[key] =
+                        (quantityByAccount[key] ?: BigDecimal.ZERO).add(event.quantity)
+                    feesBase = feesBase.add(convert(event.fee, event.currency, event.occurredAtEpochMillis))
+                }
+                LedgerType.SELL -> {
+                    val instrumentId = requireNotNull(event.instrumentId)
+                    val key = Triple(event.accountAttribution, event.brokerAccountId, instrumentId)
+                    val oldQuantity = quantityByAccount[key]
+                        ?: throw LedgerException("Cannot calculate realized P&L for an unowned instrument in this account")
+                    val oldCostBase = positionCostBaseByAccount.getValue(key)
+                    val remaining = oldQuantity.subtract(event.quantity)
+                    val removedCostBase = if (remaining.signum() == 0) oldCostBase else
+                        oldCostBase.multiply(event.quantity)
+                            .divide(oldQuantity, LedgerProjector.AVERAGE_COST_SCALE, roundingMode)
+                    val netProceedsBase = convert(
+                        event.cashAmount, event.currency, event.occurredAtEpochMillis
+                    )
+                    realizedPnlBase = realizedPnlBase.add(netProceedsBase.subtract(removedCostBase))
+                    quantityByAccount[key] = remaining
+                    positionCostBaseByAccount[key] =
+                        if (remaining.signum() == 0) BigDecimal.ZERO else oldCostBase.subtract(removedCostBase)
+                    feesBase = feesBase.add(convert(event.fee, event.currency, event.occurredAtEpochMillis))
+                }
+                LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> {
+                    externalFlowsBase = externalFlowsBase.add(
+                        convert(event.cashAmount, event.currency, event.occurredAtEpochMillis)
+                    )
+                }
+                LedgerType.TRANSFER_OUT, LedgerType.TRANSFER_IN -> Unit
+            }
         }
+
+        val openCostBaseByInstrument = mutableMapOf<String, BigDecimal>()
+        positionCostBaseByAccount.forEach { (key, cost) ->
+            openCostBaseByInstrument[key.third] =
+                (openCostBaseByInstrument[key.third] ?: BigDecimal.ZERO).add(cost)
+        }
+        val openCostBasisBase = openCostBaseByInstrument.values.fold(BigDecimal.ZERO, BigDecimal::add)
 
         var cashValueBase = BigDecimal.ZERO
         projection.consolidated.cashByCurrency.forEach { (currency, amount) ->
@@ -171,11 +179,13 @@ object PortfolioPerformanceCalculator {
         }
 
         var marketValueBase = BigDecimal.ZERO
-        var openCostBasisBase = BigDecimal.ZERO
-        var unrealizedPnlBase = BigDecimal.ZERO
         projection.consolidated.positions.forEach { (instrumentId, position) ->
             val price = marketPrices.asSequence()
-                .filter { it.instrumentId == instrumentId && it.currency == position.currency && it.observedAtEpochMillis <= valuationAtEpochMillis }
+                .filter {
+                    it.instrumentId == instrumentId &&
+                        it.currency == position.currency &&
+                        it.observedAtEpochMillis <= valuationAtEpochMillis
+                }
                 .maxByOrNull { it.observedAtEpochMillis }
                 ?: throw LedgerException("Missing market price for $instrumentId at valuation time")
             if (valuationAtEpochMillis - price.observedAtEpochMillis > maxDataAgeMillis) {
@@ -184,36 +194,20 @@ object PortfolioPerformanceCalculator {
             if (price.basis != MarketPriceBasis.RAW) {
                 throw LedgerException("RAW market price required for held instrument $instrumentId")
             }
-            if (price.currency != position.currency) {
-                throw LedgerException("Market price currency mismatch for $instrumentId")
-            }
             usedPrices += price
             val marketValue = position.quantity.multiply(price.price)
-            val openCost = openCostByInstrument[instrumentId]
-                ?: position.quantity.multiply(position.averageCost)
             marketValueBase = marketValueBase.add(convert(marketValue, position.currency, valuationAtEpochMillis))
-            openCostBasisBase = openCostBasisBase.add(convert(openCost, position.currency, valuationAtEpochMillis))
-            unrealizedPnlBase = unrealizedPnlBase.add(
-                convert(marketValue.subtract(openCost), position.currency, valuationAtEpochMillis)
-            )
         }
 
-        val realizedPnlBase = realizedComponents.fold(BigDecimal.ZERO) { total, component ->
-            total.add(convert(component.amount, component.currency, component.timestamp))
-        }
-        val feesBase = feeComponents.fold(BigDecimal.ZERO) { total, component ->
-            total.add(convert(component.amount, component.currency, component.timestamp))
-        }
-        val externalFlowsBase = externalFlowComponents.fold(BigDecimal.ZERO) { total, component ->
-            total.add(convert(component.amount, component.currency, component.timestamp))
-        }
+        val unrealizedPnlBase = marketValueBase.subtract(openCostBasisBase)
+        val totalEquityBase = cashValueBase.add(marketValueBase)
 
         return PortfolioPerformanceSnapshot(
             baseCurrency = baseCurrency,
             valuationAtEpochMillis = valuationAtEpochMillis,
             cashValueBase = cashValueBase,
             marketValueBase = marketValueBase,
-            totalEquityBase = cashValueBase.add(marketValueBase),
+            totalEquityBase = totalEquityBase,
             openCostBasisBase = openCostBasisBase,
             realizedPnlBase = realizedPnlBase,
             unrealizedPnlBase = unrealizedPnlBase,
