@@ -45,12 +45,33 @@ class MainActivity : ComponentActivity() {
                 var price by remember { mutableStateOf("") }
                 var fee by remember { mutableStateOf("0") }
                 var cashFlow by remember { mutableStateOf("") }
+                var accountName by remember { mutableStateOf("") }
+                var operationAccountId by remember { mutableStateOf<String?>(null) }
+                var cashFlowAttribution by remember { mutableStateOf("ACCOUNT") }
+                var transferSourceAccountId by remember { mutableStateOf<String?>(null) }
+                var transferTargetAccountId by remember { mutableStateOf<String?>(null) }
+                var transferAmount by remember { mutableStateOf("") }
                 var message by remember { mutableStateOf<String?>(null) }
                 var ledgerRevision by remember { mutableIntStateOf(0) }
                 var ledgerSummary by remember { mutableStateOf("Selecciona una cartera para consultar su libro.") }
 
                 LaunchedEffect(Unit) { repository.observePortfolios().collect { portfolios = it } }
-                LaunchedEffect(selected?.id, ledgerRevision) {
+                LaunchedEffect(selected?.id) {
+                    val portfolio = selected
+                    if (portfolio != null) {
+                        val manualId = repository.ensureManualBrokerAccount(portfolio.id)
+                        brokerAccounts = repository.brokerAccounts(portfolio.id)
+                        operationAccountId = operationAccountId?.takeIf { id -> brokerAccounts.any { it.id == id } } ?: manualId
+                        transferSourceAccountId = operationAccountId
+                        transferTargetAccountId = brokerAccounts.firstOrNull { it.id != operationAccountId }?.id
+                    } else {
+                        brokerAccounts = emptyList()
+                        operationAccountId = null
+                        transferSourceAccountId = null
+                        transferTargetAccountId = null
+                    }
+                }
+                LaunchedEffect(selected?.id, ledgerRevision, brokerAccounts) {
                     val portfolio = selected
                     if (portfolio != null) {
                         val events = repository.ledgerEvents(portfolio.id).map { row ->
@@ -81,14 +102,14 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(selected?.id, ledgerRevision, selectedAccountId, brokerAccounts) {
                     val portfolio = selected
                     if (portfolio != null) {
-                        brokerAccounts = repository.brokerAccounts(portfolio.id)
                         val rows = selectedAccountId?.let { repository.ledgerEventsForAccount(portfolio.id, it) }
                             ?: repository.ledgerEvents(portfolio.id)
                         accountLedgerSummary = rows.takeLast(12).asReversed().joinToString("\n") { row ->
                             val accountLabel = row.brokerAccountId?.let { id ->
                                 brokerAccounts.firstOrNull { it.id == id }?.displayName ?: id
                             } ?: if (row.accountAttribution == "PORTFOLIO") "Cartera" else "Histórico"
-                            "${row.type} · $accountLabel · ${row.currency} ${row.cashAmount} · ${row.occurredAtEpochMillis}"
+                            val transferLabel = row.transferId?.let { " · transferencia ${it.take(8)}" } ?: ""
+                            "${row.type} · $accountLabel · ${row.currency} ${row.cashAmount}$transferLabel · ${row.occurredAtEpochMillis}"
                         }.ifBlank { "No hay movimientos para este filtro." }
                     } else {
                         brokerAccounts = emptyList()
@@ -124,51 +145,152 @@ class MainActivity : ComponentActivity() {
 
                         if (selected != null) {
                             HorizontalDivider()
+                            Text("Cuentas de la cartera", style = MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(accountName, { accountName = it }, label = { Text("Nueva cuenta manual") }, modifier = Modifier.fillMaxWidth())
+                            Button(onClick = {
+                                lifecycleScope.launch {
+                                    runCatching { repository.createManualBrokerAccount(selected!!.id, accountName) }
+                                        .onSuccess { account ->
+                                            accountName = ""
+                                            brokerAccounts = repository.brokerAccounts(selected!!.id)
+                                            operationAccountId = account.id
+                                            message = "Cuenta ${account.displayName} creada"
+                                        }
+                                        .onFailure { message = it.message ?: "No se pudo crear la cuenta" }
+                                }
+                            }, enabled = accountName.isNotBlank()) { Text("Añadir cuenta") }
+
                             Text("Registrar operación · ${selected!!.name}", style = MaterialTheme.typography.titleMedium)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("DEPOSIT", "WITHDRAWAL", "BUY", "SELL").forEach { type ->
+                                listOf("DEPOSIT", "WITHDRAWAL", "BUY", "SELL", "TRANSFER").forEach { type ->
                                     FilterChip(selected = eventType == type, onClick = { eventType = type }, label = { Text(type) })
                                 }
                             }
-                            if (eventType == "BUY" || eventType == "SELL") {
-                                OutlinedTextField(symbol, { symbol = it.uppercase() }, label = { Text("Símbolo") }, modifier = Modifier.fillMaxWidth())
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(quantity, { quantity = it }, label = { Text("Cantidad") }, modifier = Modifier.weight(1f))
-                                    OutlinedTextField(price, { price = it }, label = { Text("Precio unitario") }, modifier = Modifier.weight(1f))
+                            if (eventType == "TRANSFER") {
+                                Text("Cuenta de origen")
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    brokerAccounts.forEach { account ->
+                                        FilterChip(
+                                            selected = transferSourceAccountId == account.id,
+                                            onClick = {
+                                                transferSourceAccountId = account.id
+                                                if (transferTargetAccountId == account.id) {
+                                                    transferTargetAccountId = brokerAccounts.firstOrNull { it.id != account.id }?.id
+                                                }
+                                            },
+                                            label = { Text(account.displayName) }
+                                        )
+                                    }
                                 }
-                                OutlinedTextField(fee, { fee = it }, label = { Text("Comisión") }, modifier = Modifier.fillMaxWidth())
+                                Text("Cuenta de destino")
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    brokerAccounts.filter { it.id != transferSourceAccountId }.forEach { account ->
+                                        FilterChip(
+                                            selected = transferTargetAccountId == account.id,
+                                            onClick = { transferTargetAccountId = account.id },
+                                            label = { Text(account.displayName) }
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(transferAmount, { transferAmount = it }, label = { Text("Importe en ${selected!!.baseCurrency}") }, modifier = Modifier.fillMaxWidth())
                             } else {
-                                OutlinedTextField(cashFlow, { cashFlow = it }, label = { Text("Importe") }, modifier = Modifier.fillMaxWidth())
+                                if (eventType == "BUY" || eventType == "SELL") {
+                                    Text("Cuenta de ejecución")
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        brokerAccounts.forEach { account ->
+                                            FilterChip(selected = operationAccountId == account.id, onClick = { operationAccountId = account.id }, label = { Text(account.displayName) })
+                                        }
+                                    }
+                                    OutlinedTextField(symbol, { symbol = it.uppercase() }, label = { Text("Símbolo") }, modifier = Modifier.fillMaxWidth())
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(quantity, { quantity = it }, label = { Text("Cantidad") }, modifier = Modifier.weight(1f))
+                                        OutlinedTextField(price, { price = it }, label = { Text("Precio unitario") }, modifier = Modifier.weight(1f))
+                                    }
+                                    OutlinedTextField(fee, { fee = it }, label = { Text("Comisión") }, modifier = Modifier.fillMaxWidth())
+                                } else {
+                                    Text("Atribución del movimiento")
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(selected = cashFlowAttribution == "ACCOUNT", onClick = { cashFlowAttribution = "ACCOUNT" }, label = { Text("Cuenta") })
+                                        FilterChip(selected = cashFlowAttribution == "PORTFOLIO", onClick = { cashFlowAttribution = "PORTFOLIO" }, label = { Text("Cartera") })
+                                    }
+                                    if (cashFlowAttribution == "ACCOUNT") {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            brokerAccounts.forEach { account ->
+                                                FilterChip(selected = operationAccountId == account.id, onClick = { operationAccountId = account.id }, label = { Text(account.displayName) })
+                                            }
+                                        }
+                                    }
+                                    OutlinedTextField(cashFlow, { cashFlow = it }, label = { Text("Importe en ${selected!!.baseCurrency}") }, modifier = Modifier.fillMaxWidth())
+                                }
                             }
                             Button(onClick = {
                                 lifecycleScope.launch {
                                     runCatching {
                                         val portfolio = selected ?: error("Selecciona una cartera")
                                         val zero = BigDecimal.ZERO
-                                        val q = if (eventType == "BUY" || eventType == "SELL") BigDecimal(quantity) else zero
-                                        val p = if (eventType == "BUY" || eventType == "SELL") BigDecimal(price) else zero
-                                        val f = if (eventType == "BUY" || eventType == "SELL") BigDecimal(fee) else zero
-                                        val instrument = if (eventType == "BUY" || eventType == "SELL") repository.getOrCreateInstrument(symbol, portfolio.baseCurrency) else null
-                                        val cash = when (eventType) {
-                                            "DEPOSIT" -> BigDecimal(cashFlow)
-                                            "WITHDRAWAL" -> BigDecimal(cashFlow).negate()
-                                            "BUY" -> q.multiply(p).add(f).negate()
-                                            else -> q.multiply(p).subtract(f)
+                                        if (eventType == "TRANSFER") {
+                                            val sourceId = transferSourceAccountId ?: error("Selecciona la cuenta de origen")
+                                            val targetId = transferTargetAccountId ?: error("Selecciona la cuenta de destino")
+                                            require(sourceId != targetId) { "Las cuentas de origen y destino deben ser distintas" }
+                                            require(brokerAccounts.any { it.id == sourceId } && brokerAccounts.any { it.id == targetId }) {
+                                                "Ambas cuentas deben estar vinculadas a la cartera"
+                                            }
+                                            val amount = BigDecimal(transferAmount)
+                                            require(amount.signum() > 0) { "El importe de la transferencia debe ser positivo" }
+                                            val now = System.currentTimeMillis()
+                                            val transferId = UUID.randomUUID().toString()
+                                            repository.appendTransfer(
+                                                LedgerEventEntity(
+                                                    id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
+                                                    instrumentId = null, type = "TRANSFER_OUT", currency = portfolio.baseCurrency,
+                                                    quantity = "0", unitPrice = "0", fee = "0", cashAmount = amount.negate().toPlainString(),
+                                                    occurredAtEpochMillis = now, brokerAccountId = sourceId,
+                                                    accountAttribution = "ACCOUNT", transferId = transferId
+                                                ),
+                                                LedgerEventEntity(
+                                                    id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
+                                                    instrumentId = null, type = "TRANSFER_IN", currency = portfolio.baseCurrency,
+                                                    quantity = "0", unitPrice = "0", fee = "0", cashAmount = amount.toPlainString(),
+                                                    occurredAtEpochMillis = now, brokerAccountId = targetId,
+                                                    accountAttribution = "ACCOUNT", transferId = transferId
+                                                )
+                                            )
+                                        } else {
+                                            val isTrade = eventType == "BUY" || eventType == "SELL"
+                                            val attribution = if (isTrade) "ACCOUNT" else cashFlowAttribution
+                                            val accountId = if (attribution == "ACCOUNT") {
+                                                operationAccountId?.takeIf { id -> brokerAccounts.any { it.id == id } }
+                                                    ?: error("Selecciona una cuenta vinculada a la cartera")
+                                            } else null
+                                            val q = if (isTrade) BigDecimal(quantity) else zero
+                                            val p = if (isTrade) BigDecimal(price) else zero
+                                            val f = if (isTrade) BigDecimal(fee) else zero
+                                            val instrument = if (isTrade) repository.getOrCreateInstrument(symbol, portfolio.baseCurrency) else null
+                                            val cash = when (eventType) {
+                                                "DEPOSIT" -> BigDecimal(cashFlow).also { require(it.signum() > 0) { "La aportación debe ser positiva" } }
+                                                "WITHDRAWAL" -> BigDecimal(cashFlow).also { require(it.signum() > 0) { "La retirada debe ser positiva" } }.negate()
+                                                "BUY" -> q.multiply(p).add(f).negate()
+                                                "SELL" -> q.multiply(p).subtract(f)
+                                                else -> error("Tipo de operación no soportado")
+                                            }
+                                            repository.appendEvent(LedgerEventEntity(
+                                                id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
+                                                instrumentId = instrument?.id, type = eventType, currency = portfolio.baseCurrency,
+                                                quantity = q.toPlainString(), unitPrice = p.toPlainString(),
+                                                fee = f.toPlainString(), cashAmount = cash.toPlainString(),
+                                                occurredAtEpochMillis = System.currentTimeMillis(),
+                                                brokerAccountId = accountId, accountAttribution = attribution
+                                            ))
                                         }
-                                        repository.appendEvent(LedgerEventEntity(
-                                            id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
-                                            instrumentId = instrument?.id, type = eventType, currency = portfolio.baseCurrency,
-                                            quantity = q.toPlainString(), unitPrice = p.toPlainString(),
-                                            fee = f.toPlainString(), cashAmount = cash.toPlainString(),
-                                            occurredAtEpochMillis = System.currentTimeMillis()
-                                        ))
                                     }.onSuccess {
-                                        message = "Operación registrada"
+                                        message = if (eventType == "TRANSFER") "Transferencia registrada" else "Operación registrada"
                                         ledgerRevision++
-                                        symbol = ""; quantity = ""; price = ""; fee = "0"; cashFlow = ""
+                                        symbol = ""; quantity = ""; price = ""; fee = "0"; cashFlow = ""; transferAmount = ""
                                     }.onFailure { message = it.message ?: "No se pudo registrar la operación" }
                                 }
-                            }, enabled = selected != null) { Text("Registrar operación") }
+                            }, enabled = selected != null && (eventType != "TRANSFER" || brokerAccounts.size >= 2)) {
+                                Text(if (eventType == "TRANSFER") "Transferir entre cuentas" else "Registrar operación")
+                            }
                             Text("Estado contable", style = MaterialTheme.typography.titleSmall)
                             Text(ledgerSummary, style = MaterialTheme.typography.bodyMedium)
 
