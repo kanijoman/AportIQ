@@ -85,7 +85,7 @@ data class LedgerEventEntity(
     val occurredAtEpochMillis: Long,
     val reversesEventId: String? = null,
     val brokerAccountId: String? = null,
-    val accountAttribution: String = "PORTFOLIO",
+    val accountAttribution: String = "ACCOUNT",
     val transferId: String? = null,
     val reversesTransferId: String? = null
 )
