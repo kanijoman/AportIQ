@@ -34,41 +34,30 @@ class LedgerProjectorTest {
         val deposit = LedgerEvent(LedgerType.DEPOSIT, "EUR", d("100"), occurredAtEpochMillis = 1, id = "deposit")
         val buy = LedgerEvent(LedgerType.BUY, "EUR", d("-20"), "ABC", d("2"), d("10"), d("0"), 2, id = "buy")
         val reversal = buy.copy(occurredAtEpochMillis = 3, id = "buy-reversal", reversesEventId = "buy")
-
         val result = LedgerProjector.project(listOf(deposit, buy, reversal))
-
         assertEquals(0, result.cashByCurrency["EUR"]!!.compareTo(d("100")))
         assertTrue(result.positions.isEmpty())
     }
 
     @Test fun rejectsUnknownReversalTarget() {
-        val reversal = LedgerEvent(
-            LedgerType.DEPOSIT, "EUR", d("10"), occurredAtEpochMillis = 2,
-            id = "reversal", reversesEventId = "missing"
-        )
-        try {
-            LedgerProjector.project(listOf(reversal))
-            fail("Expected unknown reversal target rejection")
-        } catch (_: LedgerException) { }
+        val reversal = LedgerEvent(LedgerType.DEPOSIT, "EUR", d("10"), occurredAtEpochMillis = 2, id = "reversal", reversesEventId = "missing")
+        try { LedgerProjector.project(listOf(reversal)); fail("Expected unknown reversal target rejection") }
+        catch (_: LedgerException) { }
     }
 
     @Test fun rejectsDuplicateReversalsOfSameEvent() {
         val original = LedgerEvent(LedgerType.DEPOSIT, "EUR", d("100"), occurredAtEpochMillis = 1, id = "deposit")
         val first = original.copy(occurredAtEpochMillis = 2, id = "reversal-1", reversesEventId = "deposit")
         val second = original.copy(occurredAtEpochMillis = 3, id = "reversal-2", reversesEventId = "deposit")
-        try {
-            LedgerProjector.project(listOf(original, first, second))
-            fail("Expected duplicate reversal rejection")
-        } catch (_: LedgerException) { }
+        try { LedgerProjector.project(listOf(original, first, second)); fail("Expected duplicate reversal rejection") }
+        catch (_: LedgerException) { }
     }
 
     @Test fun rejectsReversalThatChangesOriginalEconomics() {
         val original = LedgerEvent(LedgerType.DEPOSIT, "EUR", d("100"), occurredAtEpochMillis = 1, id = "deposit")
         val altered = original.copy(cashAmount = d("99"), occurredAtEpochMillis = 2, id = "reversal", reversesEventId = "deposit")
-        try {
-            LedgerProjector.project(listOf(original, altered))
-            fail("Expected altered compensating event rejection")
-        } catch (_: LedgerException) { }
+        try { LedgerProjector.project(listOf(original, altered)); fail("Expected altered compensating event rejection") }
+        catch (_: LedgerException) { }
     }
 
     @Test fun rejectsOverselling() {
@@ -106,13 +95,53 @@ class LedgerProjectorTest {
     }
 
     @Test fun exactDecimalValuesAreNotConvertedThroughBinaryFloatingPoint() {
-        val result = LedgerProjector.project(
-            listOf(
-                LedgerEvent(LedgerType.DEPOSIT, "EUR", d("0.30"), occurredAtEpochMillis = 1),
-                LedgerEvent(LedgerType.BUY, "EUR", d("-0.30"), "ABC", d("3"), d("0.10"), d("0"), 2)
-            )
-        )
+        val result = LedgerProjector.project(listOf(
+            LedgerEvent(LedgerType.DEPOSIT, "EUR", d("0.30"), occurredAtEpochMillis = 1),
+            LedgerEvent(LedgerType.BUY, "EUR", d("-0.30"), "ABC", d("3"), d("0.10"), d("0"), 2)
+        ))
         assertEquals(0, result.cashByCurrency["EUR"]!!.compareTo(d("0")))
         assertEquals(0, result.positions["ABC"]!!.averageCost.compareTo(d("0.10")))
+    }
+
+    @Test fun rejectsCashFlowsWithInstrumentOrTradingFields() {
+        val invalidEvents = listOf(
+            LedgerEvent(LedgerType.DEPOSIT, "EUR", d("100"), instrumentId = "ABC", occurredAtEpochMillis = 1),
+            LedgerEvent(LedgerType.WITHDRAWAL, "EUR", d("-10"), quantity = d("1"), occurredAtEpochMillis = 2),
+            LedgerEvent(LedgerType.DEPOSIT, "EUR", d("100"), fee = d("1"), occurredAtEpochMillis = 3),
+            LedgerEvent(LedgerType.WITHDRAWAL, "EUR", d("-10"), unitPrice = d("2"), occurredAtEpochMillis = 4)
+        )
+        invalidEvents.forEach { event ->
+            try { LedgerProjector.project(listOf(event)); fail("Expected invalid cash-flow fields to be rejected") }
+            catch (_: LedgerException) { }
+        }
+    }
+
+    @Test fun fullLiquidationRemovesPositionAndItsRemainingCost() {
+        val result = LedgerProjector.project(listOf(
+            LedgerEvent(LedgerType.DEPOSIT, "EUR", d("1000"), occurredAtEpochMillis = 1),
+            LedgerEvent(LedgerType.BUY, "EUR", d("-30.02"), "ABC", d("3"), d("10"), d("0.02"), 2),
+            LedgerEvent(LedgerType.SELL, "EUR", d("10"), "ABC", d("1"), d("10"), d("0"), 3),
+            LedgerEvent(LedgerType.SELL, "EUR", d("20"), "ABC", d("2"), d("10"), d("0"), 4)
+        ))
+        assertTrue(result.positions.isEmpty())
+        assertEquals(0, result.cashByCurrency.getValue("EUR").compareTo(d("999.98")))
+    }
+
+    @Test fun repeatedPartialSalesKeepRemainingCostConsistentToDocumentedScale() {
+        val result = LedgerProjector.project(listOf(
+            LedgerEvent(LedgerType.DEPOSIT, "EUR", d("1000"), occurredAtEpochMillis = 1),
+            LedgerEvent(LedgerType.BUY, "EUR", d("-100.01"), "ABC", d("3"), d("33.33"), d("0.02"), 2),
+            LedgerEvent(LedgerType.SELL, "EUR", d("10"), "ABC", d("1"), d("10"), d("0"), 3),
+            LedgerEvent(LedgerType.SELL, "EUR", d("10"), "ABC", d("1"), d("10"), d("0"), 4)
+        ))
+        val position = result.positions.getValue("ABC")
+        assertEquals(0, position.quantity.compareTo(d("1")))
+        assertEquals(0, position.averageCost.compareTo(d("33.3366666666666667")))
+    }
+
+    @Test fun rejectsCashFlowsWithNonZeroFeesEvenWhenFeeWouldBePositive() {
+        val event = LedgerEvent(LedgerType.DEPOSIT, "EUR", d("100"), fee = d("0.50"), occurredAtEpochMillis = 1)
+        try { LedgerProjector.project(listOf(event)); fail("Expected fee on cash flow rejection") }
+        catch (_: LedgerException) { }
     }
 }

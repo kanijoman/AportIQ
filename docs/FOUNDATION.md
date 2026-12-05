@@ -12,11 +12,23 @@ La proyección excluye el evento original y su compensación y reconstruye el le
 
 El orden contable es por fecha efectiva y, para fechas iguales, por orden de inserción persistido en SQLite (`rowid`). El proyector de dominio conserva el orden recibido para los empates. No se ordena por ID, ya que el orden lexicográfico podría anteponer una compra a la aportación que la financia.
 
-La escritura se valida dentro de una transacción Room: existencia de cartera e instrumento, coherencia de moneda, unicidad de IDs, reglas de compensación y proyección completa antes de insertar. Las claves foráneas siguen protegiendo las relaciones.
+### Precisión y reglas de los movimientos
+
+Todos los importes y cantidades del dominio se representan mediante `BigDecimal`; no se convierten a coma flotante binaria. El coste medio unitario expuesto en `Position.averageCost` se redondea a 16 decimales con `HALF_EVEN`. El coste total interno de la posición se mantiene como decimal y se prorratea en ventas parciales a esa misma escala. En la liquidación completa se elimina exactamente el coste residual de la posición para evitar residuos de redondeo.
+
+Los eventos `DEPOSIT` y `WITHDRAWAL` son exclusivamente movimientos de efectivo: no pueden contener instrumento, cantidad, precio unitario ni comisión. Las comisiones se incorporan a las compras o se descuentan de los ingresos de las ventas. Las compras y ventas requieren instrumento, cantidad y precio positivos, y el movimiento de efectivo debe coincidir exactamente con el bruto más comisión (compra) o bruto menos comisión (venta).
+
+La validación se realiza sobre el historial completo antes de insertar un evento. Las pruebas unitarias cubren coste medio ponderado, ventas parciales sucesivas, liquidación completa, redondeo, comisiones, campos incompatibles, insuficiencia de efectivo/unidades y compensaciones.
+
+### Cuentas de broker
+
+Una cartera puede relacionarse con varias cuentas de broker mediante `portfolio_broker_accounts`. El ledger actual registra movimientos a nivel de cartera, no a nivel de cuenta. Por tanto, la proyección consolida efectivo y posiciones de la cartera y no permite todavía reconciliar saldos individuales por cuenta. No debe interpretarse la relación cartera-cuenta como una atribución automática de cada operación. La atribución por cuenta requerirá una decisión de dominio y una migración explícita antes de habilitar conciliación por broker.
 
 ## Persistencia y esquema
 
-La versión de base de datos continúa en 1 porque el lote de integridad del ledger no cambió entidades ni columnas; `reversesEventId` ya existía. No se necesita una migración para esa corrección de comportamiento. Room exporta el esquema durante los workflows como artefacto de verificación. Antes de cambiar entidades o versión, debe incorporarse al repositorio el JSON generado de Room y una migración explícita probada desde cada versión soportada.
+La versión de base de datos continúa en 1 porque este lote no cambia entidades ni columnas. No se necesita una migración para estas reglas de comportamiento. Room exporta el esquema durante los workflows como artefacto de verificación. Antes de cambiar entidades o versión, debe incorporarse al repositorio el JSON generado de Room y una migración explícita probada desde cada versión soportada.
+
+La escritura se valida dentro de una transacción Room: existencia de cartera e instrumento, coherencia de moneda, unicidad de IDs, reglas de compensación y proyección completa antes de insertar. Las claves foráneas siguen protegiendo las relaciones.
 
 ## Workflows y pruebas
 
