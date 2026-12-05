@@ -23,12 +23,18 @@ data class MarketPriceObservation(
  * quoteCurrency. The observation is never assumed to be valid before its
  * timestamp or beyond the caller's maximum age.
  */
+enum class FxRateType { REFERENCE, MID, BID, ASK, EXECUTION }
+
 data class FxObservation(
     val baseCurrency: String,
     val quoteCurrency: String,
     val rate: BigDecimal,
     val observedAtEpochMillis: Long,
-    val source: String
+    /** Stable provider/source identifier, not a display label. */
+    val source: String,
+    val rateType: FxRateType = FxRateType.REFERENCE,
+    /** When this observation became available to AportIQ; defaults for legacy callers. */
+    val receivedAtEpochMillis: Long = observedAtEpochMillis
 )
 
 data class PortfolioPerformanceSnapshot(
@@ -227,7 +233,7 @@ object PortfolioPerformanceCalculator {
         observations: List<FxObservation>
     ): FxConversion {
         val candidate = observations.asSequence()
-            .filter { it.observedAtEpochMillis <= at }
+            .filter { it.observedAtEpochMillis <= at && it.receivedAtEpochMillis <= at }
             .filter { at - it.observedAtEpochMillis <= maxAgeMillis }
             .mapNotNull { observation ->
                 when {
@@ -268,6 +274,9 @@ object PortfolioPerformanceCalculator {
             require(it.baseCurrency != it.quoteCurrency) { "FX currencies must differ" }
             require(it.rate.signum() > 0) { "FX rate must be positive" }
             require(it.source.isNotBlank()) { "FX source is required" }
+            require(it.receivedAtEpochMillis >= it.observedAtEpochMillis) {
+                "FX received timestamp cannot predate its observation"
+            }
         }
         val keys = observations.map { Triple(it.baseCurrency, it.quoteCurrency, it.observedAtEpochMillis) }
         require(keys.size == keys.toSet().size) { "Duplicate FX observation at the same pair/time" }
