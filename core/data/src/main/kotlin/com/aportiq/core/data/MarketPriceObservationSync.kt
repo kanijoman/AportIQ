@@ -47,7 +47,7 @@ class MarketPriceObservationSync(
     private val repository: MarketPriceObservationRepository,
     private val nowEpochMillis: () -> Long,
     private val maxAttempts: Int = 3,
-    private val waitBeforeRetry: suspend (attempt: Int) -> Unit = {}
+    private val waitBeforeRetry: suspend () -> Unit = {}
 ) {
     init {
         require(provider.sourceId.isNotBlank()) { "Provider source ID is required" }
@@ -61,13 +61,15 @@ class MarketPriceObservationSync(
     ): MarketPriceSyncResult {
         val request = MarketPriceSyncRequest(instrumentIds, fromEpochMillis, toEpochMillis)
         var attempts = 0
-        val observations = while (true) {
+        var observations: List<MarketPriceObservation>
+        while (true) {
             attempts++
             try {
-                break provider.fetch(request)
+                observations = provider.fetch(request)
+                break
             } catch (failure: MarketPriceProviderException) {
                 if (!failure.retryable || attempts >= maxAttempts) throw failure
-                waitBeforeRetry(attempts)
+                waitBeforeRetry()
             }
         }
 
