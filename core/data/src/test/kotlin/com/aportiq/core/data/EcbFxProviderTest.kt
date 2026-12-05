@@ -8,10 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EcbFxProviderTest {
-    private class FakeTransport(private val response: String) : EcbFxTransport {
+    private class FakeTransport(
+        private val response: String,
+        private val onGet: (() -> Unit)? = null
+    ) : EcbFxTransport {
         var requestedUrl: String? = null
         override fun get(url: String): String {
             requestedUrl = url
+            onGet?.invoke()
             return response
         }
     }
@@ -46,6 +50,27 @@ class EcbFxProviderTest {
         assertTrue(transport.requestedUrl!!.contains("D.GBP+USD.EUR.SP00.A"))
         assertTrue(transport.requestedUrl!!.contains("format=csvdata"))
         assertTrue(!transport.requestedUrl!!.contains("includeHistory"))
+    }
+
+    @Test
+    fun samplesReceiptTimestampAfterHttpResponseArrives() {
+        val csv = listOf(
+            "FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE",
+            "D,USD,EUR,SP00,A,2024-01-02,1.0912"
+        ).joinToString("\\n")
+        val beforeRequest = Instant.parse("2024-01-03T10:00:00Z").toEpochMilli()
+        val afterResponse = Instant.parse("2024-01-03T10:00:05Z").toEpochMilli()
+        var clock = beforeRequest
+        val transport = FakeTransport(csv) { clock = afterResponse }
+        val provider = EcbFxProvider(transport) { clock }
+
+        val observation = provider.fetchDailyReferenceRates(
+            setOf("USD"),
+            LocalDate.parse("2024-01-02"),
+            LocalDate.parse("2024-01-02")
+        ).single()
+
+        assertEquals(afterResponse, observation.receivedAtEpochMillis)
     }
 
     @Test
