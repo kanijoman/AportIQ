@@ -189,10 +189,30 @@ class PortfolioPerformanceCalculatorTest {
             // Expected.
         }
 
+        val future = stale.copy(observedAtEpochMillis = 11)
+        try {
+            calculate(events, prices = listOf(future), at = 10)
+            fail("Future market prices must not be used")
+        } catch (_: LedgerException) {
+            // Expected.
+        }
+
         val adjusted = stale.copy(observedAtEpochMillis = 10, basis = MarketPriceBasis.TOTAL_RETURN_ADJUSTED)
         try {
             calculate(events, prices = listOf(adjusted))
             fail("Expected RAW price basis rejection")
+        } catch (_: LedgerException) {
+            // Expected.
+        }
+    }
+
+    @Test
+    fun ignoresFutureFxObservations() {
+        val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
+        val futureFx = FxObservation("USD", "EUR", d("0.9"), 11, "future-feed")
+        try {
+            calculate(events, fx = listOf(futureFx), base = "EUR", at = 10)
+            fail("Future FX observations must not be used")
         } catch (_: LedgerException) {
             // Expected.
         }
