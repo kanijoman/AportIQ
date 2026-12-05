@@ -89,7 +89,7 @@ class FxObservationRepositoryTest {
         assertEquals(1, result.size)
         assertEquals(0, result.single().rate.compareTo(BigDecimal("0.90")))
 
-        val beforeLateArrival = repository.observationsAsOf("ecb", FxRateType.REFERENCE, 140, 100)
+        val beforeLateArrival = repository.observationsAsOf("ecb", FxRateType.REFERENCE, 104, 100)
         assertTrue(beforeLateArrival.isEmpty())
         val stale = repository.observationsAsOf("ecb", FxRateType.REFERENCE, 140, 20)
         assertTrue(stale.isEmpty())
