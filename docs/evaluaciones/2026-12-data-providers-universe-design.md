@@ -198,7 +198,7 @@ No usar una hora global EOD. El cierre efectivo depende del calendario y de la f
 
 ## 7. Reglas de normalización y calidad
 
-1. **Precios raw y adjusted no son intercambiables.** Raw sirve para cotización/ejecución y reconstrucción económica; adjusted para análisis de rentabilidad y ciertos backtests. El motor debe declarar qué serie consume.
+1. **Precios raw y adjusted no son intercambiables.** Raw sirve para cotización y reconstrucción económica; adjusted para análisis de rentabilidad y ciertos backtests. Ningún precio EOD equivale a un fill real: la ejecución y sus costes se registran desde el broker. El motor debe declarar qué serie consume.
 2. **No aplicar dos veces corporate actions.** Si se usa precio ajustado por dividendos/splits, no volver a sumar el mismo dividendo o ajuste al cálculo de retorno.
 3. **El histórico adjusted es mutable.** Guardar proveedor, momento de descarga y versión/snapshot del dataset; las correcciones y nuevas acciones pueden recalcular el pasado.
 4. **No comparar precios sin moneda y unidad.** Precio, cantidad, nominal, multiplicador y moneda deben estar definidos.
