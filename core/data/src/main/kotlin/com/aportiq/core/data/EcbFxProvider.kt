@@ -70,14 +70,14 @@ class UrlConnectionEcbFxTransport(
 class EcbFxProvider(
     private val transport: EcbFxTransport = UrlConnectionEcbFxTransport(),
     private val nowEpochMillis: () -> Long = System::currentTimeMillis
-) {
+) : DailyFxRateProvider {
     companion object {
         const val SOURCE_ID = "ECB_EXR"
         private const val BASE_URL = "https://data-api.ecb.europa.eu/service/data/EXR/"
         private const val MAX_CURRENCIES_PER_REQUEST = 25
     }
 
-    fun fetchDailyReferenceRates(
+    override fun fetchDailyReferenceRates(
         currencies: Set<String>,
         startDate: LocalDate,
         endDate: LocalDate
