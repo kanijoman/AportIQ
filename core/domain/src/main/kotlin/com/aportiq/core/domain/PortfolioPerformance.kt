@@ -46,7 +46,9 @@ data class PortfolioPerformanceSnapshot(
     val externalFlowsBase: BigDecimal,
     val marketDataUsed: List<MarketPriceObservation>,
     val fxDataUsed: List<FxObservation>
-)
+) {
+    val investmentPnlBase: BigDecimal get() = realizedPnlBase.add(unrealizedPnlBase)
+}
 
 /**
  * Point-in-time valuation and P&L calculation over the append-only ledger.
