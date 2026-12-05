@@ -20,15 +20,15 @@ class EcbFxProviderTest {
         "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE,VALID_FROM"
 
     @Test
-    fun normalizesEcbSeriesAndPreservesProviderRevisionTimestamps() {
+    fun normalizesCurrentEcbSnapshotAndUsesActualIngestionTimestamp() {
         val csv = listOf(
-            header,
-            "D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2024-01-02,1.0912,2024-01-02T16:00:00+01:00",
-            "D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2024-01-02,1.0913,2024-01-03T09:15:00Z",
-            "D.GBP.EUR.SP00.A,D,GBP,EUR,SP00,A,2024-01-02,0.8621,2024-01-02T16:00:00+01:00"
+            "KEY,FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE",
+            "D.USD.EUR.SP00.A,D,USD,EUR,SP00,A,2024-01-02,1.0912",
+            "D.GBP.EUR.SP00.A,D,GBP,EUR,SP00,A,2024-01-02,0.8621"
         ).joinToString("\n")
         val transport = FakeTransport(csv)
-        val provider = EcbFxProvider(transport) { Instant.parse("2024-01-04T10:00:00Z").toEpochMilli() }
+        val receivedAt = Instant.parse("2024-01-04T10:00:00Z").toEpochMilli()
+        val provider = EcbFxProvider(transport) { receivedAt }
 
         val result = provider.fetchDailyReferenceRates(
             setOf("usd", "GBP"),
@@ -36,28 +36,44 @@ class EcbFxProviderTest {
             LocalDate.parse("2024-01-05")
         )
 
-        assertEquals(3, result.size)
-        val usdRevisions = result.filter { it.quoteCurrency == "USD" }
-        assertEquals(2, usdRevisions.size)
-        assertEquals("EUR", usdRevisions.first().baseCurrency)
-        assertEquals("ECB_EXR", usdRevisions.first().source)
-        assertEquals(FxRateType.REFERENCE, usdRevisions.first().rateType)
-        assertEquals("1.0912", usdRevisions.first().rate.toPlainString())
-        assertEquals(
-            Instant.parse("2024-01-02T15:00:00Z").toEpochMilli(),
-            usdRevisions.first().receivedAtEpochMillis
-        )
-        assertEquals(
-            Instant.parse("2024-01-03T09:15:00Z").toEpochMilli(),
-            usdRevisions.last().receivedAtEpochMillis
-        )
+        assertEquals(2, result.size)
+        val usd = result.single { it.quoteCurrency == "USD" }
+        assertEquals("EUR", usd.baseCurrency)
+        assertEquals("ECB_EXR", usd.source)
+        assertEquals(FxRateType.REFERENCE, usd.rateType)
+        assertEquals("1.0912", usd.rate.toPlainString())
+        assertEquals(receivedAt, usd.receivedAtEpochMillis)
         assertTrue(transport.requestedUrl!!.contains("D.GBP+USD.EUR.SP00.A"))
-        assertTrue(transport.requestedUrl!!.contains("includeHistory=true"))
         assertTrue(transport.requestedUrl!!.contains("format=csvdata"))
+        assertTrue(!transport.requestedUrl!!.contains("includeHistory"))
     }
 
     @Test
-    fun fallsBackToActualIngestionTimeWhenProviderRevisionTimestampIsAbsent() {
+    fun repeatedSyncsPreserveOnlyRevisionsActuallyObservedByTheApp() {
+        val firstCsv = listOf(
+            "FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE",
+            "D,USD,EUR,SP00,A,2024-01-02,1.0912"
+        ).joinToString("\n")
+        val secondCsv = firstCsv.replace("1.0912", "1.0913")
+        val firstReceivedAt = Instant.parse("2024-01-03T10:00:00Z").toEpochMilli()
+        val secondReceivedAt = Instant.parse("2024-01-04T10:00:00Z").toEpochMilli()
+
+        val first = EcbFxProvider(FakeTransport(firstCsv)) { firstReceivedAt }
+            .fetchDailyReferenceRates(setOf("USD"), LocalDate.parse("2024-01-02"), LocalDate.parse("2024-01-02"))
+            .single()
+        val second = EcbFxProvider(FakeTransport(secondCsv)) { secondReceivedAt }
+            .fetchDailyReferenceRates(setOf("USD"), LocalDate.parse("2024-01-02"), LocalDate.parse("2024-01-02"))
+            .single()
+
+        assertEquals("1.0912", first.rate.toPlainString())
+        assertEquals("1.0913", second.rate.toPlainString())
+        assertEquals(firstReceivedAt, first.receivedAtEpochMillis)
+        assertEquals(secondReceivedAt, second.receivedAtEpochMillis)
+        assertTrue(second.receivedAtEpochMillis > first.receivedAtEpochMillis)
+    }
+
+    @Test
+    fun recordsActualIngestionTimeWhenResponseHasNoRevisionMetadata() {
         val csv = listOf(
             "FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE",
             "D,JPY,EUR,SP00,A,2024-01-02,158.12"
