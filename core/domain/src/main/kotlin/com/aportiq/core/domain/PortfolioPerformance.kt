@@ -160,7 +160,7 @@ object PortfolioPerformanceCalculator {
 
         val openCostByInstrument = mutableMapOf<String, BigDecimal>()
         openCostByAccountInstrument.forEach { (key, cost) ->
-            openCostByInstrument[key.second] = (openCostByInstrument[key.second] ?: BigDecimal.ZERO).add(cost)
+            openCostByInstrument[key.third] = (openCostByInstrument[key.second] ?: BigDecimal.ZERO).add(cost)
         }
 
         var cashValueBase = BigDecimal.ZERO
