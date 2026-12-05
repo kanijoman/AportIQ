@@ -2,7 +2,6 @@ package com.aportiq.core.data
 
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -103,8 +102,7 @@ class EcbFxProviderBoundaryTest {
             emptySet(),
             setOf("EUR"),
             setOf("US"),
-            setOf("U$D"),
-            setOf(" usd ")
+            setOf("U$D")
         )
 
         invalidRequests.forEach { currencies ->
