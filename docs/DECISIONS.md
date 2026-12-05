@@ -12,11 +12,26 @@ Registrar aquí las decisiones que condicionan el diseño. Cada entrada debe inc
 - **Despliegue progresivo:** investigación → paper trading → real supervisado → posible autonomía limitada, sujeta a decisión posterior.
 - **Informes:** comparación de rentabilidad de cartera frente a benchmarks pertinentes es una funcionalidad central.
 
+## Propuestas derivadas de la evaluación de datos (05/12/2026)
+
+Estas propuestas se documentan para revisión y no fijan todavía proveedor, contrato ni listings concretos. El análisis y sus fuentes están en [Evaluación de proveedores, universo y modelo de datos](evaluaciones/2026-12-data-providers-universe-design.md).
+
+| ID | Propuesta | Motivo / condición |
+|---|---|---|
+| DATA-01 | Adoptar EOD por mercado como frecuencia inicial; no usar una hora global. | Menor complejidad y coste; intradía solo si una estrategia validada lo exige y mantiene ventaja neta tras costes y latencia. |
+| DATA-02 | Comparar EODHD EOD All-World como primer candidato PoC con Twelve Data Grow como alternativa. | Planes gratuitos insuficientes para el universo global; verificar listings, procedencia, ajustes, licencia y límites antes de elegir. |
+| DATA-03 | Usar ECB como referencia diaria de FX para reporting EOD cuando exista cobertura. | Publicación informativa diaria; no sustituye al cambio ni a los costes reales del broker. |
+| DATA-04 | Limitar el primer universo a acciones líquidas US/Europa seleccionada y ETC/ETP cotizados de oro/plata. | Evitar “todo el mundo” sin datos y broker confirmados; posponer futuros, CFD, mineras, spot como posición y otros metales. |
+| DATA-05 | Separar Instrument, Listing, ProviderMapping, MarketObservation, FXObservation, CorporateAction y MarketCalendar. | Evitar colisiones de ticker, mezclar moneda/sesión/precio adjusted y perder procedencia/frescura. |
+| DATA-06 | Tratar LBMA como benchmark con licencia, no como activo negociable. | Las tablas históricas y el uso de benchmark requieren revisar licencia IBA. |
+
 ## Cuestiones abiertas
 
-- Frecuencia inicial: EOD o intradía (EOD es el candidato inicial).
-- Broker y mercados soportados.
-- Fuentes gratuitas de históricos y cotizaciones, incluyendo restricciones/licencias.
+- Broker y listings exactos que puede negociar la cuenta.
+- Resultado de la PoC autenticada EODHD vs Twelve Data sobre 15–25 instrumentos reales; ningún proveedor queda seleccionado todavía.
+- Confirmación de cobertura de BME y LSE en función del broker y de la calidad/licencia de los datos.
+- Identificación de ETC/ETP concretos por ISIN y listing, tras verificar estructura, gastos, spread, proveedor y broker.
+- Contrato definitivo del calendario de mercado y estrategia de actualización de festivos/sesiones especiales.
 - Stack y persistencia (Python, PostgreSQL/Supabase y almacenamiento histórico son candidatos).
 - Método de cálculo de coste medio y tratamiento fiscal según jurisdicción.
 - Reglas de estrategia: la caída frente al coste medio es una hipótesis de señal, no una justificación suficiente para comprar.
