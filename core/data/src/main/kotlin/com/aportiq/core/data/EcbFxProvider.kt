@@ -5,11 +5,8 @@ import com.aportiq.core.domain.FxRateType
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.time.Instant
 import java.time.LocalDate
-import java.time.OffsetDateTime
 import java.time.ZoneOffset
-import java.time.format.DateTimeParseException
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,10 +55,9 @@ class UrlConnectionEcbFxTransport(
  *
  * The ECB series expresses quote-currency units per EUR, so the normalized
  * observation is EUR -> currency. ECB is a reporting/reference source, never
- * an execution-price source. Historical revisions are requested explicitly;
- * VALID_FROM is retained as the provider-availability timestamp when supplied.
- * If the endpoint omits VALID_FROM, the actual ingestion time is used instead
- * of inventing a historical publication timestamp.
+ * an execution-price source. The adapter retrieves the currently published observation snapshot. Each sync
+ * records the actual ingestion time, allowing the local store to preserve the
+ * revisions AportIQ has actually observed without fabricating earlier availability.
  */
 class EcbFxProvider(
     private val transport: EcbFxTransport = UrlConnectionEcbFxTransport(),
@@ -93,7 +89,7 @@ class EcbFxProvider(
 
         val seriesKey = "D.${normalizedCurrencies.joinToString("+")}.EUR.SP00.A"
         val url = BASE_URL + seriesKey +
-            "?format=csvdata&startPeriod=$startDate&endPeriod=$endDate&includeHistory=true"
+            "?format=csvdata&startPeriod=$startDate&endPeriod=$endDate"
         val receivedAt = nowEpochMillis()
         require(receivedAt >= 0) { "Invalid ingestion timestamp" }
         val csv = transport.get(url)
@@ -148,11 +144,10 @@ class EcbFxProvider(
                 throw EcbFxProviderException("ECB rate must be positive in row ${rowIndex + 2}")
             }
             val observedAt = period.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
-            val receivedAt = if ("VALID_FROM" in index && value("VALID_FROM").isNotEmpty()) {
-                maxOf(observedAt, parseProviderTimestamp(value("VALID_FROM"), rowIndex + 2))
-            } else {
-                maxOf(observedAt, fallbackReceivedAt)
-            }
+            // The default ECB response contains the currently published value,
+            // not the provider's full revision/deletion stream. Record when this
+            // app actually observed it; never backdate availability.
+            val receivedAt = maxOf(observedAt, fallbackReceivedAt)
             val key = Triple(currency, observedAt, receivedAt)
             val previous = revisions.putIfAbsent(key, rate.toPlainString())
             if (previous != null && previous != rate.toPlainString()) {
@@ -173,22 +168,6 @@ class EcbFxProvider(
         return result.sortedWith(compareBy<FxObservation> { it.quoteCurrency }
             .thenBy { it.observedAtEpochMillis }
             .thenBy { it.receivedAtEpochMillis })
-    }
-
-    private fun parseProviderTimestamp(value: String, rowNumber: Int): Long {
-        return try {
-            OffsetDateTime.parse(value).toInstant().toEpochMilli()
-        } catch (_: DateTimeParseException) {
-            try {
-                Instant.parse(value).toEpochMilli()
-            } catch (_: DateTimeParseException) {
-                try {
-                    LocalDate.parse(value).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
-                } catch (error: DateTimeParseException) {
-                    throw EcbFxProviderException("Invalid ECB VALID_FROM timestamp in row $rowNumber", error)
-                }
-            }
-        }
     }
 
     private fun parseCsvRow(line: String): List<String> {
