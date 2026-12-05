@@ -158,7 +158,7 @@ class EcbFxProviderBoundaryTest {
     @Test
     fun trimsAndUppercasesRequestedCurrenciesBeforeBuildingSeriesKey() {
         val transport = RecordingTransport(
-            "$header\\nD,USD,EUR,SP00,A,2024-01-02,1.2"
+            "$header\nD,USD,EUR,SP00,A,2024-01-02,1.2"
         )
         val (subject) = provider(transport = transport)
 
