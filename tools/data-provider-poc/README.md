@@ -40,3 +40,4 @@ El script no elige ganador. Una discrepancia requiere investigar venue, sesión,
 - No resuelve ISIN automáticamente ni infiere mappings.
 - No certifica licencias, procedencia CFD/market makers, disponibilidad en broker ni precisión contra una bolsa oficial.
 - No calcula rentabilidad, señales ni backtests.
+The pure local checks are also run by the fast Android CI workflow; authenticated market-data calls remain manual.
