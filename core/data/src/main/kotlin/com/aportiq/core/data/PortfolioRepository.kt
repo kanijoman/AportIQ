@@ -29,10 +29,9 @@ class PortfolioRepository(private val dao: PortfolioDao) {
         require(event.quantity.toBigDecimalOrNull() != null) { "Invalid quantity" }
         require(event.unitPrice.toBigDecimalOrNull() != null) { "Invalid unit price" }
         require(event.fee.toBigDecimalOrNull() != null) { "Invalid fee" }
-        val normalized = if ((event.type == "BUY" || event.type == "SELL") &&
-            event.accountAttribution == "PORTFOLIO" && event.brokerAccountId == null) {
+        val normalized = if (event.accountAttribution == "ACCOUNT" && event.brokerAccountId == null) {
             val accountId = dao.ensureManualBrokerAccount(event.portfolioId)
-            event.copy(brokerAccountId = accountId, accountAttribution = "ACCOUNT")
+            event.copy(brokerAccountId = accountId)
         } else event
         dao.appendValidatedLedgerEvent(normalized)
     }
