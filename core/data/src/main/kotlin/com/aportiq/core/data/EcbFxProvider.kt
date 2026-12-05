@@ -147,8 +147,11 @@ class EcbFxProvider(
             val observedAt = period.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
             // The default ECB response contains the currently published value,
             // not the provider's full revision/deletion stream. Record when this
-            // app actually observed it; never backdate availability.
-            val receivedAt = maxOf(observedAt, fallbackReceivedAt)
+            // app actually observed it; never backdate or future-date availability.
+            if (observedAt > fallbackReceivedAt) {
+                throw EcbFxProviderException("ECB returned an observation dated after its ingestion time")
+            }
+            val receivedAt = fallbackReceivedAt
             val key = Triple(currency, observedAt, receivedAt)
             val previous = revisions.putIfAbsent(key, rate.toPlainString())
             if (previous != null && previous != rate.toPlainString()) {
