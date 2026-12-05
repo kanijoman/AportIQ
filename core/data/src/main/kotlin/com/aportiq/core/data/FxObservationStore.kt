@@ -21,7 +21,7 @@ import com.aportiq.core.domain.FxRateType
  */
 @Entity(
     tableName = "fx_observations",
-    primaryKeys = ["baseCurrency", "quoteCurrency", "observedAtEpochMillis", "source", "rateType"],
+    primaryKeys = ["baseCurrency", "quoteCurrency", "observedAtEpochMillis", "receivedAtEpochMillis", "source", "rateType"],
     indices = [
         Index(value = ["source", "rateType", "observedAtEpochMillis"]),
         Index(value = ["receivedAtEpochMillis"])
@@ -66,7 +66,9 @@ interface FxObservationDao {
 
     /**
      * Point-in-time query: neither the market timestamp nor the ingestion
-     * timestamp may be later than the valuation instant.
+     * timestamp may be later than the valuation instant. If a provider
+     * republishes an observation, only its latest revision received by the
+     * valuation instant is exposed; earlier revisions remain stored.
      */
     @Query("""
         SELECT * FROM fx_observations
@@ -75,6 +77,16 @@ interface FxObservationDao {
           AND observedAtEpochMillis <= :asOfEpochMillis
           AND observedAtEpochMillis >= :oldestAllowedEpochMillis
           AND receivedAtEpochMillis <= :asOfEpochMillis
+          AND NOT EXISTS (
+              SELECT 1 FROM fx_observations newer
+              WHERE newer.baseCurrency = fx_observations.baseCurrency
+                AND newer.quoteCurrency = fx_observations.quoteCurrency
+                AND newer.observedAtEpochMillis = fx_observations.observedAtEpochMillis
+                AND newer.source = fx_observations.source
+                AND newer.rateType = fx_observations.rateType
+                AND newer.receivedAtEpochMillis > fx_observations.receivedAtEpochMillis
+                AND newer.receivedAtEpochMillis <= :asOfEpochMillis
+          )
         ORDER BY observedAtEpochMillis DESC, receivedAtEpochMillis DESC
     """)
     suspend fun getAsOf(
@@ -114,7 +126,7 @@ class FxObservationRepository(private val dao: FxObservationDao) {
         if (observations.isEmpty()) return
         observations.forEach(::validate)
         val keys = observations.map {
-            listOf(it.baseCurrency, it.quoteCurrency, it.observedAtEpochMillis, it.source, it.rateType)
+            listOf(it.baseCurrency, it.quoteCurrency, it.observedAtEpochMillis, it.receivedAtEpochMillis, it.source, it.rateType)
         }
         require(keys.size == keys.toSet().size) { "Duplicate FX observations in one batch" }
         dao.upsertAll(observations.map(FxObservationEntity::fromDomain))
