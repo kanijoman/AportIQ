@@ -58,7 +58,7 @@ Mantener las acciones corporativas como eventos separados. Los históricos ajust
 
 ## FX
 
-Usar ECB como referencia EOD para reporting y conversión histórica consistente cuando exista la divisa. Registrar tipo de tasa y fecha/hora de publicación. Para una operación real, usar el cambio y coste efectivamente aplicado por el broker; ECB no es un tipo de ejecución.
+Usar ECB como referencia EOD para reporting y conversión histórica consistente cuando exista la divisa. Registrar tipo de tasa y fecha/hora de publicación. Para una operación real, usar el cambio y coste efectivamente aplicado por el broker; ECB no es un tipo de ejecución. AportIQ ya conserva observaciones normalizadas con proveedor, tipo (`REFERENCE`, `MID`, `BID`, `ASK`, `EXECUTION`), hora de mercado y hora de recepción; las consultas históricas no usan datos recibidos después del instante valorado. La conexión de red al ECB y la política de fallback entre proveedores siguen pendientes.
 
 ## Metales
 
