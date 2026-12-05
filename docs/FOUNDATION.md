@@ -22,7 +22,11 @@ La validación se realiza sobre el historial completo antes de insertar un event
 
 ### Cuentas de broker
 
-Una cartera puede relacionarse con varias cuentas de broker mediante `portfolio_broker_accounts`. El ledger actual registra movimientos a nivel de cartera, no a nivel de cuenta. Por tanto, la proyección consolida efectivo y posiciones de la cartera y no permite todavía reconciliar saldos individuales por cuenta. No debe interpretarse la relación cartera-cuenta como una atribución automática de cada operación.
+Una cartera puede relacionarse con varias cuentas de broker mediante `portfolio_broker_accounts`. La atribución de cada evento es explícita: `ACCOUNT`, `PORTFOLIO` o `LEGACY_UNATTRIBUTED`. La proyección detallada reconstruye efectivo y posiciones consolidados, snapshots por cuenta y efectivo de cartera/legado por separado.
+
+La conciliación de efectivo se valida de forma independiente para cada divisa:
+`consolidado = suma(cuentas) + nivel_cartera + legado`.
+Las transferencias internas reducen el efectivo de una cuenta y aumentan el de otra por el mismo importe, por lo que no alteran el consolidado. Las posiciones también se proyectan por cuenta y se contrastan con la proyección consolidada. Las consultas de movimientos por cuenta validan primero que la cuenta esté vinculada a la cartera y devuelven únicamente eventos con atribución `ACCOUNT`, en orden de fecha efectiva e inserción.
 
 La atribución está implementada en el dominio y en Room v2. BUY/SELL requieren una cuenta vinculada a la cartera. DEPOSIT/WITHDRAWAL pueden atribuirse a una cuenta o al nivel de cartera. Para conservar el flujo manual de la UI, los nuevos movimientos sin cuenta explícita se atribuyen a una cuenta local «Manual» creada y vinculada automáticamente. Un evento puede marcarse explícitamente como `PORTFOLIO` para registrar una aportación/retiro no atribuido a una cuenta.
 
