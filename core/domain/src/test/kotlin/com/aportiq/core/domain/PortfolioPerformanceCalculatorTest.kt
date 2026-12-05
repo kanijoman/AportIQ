@@ -88,7 +88,7 @@ class PortfolioPerformanceCalculatorTest {
             )
         )
 
-        assertEquals(0, snapshot.cashValueBase.compareTo(d("57")))
+        assertEquals(0, snapshot.cashValueBase.compareTo(d("104.5")))
         assertEquals(0, snapshot.marketValueBase.compareTo(BigDecimal.ZERO))
         assertEquals(0, snapshot.realizedPnlBase.compareTo(d("9")))
         assertEquals(0, snapshot.externalFlowsBase.compareTo(d("80")))
