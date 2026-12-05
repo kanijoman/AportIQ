@@ -91,14 +91,21 @@ class EcbFxSyncWorker(
     appContext: Context,
     workerParameters: WorkerParameters
 ) : CoroutineWorker(appContext, workerParameters) {
+    internal var now: () -> Instant = Instant::now
+    internal var syncFactory: () -> EcbFxSync = { createDefaultSync(applicationContext) }
+
+    private fun createDefaultSync(context: Context): EcbFxSync {
+        val database = FxObservationDatabase.get(context)
+        return EcbFxSync(
+            provider = EcbFxProvider(),
+            repository = FxObservationRepository(database.fxObservationDao())
+        )
+    }
+
     override suspend fun doWork(): Result {
         return try {
-            val window = EcbFxSyncWindow.forInstant(Instant.now())
-            val database = FxObservationDatabase.get(applicationContext)
-            val sync = EcbFxSync(
-                provider = EcbFxProvider(),
-                repository = FxObservationRepository(database.fxObservationDao())
-            )
+            val window = EcbFxSyncWindow.forInstant(now())
+            val sync = syncFactory()
             val savedCount = sync.sync(
                 currencies = SUPPORTED_QUOTE_CURRENCIES,
                 startDate = window.startDate,
