@@ -124,6 +124,7 @@ class PortfolioPerformanceCalculatorTest {
             prices = emptyList(),
             fx = listOf(
                 FxObservation("USD", "EUR", d("0.8"), 2, "fx-at-deposit"),
+                FxObservation("USD", "EUR", d("0.85"), 3, "fx-at-buy"),
                 FxObservation("USD", "EUR", d("0.9"), 4, "fx-at-sale"),
                 FxObservation("USD", "EUR", d("0.95"), 10, "fx-at-valuation")
             )
@@ -131,9 +132,11 @@ class PortfolioPerformanceCalculatorTest {
 
         assertEquals(0, snapshot.cashValueBase.compareTo(d("104.5")))
         assertEquals(0, snapshot.marketValueBase.compareTo(BigDecimal.ZERO))
-        assertEquals(0, snapshot.realizedPnlBase.compareTo(d("9")))
+        assertEquals(0, snapshot.realizedPnlBase.compareTo(d("11.5")))
         assertEquals(0, snapshot.externalFlowsBase.compareTo(d("80")))
-        assertEquals(0, snapshot.fxDataUsed.map { it.source }.toSet().size.compareTo(3))
+        assertEquals(0, snapshot.totalPnlBase.compareTo(d("24.5")))
+        assertEquals(0, snapshot.cashAndFxContributionBase.compareTo(d("13")))
+        assertEquals(0, snapshot.fxDataUsed.map { it.source }.toSet().size.compareTo(4))
     }
 
     @Test
