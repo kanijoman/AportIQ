@@ -102,7 +102,7 @@ class EcbFxProviderBoundaryTest {
             emptySet(),
             setOf("EUR"),
             setOf("US"),
-            setOf("U\\$D")
+            setOf("U\$D")
         )
 
         invalidRequests.forEach { currencies ->
