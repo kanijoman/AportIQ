@@ -94,7 +94,7 @@ object PortfolioPerformanceCalculator {
         val effectiveEvents = asOfEvents.filterNot { it.id.isNotBlank() && it.id in reversedIds }
             .sortedBy { it.occurredAtEpochMillis }
 
-        val openCostByAccountInstrument = mutableMapOf<Pair<String, String>, BigDecimal>()
+        val openCostByAccountInstrument = mutableMapOf<Triple<AccountAttribution, String?, String>, BigDecimal>()
         val quantityByAccountInstrument = mutableMapOf<Pair<String, String>, BigDecimal>()
         val realizedComponents = mutableListOf<PnlComponent>()
         val feeComponents = mutableListOf<PnlComponent>()
@@ -104,7 +104,7 @@ object PortfolioPerformanceCalculator {
             when (event.type) {
                 LedgerType.BUY -> {
                     val id = requireNotNull(event.instrumentId)
-                    val key = requireNotNull(event.brokerAccountId) to id
+                    val key = Triple(event.accountAttribution, event.brokerAccountId, id)
                     val oldCost = openCostByAccountInstrument[key] ?: BigDecimal.ZERO
                     val oldQuantity = quantityByAccountInstrument[key] ?: BigDecimal.ZERO
                     openCostByAccountInstrument[key] = oldCost
