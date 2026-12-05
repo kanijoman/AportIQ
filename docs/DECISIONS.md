@@ -25,6 +25,16 @@ Estas propuestas se documentan para revisión y no fijan todavía proveedor, con
 | DATA-05 | Separar Instrument, Listing, ProviderMapping, MarketObservation, FXObservation, CorporateAction y MarketCalendar. | Evitar colisiones de ticker, mezclar moneda/sesión/precio adjusted y perder procedencia/frescura. |
 | DATA-06 | Tratar LBMA como benchmark con licencia, no como activo negociable. | Las tablas históricas y el uso de benchmark requieren revisar licencia IBA. |
 
+## Propuesta de diseño de ledger por cuenta (05/12/2026, Issue #51)
+
+Propuesta pendiente de validación e implementación; detalle en [Diseño de atribución del ledger a cuentas de broker](decisions/2026-12-broker-account-ledger-attribution.md).
+
+- BUY/SELL nuevos requieren una cuenta vinculada a la cartera.
+- DEPOSIT/WITHDRAWAL pueden atribuirse a una cuenta o quedar explícitamente a nivel de cartera. Los eventos históricos se marcan LEGACY_UNATTRIBUTED durante la migración; no se infiere su cuenta.
+- Las transferencias entre cuentas se registran como dos patas atómicas (salida/entrada), con importe y moneda iguales, mismo portfolio y cuentas distintas. El efecto consolidado es cero; cada cuenta refleja su movimiento.
+- Se conserva la relación cartera-cuenta actual; cada evento valida la asociación exacta.
+- La implementación exige migración Room v1 → v2, proyecciones por cuenta y cartera y pruebas de atomicidad/conciliación.
+
 ## Cuestiones abiertas
 
 - Broker y listings exactos que puede negociar la cuenta.
