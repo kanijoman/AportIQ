@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
                         LazyColumn(Modifier.heightIn(max = 160.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             items(portfolios, key = { it.id }) { portfolio ->
                                 ListItem(
-                                    modifier = Modifier.clickable { selected = portfolio },
+                                    modifier = Modifier.clickable { selectedAccountId = null; selected = portfolio },
                                     headlineContent = { Text(portfolio.name) },
                                     supportingContent = { Text("Moneda: ${portfolio.baseCurrency}") },
                                     trailingContent = { if (selected?.id == portfolio.id) Text("Seleccionada") }
