@@ -3,7 +3,9 @@ package com.aportiq.core.domain
 import java.math.BigDecimal
 import java.math.RoundingMode
 
-enum class LedgerType { DEPOSIT, WITHDRAWAL, BUY, SELL }
+enum class LedgerType { DEPOSIT, WITHDRAWAL, BUY, SELL, TRANSFER_OUT, TRANSFER_IN }
+
+enum class AccountAttribution { ACCOUNT, PORTFOLIO, LEGACY_UNATTRIBUTED }
 
 data class LedgerEvent(
     val type: LedgerType,
@@ -15,7 +17,11 @@ data class LedgerEvent(
     val fee: BigDecimal = BigDecimal.ZERO,
     val occurredAtEpochMillis: Long,
     val id: String = "",
-    val reversesEventId: String? = null
+    val reversesEventId: String? = null,
+    val brokerAccountId: String? = null,
+    val accountAttribution: AccountAttribution = AccountAttribution.LEGACY_UNATTRIBUTED,
+    val transferId: String? = null,
+    val reversesTransferId: String? = null
 )
 
 data class Position(
@@ -28,6 +34,13 @@ data class Position(
 data class PortfolioSnapshot(
     val cashByCurrency: Map<String, BigDecimal>,
     val positions: Map<String, Position>
+)
+
+data class PortfolioProjection(
+    val consolidated: PortfolioSnapshot,
+    val accounts: Map<String, PortfolioSnapshot>,
+    val cashByCurrencyAtPortfolioLevel: Map<String, BigDecimal>,
+    val cashByCurrencyLegacyUnattributed: Map<String, BigDecimal>
 )
 
 class LedgerException(message: String) : IllegalArgumentException(message)
@@ -45,11 +58,22 @@ object LedgerProjector {
     const val AVERAGE_COST_SCALE = 16
     private val roundingMode = RoundingMode.HALF_EVEN
 
-    fun project(events: List<LedgerEvent>): PortfolioSnapshot {
-        val nonBlankIds = events.mapNotNull { it.id.takeIf(String::isNotBlank) }
-        if (nonBlankIds.size != nonBlankIds.toSet().size) {
-            throw LedgerException("Ledger event IDs must be unique")
-        }
+    /** Backwards-compatible consolidated projection. */
+    fun project(events: List<LedgerEvent>): PortfolioSnapshot =
+        projectDetailed(events).consolidated
+
+    /**
+     * Projects one portfolio ledger into consolidated, per-account, explicitly
+     * portfolio-level and legacy-unattributed views.
+     *
+     * The caller supplies events from exactly one portfolio. Account membership
+     * (portfolioId, brokerAccountId) is a persistence/domain-service concern and
+     * must be checked before this pure projection is called.
+     */
+    fun projectDetailed(events: List<LedgerEvent>): PortfolioProjection {
+        validateUniqueIds(events)
+        validateAttribution(events)
+        validateTransferPairs(events)
 
         val byId = events.filter { it.id.isNotBlank() }.associateBy { it.id }
         val reversalTargets = mutableSetOf<String>()
@@ -65,6 +89,9 @@ object LedgerProjector {
             if (original.reversesEventId != null) {
                 throw LedgerException("A reversal cannot reverse another reversal")
             }
+            if (original.type == LedgerType.TRANSFER_IN || original.type == LedgerType.TRANSFER_OUT) {
+                throw LedgerException("A transfer leg cannot be reversed individually")
+            }
             if (!reversalTargets.add(targetId)) {
                 throw LedgerException("Event $targetId has already been reversed")
             }
@@ -77,16 +104,153 @@ object LedgerProjector {
                 reversal.instrumentId != original.instrumentId ||
                 reversal.quantity.compareTo(original.quantity) != 0 ||
                 reversal.unitPrice.compareTo(original.unitPrice) != 0 ||
-                reversal.fee.compareTo(original.fee) != 0
+                reversal.fee.compareTo(original.fee) != 0 ||
+                reversal.brokerAccountId != original.brokerAccountId ||
+                reversal.accountAttribution != original.accountAttribution
             ) {
-                throw LedgerException("A compensating event must preserve the original economic fields")
+                throw LedgerException("A compensating event must preserve the original economic and attribution fields")
             }
             reversedIds += targetId
             reversedIds += reversal.id
         }
 
         val effectiveEvents = events.filterNot { it.id.isNotBlank() && it.id in reversedIds }
-        return projectEffective(effectiveEvents)
+        val consolidated = projectEffective(effectiveEvents)
+
+        val accountIds = effectiveEvents
+            .filter { it.accountAttribution == AccountAttribution.ACCOUNT }
+            .mapNotNull { it.brokerAccountId }
+            .toSortedSet()
+        val accountSnapshots = accountIds.associateWith { accountId ->
+            projectEffective(effectiveEvents.filter {
+                it.accountAttribution == AccountAttribution.ACCOUNT && it.brokerAccountId == accountId
+            })
+        }
+
+        val portfolioLevelCash = projectEffective(effectiveEvents.filter {
+            it.accountAttribution == AccountAttribution.PORTFOLIO
+        }).cashByCurrency
+        val legacyCash = projectEffective(effectiveEvents.filter {
+            it.accountAttribution == AccountAttribution.LEGACY_UNATTRIBUTED
+        }).cashByCurrency
+
+        validateCashReconciliation(consolidated.cashByCurrency, accountSnapshots, portfolioLevelCash, legacyCash)
+
+        return PortfolioProjection(
+            consolidated = consolidated,
+            accounts = accountSnapshots,
+            cashByCurrencyAtPortfolioLevel = portfolioLevelCash,
+            cashByCurrencyLegacyUnattributed = legacyCash
+        )
+    }
+
+    private fun validateUniqueIds(events: List<LedgerEvent>) {
+        val nonBlankIds = events.mapNotNull { it.id.takeIf(String::isNotBlank) }
+        if (nonBlankIds.size != nonBlankIds.toSet().size) {
+            throw LedgerException("Ledger event IDs must be unique")
+        }
+    }
+
+    private fun validateAttribution(events: List<LedgerEvent>) {
+        events.forEach { event ->
+            when (event.accountAttribution) {
+                AccountAttribution.ACCOUNT -> {
+                    if (event.brokerAccountId.isNullOrBlank()) {
+                        throw LedgerException("${event.type} with ACCOUNT attribution requires a broker account")
+                    }
+                }
+                AccountAttribution.PORTFOLIO -> {
+                    if (event.brokerAccountId != null) {
+                        throw LedgerException("PORTFOLIO attribution cannot reference a broker account")
+                    }
+                    if (event.type != LedgerType.DEPOSIT && event.type != LedgerType.WITHDRAWAL) {
+                        throw LedgerException("Only DEPOSIT/WITHDRAWAL can use PORTFOLIO attribution")
+                    }
+                }
+                AccountAttribution.LEGACY_UNATTRIBUTED -> {
+                    if (event.brokerAccountId != null) {
+                        throw LedgerException("LEGACY_UNATTRIBUTED events cannot reference a broker account")
+                    }
+                }
+            }
+
+            val isTransfer = event.type == LedgerType.TRANSFER_IN || event.type == LedgerType.TRANSFER_OUT
+            if (isTransfer) {
+                if (event.accountAttribution != AccountAttribution.ACCOUNT) {
+                    throw LedgerException("Transfers require ACCOUNT attribution")
+                }
+                if (event.transferId.isNullOrBlank()) {
+                    throw LedgerException("Transfers require a transfer ID")
+                }
+                if (event.reversesEventId != null || event.reversesTransferId != null) {
+                    throw LedgerException("Transfer corrections are not supported by this domain slice")
+                }
+            } else if (event.transferId != null || event.reversesTransferId != null) {
+                throw LedgerException("Only transfer events can contain transfer references")
+            }
+        }
+    }
+
+    private fun validateTransferPairs(events: List<LedgerEvent>) {
+        val transfers = events.filter { it.type == LedgerType.TRANSFER_IN || it.type == LedgerType.TRANSFER_OUT }
+        transfers.groupBy { it.transferId }.forEach { (transferId, legs) ->
+            if (transferId.isNullOrBlank() || legs.size != 2) {
+                throw LedgerException("Transfer $transferId must contain exactly two legs")
+            }
+            val outgoing = legs.singleOrNull { it.type == LedgerType.TRANSFER_OUT }
+                ?: throw LedgerException("Transfer $transferId must contain one TRANSFER_OUT")
+            val incoming = legs.singleOrNull { it.type == LedgerType.TRANSFER_IN }
+                ?: throw LedgerException("Transfer $transferId must contain one TRANSFER_IN")
+
+            if (outgoing.id.isBlank() || incoming.id.isBlank() || outgoing.id == incoming.id) {
+                throw LedgerException("Transfer legs require distinct non-blank event IDs")
+            }
+            if (outgoing.brokerAccountId == incoming.brokerAccountId) {
+                throw LedgerException("Transfer must connect two different broker accounts")
+            }
+            if (outgoing.currency != incoming.currency ||
+                outgoing.occurredAtEpochMillis != incoming.occurredAtEpochMillis ||
+                outgoing.cashAmount.abs().compareTo(incoming.cashAmount.abs()) != 0
+            ) {
+                throw LedgerException("Transfer legs must match currency, effective timestamp and absolute amount")
+            }
+            if (outgoing.cashAmount.signum() >= 0 || incoming.cashAmount.signum() <= 0) {
+                throw LedgerException("Transfer out must be negative and transfer in must be positive")
+            }
+            (outgoing to "TRANSFER_OUT").let { (event, _) -> validateTransferFields(event) }
+            validateTransferFields(incoming)
+        }
+    }
+
+    private fun validateTransferFields(event: LedgerEvent) {
+        if (event.instrumentId != null ||
+            event.quantity.compareTo(BigDecimal.ZERO) != 0 ||
+            event.unitPrice.compareTo(BigDecimal.ZERO) != 0 ||
+            event.fee.compareTo(BigDecimal.ZERO) != 0
+        ) {
+            throw LedgerException("Transfers cannot contain instrument, quantity, price or fee fields")
+        }
+    }
+
+    private fun validateCashReconciliation(
+        consolidated: Map<String, BigDecimal>,
+        accounts: Map<String, PortfolioSnapshot>,
+        portfolioLevel: Map<String, BigDecimal>,
+        legacy: Map<String, BigDecimal>
+    ) {
+        val currencies = consolidated.keys + portfolioLevel.keys + legacy.keys +
+            accounts.values.flatMap { it.cashByCurrency.keys }
+        currencies.forEach { currency ->
+            val accountTotal = accounts.values.fold(BigDecimal.ZERO) { total, snapshot ->
+                total.add(snapshot.cashByCurrency[currency] ?: BigDecimal.ZERO)
+            }
+            val attributedTotal = accountTotal
+                .add(portfolioLevel[currency] ?: BigDecimal.ZERO)
+                .add(legacy[currency] ?: BigDecimal.ZERO)
+            if (attributedTotal.compareTo(consolidated[currency] ?: BigDecimal.ZERO) != 0) {
+                throw LedgerException("Cash attribution does not reconcile for $currency")
+            }
+        }
     }
 
     private fun projectEffective(events: List<LedgerEvent>): PortfolioSnapshot {
@@ -111,6 +275,12 @@ object LedgerProjector {
                     if (event.type == LedgerType.WITHDRAWAL && event.cashAmount.signum() > 0) throw LedgerException("Withdrawal must decrease cash")
                     val newCash = (cash[event.currency] ?: BigDecimal.ZERO).add(event.cashAmount)
                     if (newCash < BigDecimal.ZERO) throw LedgerException("Insufficient cash for withdrawal")
+                    cash[event.currency] = newCash
+                }
+                LedgerType.TRANSFER_OUT, LedgerType.TRANSFER_IN -> {
+                    val currentCash = cash[event.currency] ?: BigDecimal.ZERO
+                    val newCash = currentCash.add(event.cashAmount)
+                    if (newCash < BigDecimal.ZERO) throw LedgerException("Insufficient account cash for transfer out")
                     cash[event.currency] = newCash
                 }
                 LedgerType.BUY -> {

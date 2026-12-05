@@ -1,0 +1,203 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import org.junit.Assert.*
+import org.junit.Test
+
+class AccountLedgerProjectorTest {
+    private fun d(value: String) = BigDecimal(value)
+
+    private fun event(
+        type: LedgerType,
+        amount: String,
+        at: Long,
+        id: String,
+        account: String? = null,
+        attribution: AccountAttribution = AccountAttribution.ACCOUNT,
+        instrument: String? = null,
+        quantity: String = "0",
+        price: String = "0",
+        fee: String = "0",
+        transferId: String? = null
+    ) = LedgerEvent(
+        type = type,
+        currency = "EUR",
+        cashAmount = d(amount),
+        instrumentId = instrument,
+        quantity = d(quantity),
+        unitPrice = d(price),
+        fee = d(fee),
+        occurredAtEpochMillis = at,
+        id = id,
+        brokerAccountId = account,
+        accountAttribution = attribution,
+        transferId = transferId
+    )
+
+    @Test fun projectsAccountPortfolioAndLegacyCashSeparatelyAndReconciles() {
+        val projection = LedgerProjector.projectDetailed(listOf(
+            event(LedgerType.DEPOSIT, "100", 1, "account-deposit", account = "broker-a"),
+            event(LedgerType.DEPOSIT, "20", 2, "portfolio-deposit", attribution = AccountAttribution.PORTFOLIO),
+            event(LedgerType.DEPOSIT, "5", 3, "legacy-deposit", attribution = AccountAttribution.LEGACY_UNATTRIBUTED),
+            event(LedgerType.TRANSFER_OUT, "-40", 4, "transfer-out", account = "broker-a", transferId = "transfer-1"),
+            event(LedgerType.TRANSFER_IN, "40", 4, "transfer-in", account = "broker-b", transferId = "transfer-1")
+        ))
+
+        assertEquals(0, projection.consolidated.cashByCurrency.getValue("EUR").compareTo(d("125")))
+        assertEquals(0, projection.accounts.getValue("broker-a").cashByCurrency.getValue("EUR").compareTo(d("60")))
+        assertEquals(0, projection.accounts.getValue("broker-b").cashByCurrency.getValue("EUR").compareTo(d("40")))
+        assertEquals(0, projection.cashByCurrencyAtPortfolioLevel.getValue("EUR").compareTo(d("20")))
+        assertEquals(0, projection.cashByCurrencyLegacyUnattributed.getValue("EUR").compareTo(d("5")))
+    }
+
+    @Test fun buyAndSellPositionsAreProjectedWithinTheirBrokerAccount() {
+        val projection = LedgerProjector.projectDetailed(listOf(
+            event(LedgerType.DEPOSIT, "200", 1, "deposit", account = "broker-a"),
+            event(LedgerType.BUY, "-102", 2, "buy", account = "broker-a", instrument = "ABC", quantity = "2", price = "50", fee = "2"),
+            event(LedgerType.SELL, "24", 3, "sell", account = "broker-a", instrument = "ABC", quantity = "0.5", price = "50", fee = "1")
+        ))
+
+        val account = projection.accounts.getValue("broker-a")
+        assertEquals(0, account.cashByCurrency.getValue("EUR").compareTo(d("122")))
+        assertEquals(0, account.positions.getValue("ABC").quantity.compareTo(d("1.5")))
+        assertEquals(0, projection.consolidated.positions.getValue("ABC").quantity.compareTo(d("1.5")))
+    }
+
+    @Test fun rejectsBuyWithoutAccountAttribution() {
+        val invalid = event(
+            LedgerType.BUY, "-10", 2, "buy",
+            attribution = AccountAttribution.PORTFOLIO,
+            instrument = "ABC", quantity = "1", price = "10"
+        )
+        assertLedgerRejected { LedgerProjector.project(listOf(invalid)) }
+    }
+
+    @Test fun rejectsAccountAttributionWithoutBrokerAccountId() {
+        val invalid = event(LedgerType.DEPOSIT, "10", 1, "deposit", account = null)
+        assertLedgerRejected { LedgerProjector.project(listOf(invalid)) }
+    }
+
+    @Test fun rejectsPortfolioCashFlowWithBrokerAccountId() {
+        val invalid = event(
+            LedgerType.DEPOSIT, "10", 1, "deposit", account = "broker-a",
+            attribution = AccountAttribution.PORTFOLIO
+        )
+        assertLedgerRejected { LedgerProjector.project(listOf(invalid)) }
+    }
+
+    @Test fun rejectsLegacyEventWithBrokerAccountId() {
+        val invalid = event(
+            LedgerType.DEPOSIT, "10", 1, "deposit", account = "broker-a",
+            attribution = AccountAttribution.LEGACY_UNATTRIBUTED
+        )
+        assertLedgerRejected { LedgerProjector.project(listOf(invalid)) }
+    }
+
+    @Test fun rejectsTransferWithoutMatchingPair() {
+        val outgoing = event(LedgerType.TRANSFER_OUT, "-10", 2, "out", "broker-a", transferId = "t1")
+        assertLedgerRejected { LedgerProjector.project(listOf(
+            event(LedgerType.DEPOSIT, "20", 1, "deposit", "broker-a"), outgoing
+        )) }
+    }
+
+    @Test fun rejectsTransferWithTwoOutgoingLegs() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "30", 1, "deposit", "broker-a"),
+            event(LedgerType.TRANSFER_OUT, "-10", 2, "out-1", "broker-a", transferId = "t1"),
+            event(LedgerType.TRANSFER_OUT, "-10", 2, "out-2", "broker-b", transferId = "t1")
+        )
+        assertLedgerRejected { LedgerProjector.project(events) }
+    }
+
+    @Test fun rejectsTransferBetweenSameAccount() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "30", 1, "deposit", "broker-a"),
+            event(LedgerType.TRANSFER_OUT, "-10", 2, "out", "broker-a", transferId = "t1"),
+            event(LedgerType.TRANSFER_IN, "10", 2, "in", "broker-a", transferId = "t1")
+        )
+        assertLedgerRejected { LedgerProjector.project(events) }
+    }
+
+    @Test fun rejectsTransferWithDifferentCurrencies() {
+        val outgoing = event(LedgerType.TRANSFER_OUT, "-10", 2, "out", "broker-a", transferId = "t1")
+        val incoming = outgoing.copy(
+            type = LedgerType.TRANSFER_IN, cashAmount = d("10"), id = "in",
+            currency = "USD", brokerAccountId = "broker-b"
+        )
+        assertLedgerRejected { LedgerProjector.project(listOf(
+            event(LedgerType.DEPOSIT, "20", 1, "deposit", "broker-a"), outgoing, incoming
+        )) }
+    }
+
+    @Test fun rejectsTransferWithDifferentAmountsOrTimestamps() {
+        val outgoing = event(LedgerType.TRANSFER_OUT, "-10", 2, "out", "broker-a", transferId = "t1")
+        val incoming = outgoing.copy(
+            type = LedgerType.TRANSFER_IN, cashAmount = d("9"), id = "in",
+            brokerAccountId = "broker-b", occurredAtEpochMillis = 3
+        )
+        assertLedgerRejected { LedgerProjector.project(listOf(
+            event(LedgerType.DEPOSIT, "20", 1, "deposit", "broker-a"), outgoing, incoming
+        )) }
+    }
+
+    @Test fun rejectsTransferWithWrongSigns() {
+        val outgoing = event(LedgerType.TRANSFER_OUT, "10", 2, "out", "broker-a", transferId = "t1")
+        val incoming = outgoing.copy(
+            type = LedgerType.TRANSFER_IN, id = "in", brokerAccountId = "broker-b"
+        )
+        assertLedgerRejected { LedgerProjector.project(listOf(outgoing, incoming)) }
+    }
+
+    @Test fun rejectsTransferWithTradingFieldsOrFee() {
+        val outgoing = event(
+            LedgerType.TRANSFER_OUT, "-10", 2, "out", "broker-a",
+            fee = "1", transferId = "t1"
+        )
+        val incoming = outgoing.copy(
+            type = LedgerType.TRANSFER_IN, cashAmount = d("10"), fee = BigDecimal.ZERO,
+            id = "in", brokerAccountId = "broker-b"
+        )
+        assertLedgerRejected { LedgerProjector.project(listOf(
+            event(LedgerType.DEPOSIT, "20", 1, "deposit", "broker-a"), outgoing, incoming
+        )) }
+    }
+
+    @Test fun rejectsTransferWithoutTransferId() {
+        val outgoing = event(LedgerType.TRANSFER_OUT, "-10", 2, "out", "broker-a")
+        val incoming = event(LedgerType.TRANSFER_IN, "10", 2, "in", "broker-b")
+        assertLedgerRejected { LedgerProjector.project(listOf(outgoing, incoming)) }
+    }
+
+    @Test fun rejectsTransferOutThatExceedsSourceAccountCash() {
+        val events = listOf(
+            event(LedgerType.TRANSFER_OUT, "-10", 2, "out", "broker-a", transferId = "t1"),
+            event(LedgerType.TRANSFER_IN, "10", 2, "in", "broker-b", transferId = "t1")
+        )
+        assertLedgerRejected { LedgerProjector.project(events) }
+    }
+
+    @Test fun rejectsIndividualReversalOfTransferLeg() {
+        val outgoing = event(LedgerType.TRANSFER_OUT, "-10", 2, "out", "broker-a", transferId = "t1")
+        val incoming = event(LedgerType.TRANSFER_IN, "10", 2, "in", "broker-b", transferId = "t1")
+        val reversal = outgoing.copy(id = "out-reversal", occurredAtEpochMillis = 3, reversesEventId = "out")
+        assertLedgerRejected { LedgerProjector.project(listOf(
+            event(LedgerType.DEPOSIT, "20", 1, "deposit", "broker-a"), outgoing, incoming, reversal
+        )) }
+    }
+
+    @Test fun rejectsTransferCorrectionReferencesUntilPairedCorrectionIsImplemented() {
+        val outgoing = event(LedgerType.TRANSFER_OUT, "-10", 2, "out", "broker-a", transferId = "t1")
+            .copy(reversesTransferId = "original-transfer")
+        val incoming = event(LedgerType.TRANSFER_IN, "10", 2, "in", "broker-b", transferId = "t1")
+        assertLedgerRejected { LedgerProjector.project(listOf(outgoing, incoming)) }
+    }
+
+    private fun assertLedgerRejected(block: () -> Unit) {
+        try {
+            block()
+            fail("Expected LedgerException")
+        } catch (_: LedgerException) {
+            // Expected.
+        }
+    }
+}

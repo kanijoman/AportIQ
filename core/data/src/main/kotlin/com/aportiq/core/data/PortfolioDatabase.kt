@@ -108,6 +108,10 @@ interface PortfolioDao {
             LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> require(event.instrumentId == null) {
                 "$type cannot reference an instrument"
             }
+            LedgerType.TRANSFER_OUT, LedgerType.TRANSFER_IN -> throw IllegalArgumentException(
+                "Transfers cannot be appended as individual events; the paired account-transfer API " +
+                    "will be introduced with the broker-account attribution schema migration"
+            )
         }
 
         event.reversesEventId?.let { targetId ->
