@@ -164,6 +164,27 @@ class PortfolioPerformanceCalculatorTest {
     }
 
     @Test
+    fun supportsInverseFxQuoteAndRejectsStaleFx() {
+        val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
+        val inverseAtEvent = FxObservation("EUR", "USD", d("1.25"), 1, "inverse-at-event")
+        val inverseAtValuation = FxObservation("EUR", "USD", d("1.25"), 10, "inverse-at-valuation")
+        val snapshot = calculate(
+            events,
+            base = "EUR",
+            fx = listOf(inverseAtEvent, inverseAtValuation)
+        )
+        assertEquals(0, snapshot.cashValueBase.compareTo(d("8")))
+        assertEquals(2, snapshot.fxDataUsed.size)
+
+        try {
+            calculate(events, base = "EUR", fx = listOf(inverseAtEvent), at = 10, maxAge = 5)
+            fail("Expected stale inverse FX observation rejection")
+        } catch (_: LedgerException) {
+            // Expected.
+        }
+    }
+
+    @Test
     fun rejectsMissingFxAndDoesNotTriangulate() {
         val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
         val fx = listOf(FxObservation("USD", "GBP", d("0.8"), 1, "feed"))
