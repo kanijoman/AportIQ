@@ -206,4 +206,83 @@ class PortfolioRepositoryTest {
         assertEquals(emptyList<LedgerEventEntity>(), repository.ledgerEvents(portfolio.id))
     }
 
+
+    @Test fun createPortfolioTrimsNameAndRejectsBlankNameOrMalformedCurrency() = runBlocking {
+        repository.createPortfolio("  Largo plazo  ", "EUR")
+
+        val persisted = repository.observePortfolios().first()
+        assertEquals("Largo plazo", persisted.single().name)
+
+        suspend fun assertRejected(name: String, currency: String) {
+            try {
+                repository.createPortfolio(name, currency)
+                fail("Expected invalid portfolio input to be rejected")
+            } catch (_: IllegalArgumentException) {
+                // Expected repository validation.
+            }
+        }
+        assertRejected("   ", "EUR")
+        assertRejected("Invalid currency", "eur")
+        assertRejected("Invalid currency", "EURO")
+
+        assertEquals(listOf("Largo plazo"), repository.observePortfolios().first().map { it.name })
+    }
+
+    @Test fun getOrCreateInstrumentNormalizesSymbolAndReusesSameCurrencyIdentity() = runBlocking {
+        val first = repository.getOrCreateInstrument("  aapl ", "USD")
+        val same = repository.getOrCreateInstrument("AAPL", "USD")
+        val differentCurrency = repository.getOrCreateInstrument("AAPL", "EUR")
+
+        assertEquals("AAPL", first.symbol)
+        assertEquals(first.id, same.id)
+        assertEquals("USD", same.currency)
+        org.junit.Assert.assertNotEquals(first.id, differentCurrency.id)
+    }
+
+    @Test fun createManualBrokerAccountTrimsNameAndRejectsBlankOrReservedName() = runBlocking {
+        repository.createPortfolio("Accounts", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+
+        val account = repository.createManualBrokerAccount(portfolio.id, "  Broker X  ")
+
+        assertEquals("Broker X", account.displayName)
+        assertEquals(true, database.portfolioDao().isBrokerAccountLinked(portfolio.id, account.id))
+
+        suspend fun assertRejected(name: String) {
+            try {
+                repository.createManualBrokerAccount(portfolio.id, name)
+                fail("Expected invalid account name to be rejected")
+            } catch (_: IllegalArgumentException) {
+                // Expected repository validation.
+            }
+        }
+        assertRejected(" ")
+        assertRejected("Manual")
+        assertRejected(" manual ")
+        assertEquals(listOf("Broker X"), repository.brokerAccounts(portfolio.id).map { it.displayName })
+    }
+
+    @Test fun appendEventRejectsMalformedDecimalAndCurrencyBeforePersistence() = runBlocking {
+        repository.createPortfolio("Validation", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+
+        val malformedCash = LedgerEventEntity(
+            "bad-cash", portfolio.id, null, "DEPOSIT", "EUR", "0", "0", "0", "not-a-number", 1
+        )
+        val malformedCurrency = LedgerEventEntity(
+            "bad-currency", portfolio.id, null, "DEPOSIT", "eur", "0", "0", "0", "10", 2
+        )
+
+        listOf(malformedCash, malformedCurrency).forEach { invalid ->
+            try {
+                repository.appendEvent(invalid)
+                fail("Expected malformed ledger event to be rejected")
+            } catch (_: IllegalArgumentException) {
+                // Expected validation before DAO persistence.
+            }
+        }
+
+        assertEquals(emptyList<LedgerEventEntity>(), repository.ledgerEvents(portfolio.id))
+    }
+
 }
