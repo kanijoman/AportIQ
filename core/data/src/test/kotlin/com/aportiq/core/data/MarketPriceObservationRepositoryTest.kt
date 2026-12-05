@@ -1,0 +1,139 @@
+package com.aportiq.core.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.aportiq.core.domain.MarketPriceBasis
+import com.aportiq.core.domain.MarketPriceObservation
+import java.math.BigDecimal
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class MarketPriceObservationRepositoryTest {
+    private lateinit var database: MarketPriceObservationDatabase
+    private lateinit var repository: MarketPriceObservationRepository
+
+    @Before
+    fun setUp() {
+        database = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext<Context>(),
+            MarketPriceObservationDatabase::class.java
+        ).allowMainThreadQueries().build()
+        repository = MarketPriceObservationRepository(database.marketPriceObservationDao())
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun roundTripsExactPriceAndObservationProvenance() = runBlocking {
+        val expected = observation(
+            price = "123.4567890123456789",
+            observedAt = 100,
+            receivedAt = 105,
+            basis = MarketPriceBasis.RAW
+        )
+
+        repository.save(listOf(expected))
+
+        val actual = repository.observationsAsOf("feed-a", 105, 10).single()
+        assertEquals(0, actual.price.compareTo(BigDecimal("123.4567890123456789")))
+        assertEquals(expected.instrumentId, actual.instrumentId)
+        assertEquals(expected.currency, actual.currency)
+        assertEquals(expected.observedAtEpochMillis, actual.observedAtEpochMillis)
+        assertEquals(expected.receivedAtEpochMillis, actual.receivedAtEpochMillis)
+        assertEquals(expected.source, actual.source)
+        assertEquals(expected.basis, actual.basis)
+    }
+
+    @Test
+    fun asOfQueryUsesOnlyLatestRevisionAlreadyReceivedAtValuationTime() = runBlocking {
+        val original = observation(price = "100", observedAt = 100, receivedAt = 105)
+        val revision = observation(price = "101", observedAt = 100, receivedAt = 120)
+
+        repository.save(listOf(original, revision))
+
+        val beforeRevision = repository.observationsAsOf("feed-a", 110, 50).single()
+        val afterRevision = repository.observationsAsOf("feed-a", 125, 50).single()
+
+        assertEquals(0, beforeRevision.price.compareTo(BigDecimal("100")))
+        assertEquals(105, beforeRevision.receivedAtEpochMillis)
+        assertEquals(0, afterRevision.price.compareTo(BigDecimal("101")))
+        assertEquals(120, afterRevision.receivedAtEpochMillis)
+    }
+
+    @Test
+    fun asOfQueryExcludesFutureReceivedFutureObservedAndStalePrices() = runBlocking {
+        repository.save(
+            listOf(
+                observation(instrumentId = "KNOWN", price = "10", observedAt = 90, receivedAt = 95),
+                observation(instrumentId = "LATE", price = "20", observedAt = 90, receivedAt = 111),
+                observation(instrumentId = "FUTURE", price = "30", observedAt = 111, receivedAt = 112),
+                observation(instrumentId = "STALE", price = "40", observedAt = 40, receivedAt = 41)
+            )
+        )
+
+        val result = repository.observationsAsOf("feed-a", asOfEpochMillis = 110, maxAgeMillis = 20)
+
+        assertEquals(listOf("KNOWN"), result.map { it.instrumentId })
+    }
+
+    @Test
+    fun queryDoesNotMixSourcesAndBasisIsPreserved() = runBlocking {
+        repository.save(
+            listOf(
+                observation(instrumentId = "ABC", source = "feed-a", price = "10", observedAt = 100, receivedAt = 101),
+                observation(instrumentId = "ABC", source = "feed-b", price = "11", observedAt = 100, receivedAt = 101,
+                    basis = MarketPriceBasis.SPLIT_ADJUSTED)
+            )
+        )
+
+        val result = repository.observationsAsOf("feed-a", 110, 20)
+
+        assertEquals(1, result.size)
+        assertEquals("feed-a", result.single().source)
+        assertEquals(MarketPriceBasis.RAW, result.single().basis)
+    }
+
+    @Test
+    fun rejectsInvalidBatchWithoutPersistingAnyObservation() = runBlocking {
+        val valid = observation(instrumentId = "VALID", observedAt = 100, receivedAt = 100)
+        val invalid = observation(instrumentId = "INVALID", price = "0", observedAt = 100, receivedAt = 100)
+
+        try {
+            repository.save(listOf(valid, invalid))
+            throw AssertionError("Expected invalid market price to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: validate the entire batch before writing any rows.
+        }
+
+        assertTrue(repository.observationsAsOf("feed-a", 110, 20).isEmpty())
+    }
+
+    private fun observation(
+        instrumentId: String = "ABC",
+        currency: String = "EUR",
+        price: String = "12.34",
+        observedAt: Long,
+        receivedAt: Long,
+        source: String = "feed-a",
+        basis: MarketPriceBasis = MarketPriceBasis.RAW
+    ) = MarketPriceObservation(
+        instrumentId = instrumentId,
+        currency = currency,
+        price = BigDecimal(price),
+        observedAtEpochMillis = observedAt,
+        source = source,
+        basis = basis,
+        receivedAtEpochMillis = receivedAt
+    )
+}
