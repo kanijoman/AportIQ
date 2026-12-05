@@ -13,7 +13,6 @@ import com.aportiq.core.data.EcbFxTransport
 import com.aportiq.core.data.FxObservationDatabase
 import com.aportiq.core.data.FxObservationRepository
 import java.time.Instant
-import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
