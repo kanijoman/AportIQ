@@ -65,13 +65,20 @@ class MainActivity : ComponentActivity() {
                                 transferId = row.transferId, reversesTransferId = row.reversesTransferId
                             )
                         }
-                        val snapshot = LedgerProjector.project(events)
+                        val projection = LedgerProjector.projectDetailed(events)
+                        val snapshot = projection.consolidated
                         val cash = snapshot.cashByCurrency.entries.joinToString { "${it.key}: ${it.value.toPlainString()}" }.ifBlank { "0" }
                         val positions = snapshot.positions.values.joinToString { "${it.instrumentId}: ${it.quantity.toPlainString()} uds. · coste medio ${it.averageCost.toPlainString()}" }.ifBlank { "Sin posiciones" }
-                        ledgerSummary = "Efectivo — $cash\nPosiciones — $positions"
+                        val accountCash = projection.accounts.entries.joinToString("; ") { (id, accountSnapshot) ->
+                            val label = brokerAccounts.firstOrNull { it.id == id }?.displayName ?: id
+                            "$label: " + accountSnapshot.cashByCurrency.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }
+                        }.ifBlank { "Sin efectivo atribuido a cuentas" }
+                        val portfolioCash = projection.cashByCurrencyAtPortfolioLevel.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }
+                        val legacyCash = projection.cashByCurrencyLegacyUnattributed.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }
+                        ledgerSummary = "Efectivo consolidado — $cash\nPor cuenta — $accountCash\nNivel cartera — $portfolioCash\nHistórico sin atribución — $legacyCash\nPosiciones — $positions"
                     }
                 }
-                LaunchedEffect(selected?.id, ledgerRevision, selectedAccountId) {
+                LaunchedEffect(selected?.id, ledgerRevision, selectedAccountId, brokerAccounts) {
                     val portfolio = selected
                     if (portfolio != null) {
                         brokerAccounts = repository.brokerAccounts(portfolio.id)
