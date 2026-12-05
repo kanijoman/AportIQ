@@ -244,7 +244,7 @@ interface PortfolioDao {
         val current = getLedgerEvents(outgoing.portfolioId).map { it.toDomainEvent() }
         val originalLegs = current.filter { it.transferId == originalTransferId }
         require(originalLegs.size == 2 &&
-            originalLegs.all { it.type == LedgerType.TRANSFER_OUT.name || it.type == LedgerType.TRANSFER_IN.name }) {
+            originalLegs.all { it.type == LedgerType.TRANSFER_OUT || it.type == LedgerType.TRANSFER_IN }) {
             "Original transfer does not exist as a complete pair"
         }
         require(originalLegs.all { it.reversesTransferId == null }) {
