@@ -22,6 +22,7 @@ Añadir a cada evento:
 - `brokerAccountId: String?`: cuenta a la que se atribuye el movimiento.
 - `accountAttribution: ACCOUNT | PORTFOLIO | LEGACY_UNATTRIBUTED`: significado explícito de la atribución.
 - `transferId: String?`: identificador compartido por las dos patas de una transferencia interna.
+- `reversesTransferId: String?`: referencia opcional para una pareja de transferencia compensatoria; ambas patas deben apuntar al mismo `transferId` original.
 
 Reglas para eventos nuevos:
 
@@ -56,7 +57,7 @@ Las comisiones de transferencia no se incluyen en las patas: requerirán un movi
 
 ### Correcciones y auditoría
 
-Se mantiene el ledger append-only. Una transferencia es una unidad lógica indivisible: nunca se permite compensar una sola pata con el mecanismo actual `reversesEventId`. Una corrección futura deberá registrar una pareja compensatoria atómica y enlazarla con el `transferId` original. Las reglas de esa API se implementarán junto con las transferencias, no como una edición retroactiva de filas.
+Se mantiene el ledger append-only. Una transferencia es una unidad lógica indivisible: nunca se permite compensar una sola pata con el mecanismo actual `reversesEventId`. Una corrección futura deberá registrar una pareja compensatoria atómica y enlazar ambas patas con el mismo `reversesTransferId`, apuntando al `transferId` original. No se permitirá compensar una transferencia dos veces ni compensar una sola pata. Las reglas de esa API se implementarán junto con las transferencias, no como una edición retroactiva de filas.
 
 Para eventos normales se conserva el mecanismo actual de compensación, incluyendo la obligación de pertenecer a la misma cartera y reproducir los campos económicos.
 
@@ -75,7 +76,7 @@ La conciliación contra el broker queda limitada a efectivo y posiciones represe
 ## Persistencia y migración Room
 
 La implementación prevista requiere incrementar Room de v1 a v2:
-- Añadir `brokerAccountId` nullable, `accountAttribution` no nulo y `transferId` nullable a `ledger_events`.
+- Añadir `brokerAccountId` nullable, `accountAttribution` no nulo, `transferId` nullable y `reversesTransferId` nullable a `ledger_events`.
 - Exportar y versionar el esquema Room v2 en el repositorio.
 - Añadir una migración explícita v1 → v2, sin `fallbackToDestructiveMigration`.
 - Marcar todas las filas existentes como `LEGACY_UNATTRIBUTED` y mantener `brokerAccountId = NULL`; no se inventan asignaciones.
@@ -95,7 +96,7 @@ La migración debe probarse con una base v1 que contenga cartera, varias cuentas
 - Atomicidad: ante cualquier fallo no se persiste ninguna de las dos patas.
 - Transferencia neutra a nivel cartera y correcta a nivel cuenta.
 - Invariantes de conciliación por moneda y consistencia de posiciones consolidadas.
-- Compensación normal no puede dejar una transferencia desequilibrada.
+- Rechazo de compensación individual de una pata y de compensación duplicada de una transferencia completa.
 
 ## Fuera de alcance
 
