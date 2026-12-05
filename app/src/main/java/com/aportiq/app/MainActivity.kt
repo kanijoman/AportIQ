@@ -109,7 +109,10 @@ class MainActivity : ComponentActivity() {
                         val allRows = repository.ledgerEvents(portfolio.id)
                         val correctedTransferIds = allRows.mapNotNull { it.reversesTransferId }.toSet()
                         correctableTransfers = allRows.asSequence()
-                            .filter { it.type == "TRANSFER_OUT" && it.reversesTransferId == null }
+                            .filter {
+                                (it.type == "TRANSFER_OUT" || it.type == "TRANSFER_IN") &&
+                                    it.reversesTransferId == null
+                            }
                             .groupBy { it.transferId }
                             .values
                             .filter { legs -> legs.size == 2 && legs.any { it.type == "TRANSFER_IN" } }
