@@ -32,6 +32,19 @@ class ProviderPocTests(unittest.TestCase):
         self.assertTrue(result["currency_match"])
         self.assertTrue(result["mic_match"])
 
+
+    def test_compare_bars_matches_same_instrument_and_date(self):
+        bars = [
+            {"instrument_id":"equity-1","provider":"EODHD","date":"2026-12-04",
+             "close":"100","currency":"USD","mic":""},
+            {"instrument_id":"equity-1","provider":"TWELVE_DATA","date":"2026-12-04",
+             "close":"101","currency":"USD","mic":"XNAS"},
+        ]
+        rows = poc.compare_bars(bars, [{"instrument_id":"equity-1","currency":"USD","mic":"XNAS"}])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["absolute_difference"], "1.0000000000")
+        self.assertEqual(rows[0]["absolute_difference_pct_of_eodhd"], "1.000000")
+
     def test_quality_flags_currency_and_mic_mismatch(self):
         sample = {
             "date": "2026-12-04", "open": "10", "high": "12",
