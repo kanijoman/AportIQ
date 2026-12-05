@@ -37,6 +37,6 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: room-schema-${{ github.run_number }}
-          path: core/data/schemas/com.aportiq.core.data.PortfolioDatabase/
+          path: core/data/schemas/
           if-no-files-found: error
           retention-days: 30
