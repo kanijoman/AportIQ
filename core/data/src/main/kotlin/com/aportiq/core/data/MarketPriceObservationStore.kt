@@ -58,7 +58,7 @@ data class MarketPriceObservationEntity(
 
 @Dao
 interface MarketPriceObservationDao {
-    @Insert(onConflict = OnConflictStrategy.ABORT)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(observations: List<MarketPriceObservationEntity>)
 
     /**
