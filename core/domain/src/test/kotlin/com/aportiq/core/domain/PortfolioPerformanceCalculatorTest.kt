@@ -256,4 +256,23 @@ class PortfolioPerformanceCalculatorTest {
             // Expected.
         }
     }
+
+    @Test
+    fun ignoresFxReceivedAfterTheValuationInstantEvenWhenItsMarketTimestampIsHistorical() {
+        val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
+        val notYetReceived = FxObservation(
+            baseCurrency = "USD",
+            quoteCurrency = "EUR",
+            rate = d("0.9"),
+            observedAtEpochMillis = 2,
+            source = "ecb",
+            receivedAtEpochMillis = 11
+        )
+        try {
+            calculate(events, fx = listOf(notYetReceived), base = "EUR", at = 10)
+            fail("An FX observation received after valuation time must not be used")
+        } catch (_: LedgerException) {
+            // Expected: historical event time does not imply historical availability.
+        }
+    }
 }
