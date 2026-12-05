@@ -1,0 +1,7 @@
+instrument_id,asset_class,isin,mic,currency,eodhd_symbol,twelve_symbol,twelve_exchange,twelve_mic,enabled
+sample_us_equity,equity,,XNAS,USD,AAPL.US,AAPL,NASDAQ,XNAS,false
+sample_xetra_equity,equity,,XETR,EUR,,SAP,XETRA,XETR,false
+sample_euronext_equity,equity,,XPAR,EUR,,,,,false
+sample_lse_equity,equity,,XLON,GBP,,,,,false
+sample_gold_etc,etp,,,,,,,,false
+sample_silver_etc,etp,,,,,,,,false

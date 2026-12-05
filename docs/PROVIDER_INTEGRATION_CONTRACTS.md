@@ -1,0 +1,73 @@
+# Contratos de integración de proveedores de mercado
+
+**Estado:** contrato lógico propuesto; no implica selección de proveedor ni persistencia física.
+**Fecha:** 2026-12-05
+
+## Objetivo
+
+La app consume un modelo canónico. Los adaptadores traducen APIs externas a ese modelo; ni estrategias ni contabilidad conocen símbolos, nombres de campos, códigos de error o planes comerciales de un proveedor. La PoC de tools/data-provider-poc verifica cobertura y forma de datos, no ejecuta órdenes ni escribe en Room.
+
+## Contratos de dominio
+
+| Tipo | Campos esenciales | Invariantes |
+|---|---|---|
+| Instrument | instrumentId, assetClass, instrumentType, isin?, name, issuer?, underlying? | Identidad económica estable; nunca usar ticker como ID. |
+| Listing | listingId, instrumentId, mic, localSymbol, tradingCurrency, timezone, calendarId, validFrom?, validTo? | Un instrumento puede tener varios listings. MIC y moneda no se infieren del ticker. |
+| ProviderInstrumentMapping | providerId, listingId, providerSymbol, providerExchange?, vigencia, verifiedAt, verificationMethod, mappingStatus | Mapping explícito, auditable y revocable; búsqueda aproximada no lo valida. |
+| MarketBar | listingId, providerId, eventDate, receivedAt, interval, OHLCV, currency, priceBasis, session?, qualityFlags, sourceRevision? | Decimales exactos; moneda y base obligatorias; preservar procedencia y tiempos. |
+| ProviderFetchResult | providerId, requestedMapping, resolvedInstrument, bars, requestStartedAt, receivedAt, providerStatus, errorCategory?, rawPayloadHash? | Error y respuesta vacía son estados distintos. |
+| CorporateAction | instrumentId, providerId, kind, exDate, effectiveDate?, ratio?, cashAmount?, currency?, receivedAt | Evento separado de barras; no aplicar ajustes dos veces. |
+| FxRate | baseCurrency, quoteCurrency, rate, rateType, eventTime, receivedAt, providerId | Distinguir referencia, mid/bid/ask y ejecución. |
+
+### Semántica de precios
+
+- RAW: precio sin ajuste; base para observación de mercado y reconstrucción económica.
+- SPLIT_ADJUSTED: ajustado por splits; documentar tratamiento de volumen.
+- TOTAL_RETURN_ADJUSTED: incorpora dividendos/distribuciones según metodología; solo para análisis compatible.
+- UNKNOWN: nunca promover silenciosamente a una base conocida.
+
+EODHD devuelve OHLC y adjusted_close; no etiquetar adjusted_close como OHLC total-return sin validar metodología. Twelve Data expone adjust=none|splits|dividends|all. La PoC solicita explícitamente datos raw en ambos.
+
+## Interfaces de puerto
+
+```kotlin
+interface MarketDataProvider {
+    val providerId: ProviderId
+    suspend fun fetchDailyBars(
+        mapping: ProviderInstrumentMapping,
+        range: DateRange,
+        priceBasis: PriceBasis = PriceBasis.RAW
+    ): ProviderFetchResult
+}
+
+interface InstrumentReferenceProvider {
+    val providerId: ProviderId
+    suspend fun searchListings(query: InstrumentQuery): List<UnverifiedListingCandidate>
+    suspend fun getExchangeCatalog(): List<ProviderExchange>
+}
+```
+
+La búsqueda devuelve candidatos no verificados. Solo un proceso explícito puede crear un ProviderInstrumentMapping activo. La interfaz de referencia es opcional: un proveedor puede implementar precios sin ofrecer catálogo completo.
+
+## Errores, cuotas y resiliencia
+
+- Errores tipados: AUTHENTICATION, RATE_LIMIT, NOT_ENTITLED, NOT_FOUND, INVALID_MAPPING, TRANSIENT_NETWORK, PROVIDER_SCHEMA_CHANGED y EMPTY_DATA.
+- Reintentar solo fallos transitorios/429, respetando Retry-After y presupuesto por proveedor. No reintentar 401/403/404 ni errores de mapping.
+- Limitar concurrencia y solicitudes por ventana; la cuota se configura por plan, no se codifica en estrategias.
+- Registrar request ID si existe, latencia, rango, número de barras y recepción. Nunca registrar API keys.
+- Fallback solo con mapping independiente y equivalencia validada de listing, moneda, sesión y price basis. La fuente alternativa siempre queda visible.
+- Idempotencia: clave de deduplicación con proveedor, mapping, intervalo, fecha/sesión y price basis.
+- No enviar datos de cartera ni órdenes a proveedores de mercado.
+
+## Decisión de integración
+
+La primera implementación debe ser un módulo de dominio neutral y adaptadores separados. No incorporar un SDK oficial como dependencia obligatoria: la PoC usa HTTP/JSON para facilitar sustitución. No cambiar Room ni el ledger hasta validar modelo y proveedor y crear una issue específica.
+
+## Fuentes de contrato (2026-12-05)
+
+- EODHD OpenAPI: https://eodhistoricaldata.github.io/EODHD-openapi/redoc.html
+- EODHD exchange/reference APIs: https://eodhd.com/financial-apis/exchanges-api-list-of-tickers-and-trading-hours
+- Twelve Data Time Series: https://twelvedata.com/docs/market-data/time-series
+- Twelve Data API: https://twelvedata.com/docs/
+
+Los campos y límites comerciales pueden cambiar; verificar plan, permisos, cobertura y licencia antes de ejecutar la PoC con datos reales.
