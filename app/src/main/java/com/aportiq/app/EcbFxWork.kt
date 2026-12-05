@@ -13,6 +13,9 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.aportiq.core.data.EcbFxProvider
 import com.aportiq.core.data.EcbFxProviderException
+import com.aportiq.core.data.FallbackFxRateProvider
+import com.aportiq.core.data.FrankfurterFxProvider
+import com.aportiq.core.data.FrankfurterFxProviderException
 import com.aportiq.core.data.EcbFxSync
 import com.aportiq.core.data.FxObservationDatabase
 import com.aportiq.core.data.FxObservationRepository
@@ -43,13 +46,15 @@ internal data class EcbFxSyncWindow(
 internal object EcbFxWorkPolicy {
     fun shouldRetry(error: Throwable): Boolean = when (error) {
         is EcbFxProviderException -> error.retryable
+        is FrankfurterFxProviderException -> error.retryable
         is IOException -> true
         else -> false
     }
 }
 
 /**
- * Schedules a best-effort daily ECB reference-rate refresh.
+ * Schedules a best-effort daily reference-rate refresh, preferring ECB and
+ * falling back to Frankfurter when ECB has no usable snapshot.
  * WorkManager may defer execution; this is not an exact-time market trigger.
  */
 class EcbFxWorkScheduler(private val workManager: WorkManager) {
@@ -97,7 +102,10 @@ class EcbFxSyncWorker(
     private fun createDefaultSync(context: Context): EcbFxSync {
         val database = FxObservationDatabase.get(context)
         return EcbFxSync(
-            provider = EcbFxProvider(),
+            provider = FallbackFxRateProvider(
+                primary = EcbFxProvider(),
+                fallback = FrankfurterFxProvider()
+            ),
             repository = FxObservationRepository(database.fxObservationDao())
         )
     }
