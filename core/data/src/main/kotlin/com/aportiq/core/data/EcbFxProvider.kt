@@ -20,7 +20,11 @@ fun interface EcbFxTransport {
     fun get(url: String): String
 }
 
-class EcbFxProviderException(message: String, cause: Throwable? = null) : IOException(message, cause)
+class EcbFxProviderException(
+    message: String,
+    cause: Throwable? = null,
+    val retryable: Boolean = false
+) : IOException(message, cause)
 
 class UrlConnectionEcbFxTransport(
     private val connectTimeoutMillis: Int = 10_000,
@@ -38,13 +42,16 @@ class UrlConnectionEcbFxTransport(
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (status !in 200..299) {
-                throw EcbFxProviderException("ECB Data Portal returned HTTP $status: ${body.take(300)}")
+                throw EcbFxProviderException(
+                    "ECB Data Portal returned HTTP $status: ${body.take(300)}",
+                    retryable = status == 408 || status == 429 || status in 500..599
+                )
             }
             return body
         } catch (error: EcbFxProviderException) {
             throw error
         } catch (error: Exception) {
-            throw EcbFxProviderException("Unable to retrieve ECB reference FX data", error)
+            throw EcbFxProviderException("Unable to retrieve ECB reference FX data", error, retryable = true)
         } finally {
             connection.disconnect()
         }
