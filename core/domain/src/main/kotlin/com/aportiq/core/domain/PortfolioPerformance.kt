@@ -95,7 +95,7 @@ object PortfolioPerformanceCalculator {
             .sortedBy { it.occurredAtEpochMillis }
 
         val openCostByAccountInstrument = mutableMapOf<Triple<AccountAttribution, String?, String>, BigDecimal>()
-        val quantityByAccountInstrument = mutableMapOf<Pair<String, String>, BigDecimal>()
+        val quantityByAccountInstrument = mutableMapOf<Triple<AccountAttribution, String?, String>, BigDecimal>()
         val realizedComponents = mutableListOf<PnlComponent>()
         val feeComponents = mutableListOf<PnlComponent>()
         val externalFlowComponents = mutableListOf<PnlComponent>()
@@ -117,7 +117,7 @@ object PortfolioPerformanceCalculator {
                 }
                 LedgerType.SELL -> {
                     val id = requireNotNull(event.instrumentId)
-                    val key = requireNotNull(event.brokerAccountId) to id
+                    val key = Triple(event.accountAttribution, event.brokerAccountId, id)
                     val oldQuantity = quantityByAccountInstrument[key]
                         ?: throw LedgerException("Cannot calculate realized P&L for an unowned instrument in this account")
                     val oldCost = openCostByAccountInstrument.getValue(key)
@@ -160,7 +160,7 @@ object PortfolioPerformanceCalculator {
 
         val openCostByInstrument = mutableMapOf<String, BigDecimal>()
         openCostByAccountInstrument.forEach { (key, cost) ->
-            openCostByInstrument[key.third] = (openCostByInstrument[key.second] ?: BigDecimal.ZERO).add(cost)
+            openCostByInstrument[key.third] = (openCostByInstrument[key.third] ?: BigDecimal.ZERO).add(cost)
         }
 
         var cashValueBase = BigDecimal.ZERO
