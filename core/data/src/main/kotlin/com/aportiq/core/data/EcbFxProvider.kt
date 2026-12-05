@@ -216,7 +216,7 @@ class EcbFxProvider(
  * worker; the blocking HTTP exchange is dispatched to Dispatchers.IO.
  */
 class EcbFxSync(
-    private val provider: EcbFxProvider,
+    private val provider: DailyFxRateProvider,
     private val repository: FxObservationRepository
 ) {
     suspend fun sync(
