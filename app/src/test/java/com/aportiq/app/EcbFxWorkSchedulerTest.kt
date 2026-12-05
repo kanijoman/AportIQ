@@ -19,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(application = android.app.Application::class, sdk = [35])
 class EcbFxWorkSchedulerTest {
     private lateinit var context: Context
     private lateinit var workManager: WorkManager
