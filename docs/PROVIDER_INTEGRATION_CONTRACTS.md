@@ -49,6 +49,13 @@ interface InstrumentReferenceProvider {
 
 La búsqueda devuelve candidatos no verificados. Solo un proceso explícito puede crear un ProviderInstrumentMapping activo. La interfaz de referencia es opcional: un proveedor puede implementar precios sin ofrecer catálogo completo.
 
+### Contrato y persistencia de FX
+
+Las tasas FX se normalizan como `FxObservation`: `baseCurrency`, `quoteCurrency`, `rate`, `rateType`, `observedAtEpochMillis`, `receivedAtEpochMillis` y `source` (ID estable del proveedor). La convención es una unidad de moneda base expresada en unidades de moneda cotizada. `REFERENCE`, `MID`, `BID`, `ASK` y `EXECUTION` son tipos distintos y no se deben mezclar en una misma valoración sin una política explícita.
+
+`FxObservationRepository` persiste las observaciones sin conocer el proveedor y permite recuperarlas por proveedor, tipo de tasa e instante de valoración. El filtro temporal exige que tanto la observación como su recepción sean anteriores o iguales al instante consultado; esto evita look-ahead con publicaciones tardías. Las revisiones del mismo dato se conservan mediante timestamps de recepción distintos y la consulta selecciona la última revisión que ya era conocida en el instante solicitado. La persistencia no implica que ECB sea un proveedor integrado: la ingesta/adaptador se implementará por separado.
+
+
 ## Errores, cuotas y resiliencia
 
 - Errores tipados: AUTHENTICATION, RATE_LIMIT, NOT_ENTITLED, NOT_FOUND, INVALID_MAPPING, TRANSIENT_NETWORK, PROVIDER_SCHEMA_CHANGED y EMPTY_DATA.
