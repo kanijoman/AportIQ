@@ -40,10 +40,10 @@ class EcbFxSyncTest {
     private val receivedAt =
         Instant.parse("2024-01-05T10:00:00Z").toEpochMilli()
 
-    private fun syncFor(csv: String): EcbFxSync {
+    private fun syncFor(csv: String, receivedAtMillis: Long = receivedAt): EcbFxSync {
         val provider = EcbFxProvider(
             transport = EcbFxTransport { csv },
-            nowEpochMillis = { receivedAt }
+            nowEpochMillis = { receivedAtMillis }
         )
         return EcbFxSync(provider, repository)
     }
