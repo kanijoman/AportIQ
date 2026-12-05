@@ -27,5 +27,9 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Validate provider PoC harness
+        run: |
+          python3 -m py_compile tools/data-provider-poc/poc.py
+          python3 -m unittest discover -s tools/data-provider-poc/tests -v
       - name: Run unit tests and assemble Android app
         run: ./gradlew test :app:assembleDebug
