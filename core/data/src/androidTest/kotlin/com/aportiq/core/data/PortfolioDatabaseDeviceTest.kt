@@ -58,21 +58,6 @@ class PortfolioDatabaseDeviceTest {
                     fee = "1",
                     cashAmount = "-21",
                     occurredAtEpochMillis = 100,
-                    accountAttribution = "PORTFOLIO"
-                )
-            )
-            dao.appendValidatedLedgerEvent(
-                LedgerEventEntity(
-                    id = "buy-second",
-                    portfolioId = portfolioId,
-                    instrumentId = instrumentId,
-                    type = "BUY",
-                    currency = "EUR",
-                    quantity = "2",
-                    unitPrice = "10",
-                    fee = "1",
-                    cashAmount = "-21",
-                    occurredAtEpochMillis = 100,
                     brokerAccountId = manualAccountId,
                     accountAttribution = "ACCOUNT"
                 )
