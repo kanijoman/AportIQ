@@ -43,7 +43,9 @@ class PortfolioDatabaseDeviceTest {
                     unitPrice = "0",
                     fee = "0",
                     cashAmount = "100",
-                    occurredAtEpochMillis = 100
+                    occurredAtEpochMillis = 100,
+                    brokerAccountId = manualAccountId,
+                    accountAttribution = "ACCOUNT"
                 )
             )
             dao.appendValidatedLedgerEvent(
