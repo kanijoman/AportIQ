@@ -51,6 +51,9 @@ class MainActivity : ComponentActivity() {
                 var transferSourceAccountId by remember { mutableStateOf<String?>(null) }
                 var transferTargetAccountId by remember { mutableStateOf<String?>(null) }
                 var transferAmount by remember { mutableStateOf("") }
+                var correctableTransfers by remember { mutableStateOf(emptyList<Pair<LedgerEventEntity, LedgerEventEntity>>()) }
+                var transferPendingCorrection by remember { mutableStateOf<Pair<LedgerEventEntity, LedgerEventEntity>?>(null) }
+                var showCorrectionConfirmation by remember { mutableStateOf(false) }
                 var message by remember { mutableStateOf<String?>(null) }
                 var ledgerRevision by remember { mutableIntStateOf(0) }
                 var ledgerSummary by remember { mutableStateOf("Selecciona una cartera para consultar su libro.") }
@@ -103,14 +106,32 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(selected?.id, ledgerRevision, selectedAccountId, brokerAccounts) {
                     val portfolio = selected
                     if (portfolio != null) {
-                        val rows = selectedAccountId?.let { repository.ledgerEventsForAccount(portfolio.id, it) }
-                            ?: repository.ledgerEvents(portfolio.id)
+                        val allRows = repository.ledgerEvents(portfolio.id)
+                        val correctedTransferIds = allRows.mapNotNull { it.reversesTransferId }.toSet()
+                        correctableTransfers = allRows.asSequence()
+                            .filter {
+                                (it.type == "TRANSFER_OUT" || it.type == "TRANSFER_IN") &&
+                                    it.reversesTransferId == null
+                            }
+                            .groupBy { it.transferId }
+                            .values
+                            .filter { legs -> legs.size == 2 && legs.any { it.type == "TRANSFER_IN" } }
+                            .mapNotNull { legs ->
+                                val transferId = legs.first().transferId ?: return@mapNotNull null
+                                if (transferId in correctedTransferIds) null
+                                else Pair(legs.single { it.type == "TRANSFER_OUT" }, legs.single { it.type == "TRANSFER_IN" })
+                            }
+                            .sortedByDescending { maxOf(it.first.occurredAtEpochMillis, it.second.occurredAtEpochMillis) }
+                            .toList()
+                        val rows = selectedAccountId?.let { repository.ledgerEventsForAccount(portfolio.id, it) } ?: allRows
                         accountLedgerSummary = rows.takeLast(12).asReversed().joinToString("\n") { row ->
                             val accountLabel = row.brokerAccountId?.let { id ->
                                 brokerAccounts.firstOrNull { it.id == id }?.displayName ?: id
                             } ?: if (row.accountAttribution == "PORTFOLIO") "Cartera" else "Histórico"
                             val transferLabel = row.transferId?.let { " · transferencia ${it.take(8)}" } ?: ""
-                            "${row.type} · $accountLabel · ${row.currency} ${row.cashAmount}$transferLabel · ${row.occurredAtEpochMillis}"
+                            val correctionLabel = row.reversesTransferId?.let { " · corrige ${it.take(8)}" } ?: ""
+                            val correctionStatus = if (row.transferId != null && allRows.any { it.reversesTransferId == row.transferId }) " · corregida" else ""
+                            "${row.type} · $accountLabel · ${row.currency} ${row.cashAmount}$transferLabel$correctionLabel$correctionStatus · ${row.occurredAtEpochMillis}"
                         }.ifBlank { "No hay movimientos para este filtro." }
                     } else {
                         brokerAccounts = emptyList()
@@ -305,6 +326,52 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             Text(accountLedgerSummary, style = MaterialTheme.typography.bodySmall)
+                            correctableTransfers.forEach { (originalOut, originalIn) ->
+                                val sourceName = brokerAccounts.firstOrNull { it.id == originalOut.brokerAccountId }?.displayName ?: "origen"
+                                val targetName = brokerAccounts.firstOrNull { it.id == originalIn.brokerAccountId }?.displayName ?: "destino"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Transferencia ${originalOut.transferId?.take(8)}: $sourceName → $targetName · ${originalOut.currency} ${BigDecimal(originalOut.cashAmount).abs()}")
+                                    TextButton(onClick = {
+                                        transferPendingCorrection = Pair(originalOut, originalIn)
+                                        showCorrectionConfirmation = true
+                                    }) { Text("Corregir") }
+                                }
+                            }
+                            if (showCorrectionConfirmation) {
+                                AlertDialog(
+                                    onDismissRequest = { showCorrectionConfirmation = false },
+                                    title = { Text("Corregir transferencia") },
+                                    text = {
+                                        Text("Se registrará una nueva transferencia inversa y vinculada a la original. La corrección solo se aceptará si la cuenta receptora conserva efectivo suficiente. El historial original no se borrará.")
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            val portfolio = selected
+                                            val transferId = transferPendingCorrection?.first?.transferId
+                                            showCorrectionConfirmation = false
+                                            transferPendingCorrection = null
+                                            if (portfolio != null && transferId != null) {
+                                                lifecycleScope.launch {
+                                                    runCatching { repository.correctTransfer(portfolio.id, transferId) }
+                                                        .onSuccess {
+                                                            message = "Corrección de transferencia registrada"
+                                                            ledgerRevision++
+                                                        }
+                                                        .onFailure {
+                                                            message = it.message ?: "No se pudo corregir la transferencia"
+                                                        }
+                                                }
+                                            }
+                                        }) { Text("Confirmar corrección") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { showCorrectionConfirmation = false }) { Text("Cancelar") }
+                                    }
+                                )
+                            }
                         }
                         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                     }

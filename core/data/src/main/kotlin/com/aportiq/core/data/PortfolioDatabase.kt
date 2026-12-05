@@ -157,7 +157,6 @@ interface PortfolioDao {
                     event.accountAttribution == original.accountAttribution
             ) { "A compensating event must preserve the original economic and attribution fields" }
         }
-        require(event.reversesTransferId == null) { "Paired transfer corrections are not supported yet" }
         val current = getLedgerEvents(event.portfolioId).map { it.toDomainEvent() }
         LedgerProjector.projectDetailed(current + event.toDomainEvent())
         insertLedgerEvent(event)
@@ -186,12 +185,71 @@ interface PortfolioDao {
         }
         require(outgoing.reversesEventId == null && incoming.reversesEventId == null &&
             outgoing.reversesTransferId == null && incoming.reversesTransferId == null) {
-            "Transfer corrections are not supported yet"
+            "Use the paired transfer correction operation for corrections"
         }
         require(getLedgerEvent(outgoing.id) == null && getLedgerEvent(incoming.id) == null) {
             "Duplicate ledger event ID"
         }
         val current = getLedgerEvents(outgoing.portfolioId).map { it.toDomainEvent() }
+        LedgerProjector.projectDetailed(current + outgoing.toDomainEvent() + incoming.toDomainEvent())
+        insertLedgerEvent(outgoing)
+        insertLedgerEvent(incoming)
+    }
+
+    /** Appends the inverse transfer pair, linked to one existing transfer, atomically. */
+    @Transaction
+    suspend fun appendValidatedTransferCorrection(
+        originalTransferId: String,
+        outgoing: LedgerEventEntity,
+        incoming: LedgerEventEntity
+    ) {
+        require(originalTransferId.isNotBlank()) { "Original transfer ID is required" }
+        require(outgoing.reversesTransferId == originalTransferId &&
+            incoming.reversesTransferId == originalTransferId) {
+            "Both correction legs must reference the original transfer"
+        }
+        require(outgoing.transferId != originalTransferId && incoming.transferId != originalTransferId) {
+            "Correction must have its own transfer ID"
+        }
+        require(outgoing.reversesEventId == null && incoming.reversesEventId == null) {
+            "Transfer legs cannot use individual event reversals"
+        }
+        require(outgoing.id.isNotBlank() && incoming.id.isNotBlank() && outgoing.id != incoming.id) {
+            "Correction legs require distinct event IDs"
+        }
+        require(outgoing.portfolioId == incoming.portfolioId) {
+            "Correction legs must belong to the same portfolio"
+        }
+        require(outgoing.type == LedgerType.TRANSFER_OUT.name && incoming.type == LedgerType.TRANSFER_IN.name) {
+            "Correction requires one TRANSFER_OUT and one TRANSFER_IN leg"
+        }
+        validateNewEvent(outgoing, allowTransfer = true)
+        validateNewEvent(incoming, allowTransfer = true)
+        require(outgoing.transferId != null && outgoing.transferId == incoming.transferId) {
+            "Correction legs must share a new transfer ID"
+        }
+        require(outgoing.brokerAccountId != incoming.brokerAccountId) {
+            "Correction accounts must be different"
+        }
+        require(outgoing.currency == incoming.currency) { "Correction currencies must match" }
+        require(outgoing.occurredAtEpochMillis == incoming.occurredAtEpochMillis) {
+            "Correction timestamps must match"
+        }
+        require(BigDecimal(outgoing.cashAmount).compareTo(BigDecimal(incoming.cashAmount).negate()) == 0) {
+            "Correction amounts must be equal and opposite"
+        }
+        require(getLedgerEvent(outgoing.id) == null && getLedgerEvent(incoming.id) == null) {
+            "Duplicate correction event ID"
+        }
+        val current = getLedgerEvents(outgoing.portfolioId).map { it.toDomainEvent() }
+        val originalLegs = current.filter { it.transferId == originalTransferId }
+        require(originalLegs.size == 2 &&
+            originalLegs.all { it.type == LedgerType.TRANSFER_OUT || it.type == LedgerType.TRANSFER_IN }) {
+            "Original transfer does not exist as a complete pair"
+        }
+        require(originalLegs.all { it.reversesTransferId == null }) {
+            "A transfer correction cannot correct another correction"
+        }
         LedgerProjector.projectDetailed(current + outgoing.toDomainEvent() + incoming.toDomainEvent())
         insertLedgerEvent(outgoing)
         insertLedgerEvent(incoming)
@@ -242,8 +300,8 @@ interface PortfolioDao {
                     "Transfers cannot contain instrument, quantity, price or fee"
                 }
                 require(!event.transferId.isNullOrBlank()) { "Transfers require a transfer ID" }
-                require(event.reversesEventId == null && event.reversesTransferId == null) {
-                    "Transfer corrections are not supported yet"
+                require(event.reversesEventId == null) {
+                    "A transfer leg cannot use an individual event reversal"
                 }
             }
         }
