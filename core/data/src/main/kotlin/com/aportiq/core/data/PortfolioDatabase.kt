@@ -105,6 +105,16 @@ interface PortfolioDao {
         linkBrokerAccount(PortfolioBrokerAccountCrossRef(portfolioId, accountId))
         return accountId
     }
+
+    @Transaction
+    suspend fun createBrokerAccountForPortfolio(portfolioId: String, account: BrokerAccountEntity) {
+        require(getPortfolio(portfolioId) != null) { "Unknown portfolio: $portfolioId" }
+        require(account.id.isNotBlank() && account.displayName.isNotBlank()) { "Account ID and display name are required" }
+        insertBrokerAccount(account)
+        require(!isBrokerAccountLinked(portfolioId, account.id)) { "Broker account is already linked to this portfolio" }
+        linkBrokerAccount(PortfolioBrokerAccountCrossRef(portfolioId, account.id))
+        require(isBrokerAccountLinked(portfolioId, account.id)) { "Could not link broker account to portfolio" }
+    }
     @Query("SELECT EXISTS(SELECT 1 FROM portfolio_broker_accounts WHERE portfolioId = :portfolioId AND brokerAccountId = :accountId)")
     suspend fun isBrokerAccountLinked(portfolioId: String, accountId: String): Boolean
     @Insert suspend fun insertInstrument(instrument: InstrumentEntity)
