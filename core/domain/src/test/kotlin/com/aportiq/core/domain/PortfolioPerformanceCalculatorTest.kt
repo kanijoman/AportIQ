@@ -61,6 +61,25 @@ class PortfolioPerformanceCalculatorTest {
     }
 
     @Test
+    fun realizesProfitAgainstTheSellingAccountsOwnAverageCost() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "100", 1, "deposit-a").copy(brokerAccountId = "account-a"),
+            event(LedgerType.DEPOSIT, "200", 1, "deposit-b").copy(brokerAccountId = "account-b"),
+            event(LedgerType.BUY, "-10", 2, "buy-a", "ABC", "1", "10").copy(brokerAccountId = "account-a"),
+            event(LedgerType.BUY, "-100", 3, "buy-b", "ABC", "1", "100").copy(brokerAccountId = "account-b"),
+            event(LedgerType.SELL, "110", 4, "sell-b", "ABC", "1", "110").copy(brokerAccountId = "account-b")
+        )
+        val snapshot = calculate(
+            events,
+            prices = listOf(MarketPriceObservation("ABC", "EUR", d("10"), 10, "feed"))
+        )
+
+        assertEquals(0, snapshot.realizedPnlBase.compareTo(d("10")))
+        assertEquals(0, snapshot.unrealizedPnlBase.compareTo(BigDecimal.ZERO))
+        assertEquals(0, snapshot.openCostBasisBase.compareTo(d("10")))
+    }
+
+    @Test
     fun externalDepositIsNotReportedAsInvestmentProfit() {
         val snapshot = calculate(listOf(event(LedgerType.DEPOSIT, "500", 1, "deposit"),
                 event(LedgerType.WITHDRAWAL, "-50", 2, "withdrawal")))
