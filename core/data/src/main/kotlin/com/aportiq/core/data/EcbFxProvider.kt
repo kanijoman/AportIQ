@@ -181,8 +181,12 @@ class EcbFxProvider(
         } catch (_: DateTimeParseException) {
             try {
                 Instant.parse(value).toEpochMilli()
-            } catch (error: DateTimeParseException) {
-                throw EcbFxProviderException("Invalid ECB VALID_FROM timestamp in row $rowNumber", error)
+            } catch (_: DateTimeParseException) {
+                try {
+                    LocalDate.parse(value).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+                } catch (error: DateTimeParseException) {
+                    throw EcbFxProviderException("Invalid ECB VALID_FROM timestamp in row $rowNumber", error)
+                }
             }
         }
     }
