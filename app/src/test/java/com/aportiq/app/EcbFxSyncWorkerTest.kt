@@ -6,15 +6,22 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
+import com.aportiq.core.data.DailyFxRateProvider
 import com.aportiq.core.data.EcbFxProvider
 import com.aportiq.core.data.EcbFxProviderException
+import com.aportiq.core.data.FrankfurterFxProvider
 import com.aportiq.core.data.FrankfurterFxProviderException
 import com.aportiq.core.data.EcbFxSync
 import com.aportiq.core.data.EcbFxTransport
+import com.aportiq.core.data.FallbackFxRateProvider
 import com.aportiq.core.data.FxObservationDatabase
 import com.aportiq.core.data.FxObservationRepository
+import com.aportiq.core.domain.FxObservation
+import com.aportiq.core.domain.FxRateType
 import java.io.IOException
+import java.math.BigDecimal
 import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -112,14 +119,84 @@ class EcbFxSyncWorkerTest {
     }
 
     @Test
-    fun cancellationIsPropagatedInsteadOfConvertedToAWorkResult() = runBlocking {
-        val cancellation = CancellationException("Worker stopped")
+    fun workerPersistsOnlyTheFallbackSnapshotWhenEcbFailsTransiently() = runBlocking {
+        val receivedAt = Instant.parse("2026-12-05T23:31:00Z").toEpochMilli()
+        val fallbackObservation = FxObservation(
+            baseCurrency = "EUR",
+            quoteCurrency = "USD",
+            rate = BigDecimal("1.1712"),
+            observedAtEpochMillis = Instant.parse("2026-12-04T00:00:00Z").toEpochMilli(),
+            source = FrankfurterFxProvider.SOURCE_ID,
+            rateType = FxRateType.REFERENCE,
+            receivedAtEpochMillis = receivedAt
+        )
+        var primaryCalls = 0
+        var fallbackCalls = 0
+        val primary = object : DailyFxRateProvider {
+            override fun fetchDailyReferenceRates(
+                currencies: Set<String>,
+                startDate: LocalDate,
+                endDate: LocalDate
+            ): List<FxObservation> {
+                primaryCalls++
+                throw EcbFxProviderException("ECB temporarily unavailable", retryable = true)
+            }
+        }
+        val fallback = object : DailyFxRateProvider {
+            override fun fetchDailyReferenceRates(
+                currencies: Set<String>,
+                startDate: LocalDate,
+                endDate: LocalDate
+            ): List<FxObservation> {
+                fallbackCalls++
+                return listOf(fallbackObservation)
+            }
+        }
+        val worker = worker(EcbFxTransport { error("The injected provider must be used") }).apply {
+            syncFactory = {
+                EcbFxSync(
+                    FallbackFxRateProvider(primary, fallback),
+                    FxObservationRepository(database.fxObservationDao())
+                )
+            }
+        }
+
+        val result = worker.doWork()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        assertEquals(1, (result as ListenableWorker.Result.Success).outputData.getInt("observations_saved", -1))
+        assertEquals(1, primaryCalls)
+        assertEquals(1, fallbackCalls)
+        assertEquals(1, database.fxObservationDao().count())
+        val stored = FxObservationRepository(database.fxObservationDao()).observationsAsOf(
+            FrankfurterFxProvider.SOURCE_ID,
+            FxRateType.REFERENCE,
+            receivedAt,
+            10 * 24 * 60 * 60 * 1000L
+        )
+        assertEquals(listOf(fallbackObservation), stored)
+    }
+
+    @Test
+    fun cancellationDuringProviderFetchIsPropagatedInsteadOfConvertedToAWorkResult() = runBlocking {
+        val cancellation = CancellationException("Provider call cancelled")
+        val provider = object : DailyFxRateProvider {
+            override fun fetchDailyReferenceRates(
+                currencies: Set<String>,
+                startDate: LocalDate,
+                endDate: LocalDate
+            ): List<FxObservation> {
+                throw cancellation
+            }
+        }
         val worker = worker(EcbFxTransport { error("Transport must not be called") }).apply {
-            syncFactory = { throw cancellation }
+            syncFactory = {
+                EcbFxSync(provider, FxObservationRepository(database.fxObservationDao()))
+            }
         }
 
         val thrown = try {
-            runBlocking { worker.doWork() }
+            worker.doWork()
             fail("Expected worker cancellation to propagate")
             null
         } catch (error: CancellationException) {
