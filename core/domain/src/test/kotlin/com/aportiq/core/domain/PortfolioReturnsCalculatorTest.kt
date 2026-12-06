@@ -123,6 +123,81 @@ class PortfolioReturnsCalculatorTest {
         }
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun timeWeightedReturnRejectsEqualOrDecreasingValuationTimestamps() {
+        PortfolioReturnsCalculator.calculateTwr(
+            listOf(PortfolioValuation(10L, d("100")), PortfolioValuation(10L, d("110")))
+        )
+        PortfolioReturnsCalculator.calculateTwr(
+            listOf(PortfolioValuation(11L, d("100")), PortfolioValuation(10L, d("110")))
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun timeWeightedReturnRejectsExternalFlowOnOpeningValuation() {
+        PortfolioReturnsCalculator.calculateTwr(
+            listOf(
+                PortfolioValuation(0L, d("100"), externalFlowSincePrevious = d("10")),
+                PortfolioValuation(1L, d("110"))
+            )
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun timeWeightedReturnRejectsExternalFlowLargerThanEndingEquity() {
+        PortfolioReturnsCalculator.calculateTwr(
+            listOf(
+                PortfolioValuation(0L, d("100")),
+                PortfolioValuation(1L, d("10"), externalFlowSincePrevious = d("20"))
+            )
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun timeWeightedReturnRejectsNegativeEquityAtAnyBoundary() {
+        PortfolioReturnsCalculator.calculateTwr(
+            listOf(PortfolioValuation(0L, d("100")), PortfolioValuation(1L, d("-1")))
+        )
+    }
+
+    @Test
+    fun moneyWeightedReturnAggregatesOpposingFlowsAtTheSameInstant() {
+        val result = PortfolioReturnsCalculator.calculateMwr(
+            cashFlows = listOf(
+                PortfolioCashFlow(d("100"), 0L, ExternalCashFlowType.DEPOSIT),
+                PortfolioCashFlow(d("20"), 0L, ExternalCashFlowType.WITHDRAWAL)
+            ),
+            terminalValue = d("88"),
+            terminalAtEpochMillis = MILLIS_PER_YEAR
+        )
+
+        assertTrue(result.subtract(d("0.10")).abs() < d("0.000000001"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun moneyWeightedReturnRejectsMultipleCashFlowSignChanges() {
+        PortfolioReturnsCalculator.calculateMwr(
+            cashFlows = listOf(
+                PortfolioCashFlow(d("100"), 0L, ExternalCashFlowType.DEPOSIT),
+                PortfolioCashFlow(d("30"), MILLIS_PER_YEAR / 3, ExternalCashFlowType.WITHDRAWAL),
+                PortfolioCashFlow(d("20"), MILLIS_PER_YEAR * 2 / 3, ExternalCashFlowType.DEPOSIT)
+            ),
+            terminalValue = d("110"),
+            terminalAtEpochMillis = MILLIS_PER_YEAR
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun moneyWeightedReturnRejectsFlowAtOrAfterTerminalValuation() {
+        PortfolioReturnsCalculator.calculateMwr(
+            cashFlows = listOf(
+                PortfolioCashFlow(d("100"), MILLIS_PER_YEAR, ExternalCashFlowType.DEPOSIT)
+            ),
+            terminalValue = d("110"),
+            terminalAtEpochMillis = MILLIS_PER_YEAR
+        )
+    }
+
     private companion object {
         const val MILLIS_PER_YEAR = 365L * 24L * 60L * 60L * 1000L
     }
