@@ -101,10 +101,10 @@ class FrankfurterFxProviderTest {
         val start = LocalDate.parse("2024-01-02")
         val end = LocalDate.parse("2024-01-04")
         val beforeStart = FrankfurterFxProvider(
-            FakeTransport("$header\\n2024-01-01,EUR,USD,1.09")
+            FakeTransport("$header\n2024-01-01,EUR,USD,1.09")
         ) { receivedAt }
         val afterEnd = FrankfurterFxProvider(
-            FakeTransport("$header\\n2024-01-05,EUR,USD,1.09")
+            FakeTransport("$header\n2024-01-05,EUR,USD,1.09")
         ) { receivedAt }
 
         listOf(beforeStart, afterEnd).forEach { provider ->
@@ -121,7 +121,7 @@ class FrankfurterFxProviderTest {
     fun acceptsFrankfurterObservationsOnBothRequestedDateWindowBoundaries() {
         val provider = FrankfurterFxProvider(
             FakeTransport(
-                "$header\\n2024-01-02,EUR,USD,1.09\\n2024-01-04,EUR,GBP,0.86"
+                "$header\n2024-01-02,EUR,USD,1.09\n2024-01-04,EUR,GBP,0.86"
             )
         ) { receivedAt }
 
