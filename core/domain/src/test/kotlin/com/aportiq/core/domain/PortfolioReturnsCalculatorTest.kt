@@ -13,13 +13,11 @@ class PortfolioReturnsCalculatorTest {
         val valuations = listOf(
             PortfolioValuation(0L, d("100")),
             PortfolioValuation(1L, d("130")),
-            // The ending value includes a deposit of 30 made since the prior valuation.
             PortfolioValuation(2L, d("160"), externalFlowSincePrevious = d("30"))
         )
 
         val result = PortfolioReturnsCalculator.calculateTwr(valuations)
 
-        // (130 / 100) * ((160 - 30) / 130) - 1 = 30%.
         assertEquals(0, result.compareTo(d("0.30")))
     }
 
@@ -27,7 +25,6 @@ class PortfolioReturnsCalculatorTest {
     fun timeWeightedReturnAccountsForWithdrawalsWithTheirSign() {
         val valuations = listOf(
             PortfolioValuation(0L, d("100")),
-            // Portfolio value fell to 90 after a withdrawal of 20; investment return was +10%.
             PortfolioValuation(1L, d("90"), externalFlowSincePrevious = d("-20"))
         )
 
@@ -46,7 +43,8 @@ class PortfolioReturnsCalculatorTest {
             terminalAtEpochMillis = MILLIS_PER_YEAR
         )
 
-        assertEquals(0, result.compareTo(d("0.10")))
+        // Numerical root finding is approximate; assert within one part per billion.
+        assertTrue(result.subtract(d("0.10")).abs() < d("0.000000001"))
     }
 
     @Test
@@ -60,7 +58,6 @@ class PortfolioReturnsCalculatorTest {
             terminalAtEpochMillis = MILLIS_PER_YEAR
         )
 
-        // XIRR is approximately 13.4%; the second contribution was invested for only half a year.
         assertTrue(result > d("0.13"))
         assertTrue(result < d("0.14"))
     }
