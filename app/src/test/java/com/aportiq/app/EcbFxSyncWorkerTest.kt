@@ -8,15 +8,21 @@ import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import com.aportiq.core.data.EcbFxProvider
 import com.aportiq.core.data.EcbFxProviderException
+import com.aportiq.core.data.FrankfurterFxProviderException
 import com.aportiq.core.data.EcbFxSync
 import com.aportiq.core.data.EcbFxTransport
 import com.aportiq.core.data.FxObservationDatabase
 import com.aportiq.core.data.FxObservationRepository
+import java.io.IOException
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,6 +100,33 @@ class EcbFxSyncWorkerTest {
 
         assertTrue(result is ListenableWorker.Result.Failure)
         assertEquals("EcbFxProviderException", result.outputData.getString("error_type"))
+        assertEquals(0, database.fxObservationDao().count())
+    }
+
+    @Test
+    fun retriesTransientFrankfurterAndIoFailuresButNotPermanentFailures() {
+        assertTrue(EcbFxWorkPolicy.shouldRetry(FrankfurterFxProviderException("Frankfurter unavailable", retryable = true)))
+        assertFalse(EcbFxWorkPolicy.shouldRetry(FrankfurterFxProviderException("Invalid Frankfurter payload", retryable = false)))
+        assertTrue(EcbFxWorkPolicy.shouldRetry(IOException("Network unavailable")))
+        assertFalse(EcbFxWorkPolicy.shouldRetry(IllegalArgumentException("Invalid request")))
+    }
+
+    @Test
+    fun cancellationIsPropagatedInsteadOfConvertedToAWorkResult() = runBlocking {
+        val cancellation = CancellationException("Worker stopped")
+        val worker = worker(EcbFxTransport { error("Transport must not be called") }).apply {
+            syncFactory = { throw cancellation }
+        }
+
+        val thrown = try {
+            runBlocking { worker.doWork() }
+            fail("Expected worker cancellation to propagate")
+            null
+        } catch (error: CancellationException) {
+            error
+        }
+
+        assertSame(cancellation, thrown)
         assertEquals(0, database.fxObservationDao().count())
     }
 }
