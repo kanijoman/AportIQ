@@ -1,11 +1,13 @@
 package com.aportiq.core.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,8 +99,8 @@ class PortfolioDatabaseTransactionTest {
                     )
                 )
                 fail("Expected the incoming transfer insert to fail")
-            } catch (_: Exception) {
-                // The transaction must roll back the outgoing leg as well.
+            } catch (exception: SQLiteConstraintException) {
+                assertTrue(exception.message.orEmpty().contains("forced transfer insert failure"))
             }
 
             assertEquals(
