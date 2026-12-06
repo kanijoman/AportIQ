@@ -1,7 +1,7 @@
 # Auditoría retrospectiva de tests — IP-53
 
 **Fecha:** 2026-12-06  
-**Base auditada:** `main` tras integrar PR #89; nuevo lote en revisión  
+**Base auditada:** `main` tras integrar PR #89; PR #90 en revisión  
 **Alcance de las entregas integradas:** límites de reintento y validación de procedencia en precios EOD; parser CSV ECB; invariantes del ledger y transferencias; validación de ventana temporal FX en ECB/Frankfurter; y clasificación de reintentos/cancelación del worker FX.
 
 ## Inventario revisado
@@ -26,7 +26,7 @@ Se añadieron tests de caracterización exclusivamente sobre comportamiento ya i
 - PR #86: dos tests de casos límite del CSV ECB: filas sin valor y campos entrecomillados sin cierre.
 - PR #88: clasificación de reintentos para Frankfurter/IO y propagación de cancelación desde el worker.
 - PR #89: test de integración del fallback ECB→Frankfurter en el worker, persistencia exclusiva del snapshot alternativo y cancelación lanzada durante la llamada al proveedor.
-- Siguiente lote: caracterización de la reversión de una compra atribuida a una cuenta de broker, comprobando la reconstrucción simultánea de efectivo y posiciones en las proyecciones consolidada y por cuenta.
+- PR #90 (en revisión): caracterización de la reversión de una compra atribuida a una cuenta de broker, comprobando la reconstrucción simultánea de efectivo y posiciones en las proyecciones consolidada y por cuenta.
 
 La suite `FallbackFxRateProviderTest` ya cubría selección de snapshot completo, fallback por error transitorio o snapshot vacío, no fallback ante error permanente y ausencia de mezcla de snapshots. `DailyFxRateProviderSyncTest` cubría la persistencia del snapshot alternativo a nivel de sincronización; el nuevo test del worker cierra la capa de integración superior.
 
