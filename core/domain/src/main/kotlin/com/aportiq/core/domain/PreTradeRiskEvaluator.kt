@@ -114,7 +114,7 @@ object PreTradeRiskEvaluator {
         val state = request.portfolioState
         val now = request.evaluatedAtEpochMillis
 
-        if (now < 0L || now < snapshot.evaluatedAtEpochMillis) {
+        if (now < 0L || snapshot.evaluatedAtEpochMillis < 0L || now < snapshot.evaluatedAtEpochMillis) {
             reasons += PreTradeRejectionReason.INVALID_EVALUATION_TIME
         }
 
@@ -158,7 +158,7 @@ object PreTradeRiskEvaluator {
             !currencyPattern.matches(proposal.currency) ||
             proposal.orderValueBaseCurrency <= zero ||
             proposal.estimatedCostsBaseCurrency < zero ||
-            proposal.estimatedLossBaseCurrency < zero
+            proposal.estimatedLossBaseCurrency <= zero
         ) {
             reasons += PreTradeRejectionReason.INVALID_PROPOSAL
         }
@@ -197,6 +197,11 @@ object PreTradeRiskEvaluator {
         val maxAge = minOf(profile.maxDataAgeMillis, snapshot.guardrails.maxDataAgeMillis)
         if (isTimestampValid(state.latestMarketPriceObservedAtEpochMillis, now) &&
             now - state.latestMarketPriceObservedAtEpochMillis > maxAge
+        ) {
+            reasons += PreTradeRejectionReason.STALE_MARKET_DATA
+        }
+        if (isTimestampValid(signal.priceObservedAtEpochMillis, now) &&
+            now - signal.priceObservedAtEpochMillis > maxAge
         ) {
             reasons += PreTradeRejectionReason.STALE_MARKET_DATA
         }
@@ -254,7 +259,7 @@ object PreTradeRiskEvaluator {
         if (state.drawdownFraction >= zero && state.drawdownFraction > profile.maxDrawdownPct) {
             reasons += PreTradeRejectionReason.DRAWDOWN_LIMIT_EXCEEDED
         }
-        if (state.ordersInWindow >= 0 && state.ordersInWindow + 1 > profile.maxOrdersPerWindow) {
+        if (state.ordersInWindow >= profile.maxOrdersPerWindow) {
             reasons += PreTradeRejectionReason.ORDER_FREQUENCY_LIMIT_EXCEEDED
         }
 
