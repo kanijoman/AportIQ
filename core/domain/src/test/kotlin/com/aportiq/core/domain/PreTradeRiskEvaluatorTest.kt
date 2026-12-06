@@ -130,13 +130,20 @@ class PreTradeRiskEvaluatorTest {
         signal: StrategySignal = signal(),
         proposal: ProposedOrder = proposal(),
         state: PreTradePortfolioState = state(),
-        evaluatedAt: Long = now
+        evaluatedAt: Long = now,
+        riskSnapshot: RiskProfileSnapshot = this.riskSnapshot,
+        marketQuality: MarketQualitySnapshot = MarketQualitySnapshot(
+            spreadBps = bd("10"),
+            averageDailyTradedValueBaseCurrency = bd("100000"),
+            duplicateOpenOrderExists = false
+        )
     ) = PreTradeEvaluationRequest(
         signal = signal,
         riskSnapshot = riskSnapshot,
         proposal = proposal,
         portfolioState = state,
-        evaluatedAtEpochMillis = evaluatedAt
+        evaluatedAtEpochMillis = evaluatedAt,
+        marketQuality = marketQuality
     )
 
     @Test
@@ -344,6 +351,102 @@ class PreTradeRiskEvaluatorTest {
         assertTrue(result.reasons.contains(PreTradeRejectionReason.INSUFFICIENT_CASH))
         assertTrue(result.reasons.contains(PreTradeRejectionReason.TRADE_RISK_LIMIT_EXCEEDED))
         assertTrue(result.reasons.contains(PreTradeRejectionReason.ORDER_EXPOSURE_LIMIT_EXCEEDED))
+    }
+
+
+    @Test
+    fun rejectsMissingMarketQualityPolicyAndMissingLiquidityOrDuplicateData() {
+        assertRejected(
+            request(riskSnapshot = riskSnapshot.copy(marketQualityGuardrails = null)),
+            PreTradeRejectionReason.MARKET_QUALITY_POLICY_MISSING
+        )
+        assertRejected(
+            request(marketQuality = MarketQualitySnapshot(
+                spreadBps = null,
+                averageDailyTradedValueBaseCurrency = bd("100000"),
+                duplicateOpenOrderExists = false
+            )),
+            PreTradeRejectionReason.MARKET_LIQUIDITY_DATA_MISSING
+        )
+        assertRejected(
+            request(marketQuality = MarketQualitySnapshot(
+                spreadBps = bd("10"),
+                averageDailyTradedValueBaseCurrency = null,
+                duplicateOpenOrderExists = false
+            )),
+            PreTradeRejectionReason.MARKET_LIQUIDITY_DATA_MISSING
+        )
+        assertRejected(
+            request(marketQuality = MarketQualitySnapshot(
+                spreadBps = bd("10"),
+                averageDailyTradedValueBaseCurrency = bd("100000"),
+                duplicateOpenOrderExists = null
+            )),
+            PreTradeRejectionReason.DUPLICATE_ORDER_STATUS_UNKNOWN
+        )
+    }
+
+    @Test
+    fun rejectsExcessiveSpreadInsufficientLiquidityAndDuplicateOpenOrder() {
+        val policy = MarketQualityGuardrails(
+            maxSpreadBps = bd("20"),
+            minimumAverageDailyTradedValueBaseCurrency = bd("50000")
+        )
+        val snapshot = riskSnapshot.copy(marketQualityGuardrails = policy)
+        assertRejected(
+            request(
+                riskSnapshot = snapshot,
+                marketQuality = MarketQualitySnapshot(
+                    spreadBps = bd("20.01"),
+                    averageDailyTradedValueBaseCurrency = bd("100000"),
+                    duplicateOpenOrderExists = false
+                )
+            ),
+            PreTradeRejectionReason.SPREAD_LIMIT_EXCEEDED
+        )
+        assertRejected(
+            request(
+                riskSnapshot = snapshot,
+                marketQuality = MarketQualitySnapshot(
+                    spreadBps = bd("10"),
+                    averageDailyTradedValueBaseCurrency = bd("49999.99"),
+                    duplicateOpenOrderExists = false
+                )
+            ),
+            PreTradeRejectionReason.INSUFFICIENT_MARKET_LIQUIDITY
+        )
+        assertRejected(
+            request(
+                riskSnapshot = snapshot,
+                marketQuality = MarketQualitySnapshot(
+                    spreadBps = bd("10"),
+                    averageDailyTradedValueBaseCurrency = bd("100000"),
+                    duplicateOpenOrderExists = true
+                )
+            ),
+            PreTradeRejectionReason.DUPLICATE_ORDER
+        )
+    }
+
+    @Test
+    fun approvesOnlyWhenMarketQualityIsWithinPolicyAndNoDuplicateExists() {
+        val snapshot = riskSnapshot.copy(
+            marketQualityGuardrails = MarketQualityGuardrails(
+                maxSpreadBps = bd("20"),
+                minimumAverageDailyTradedValueBaseCurrency = bd("50000")
+            )
+        )
+        val result = PreTradeRiskEvaluator.evaluate(
+            request(
+                riskSnapshot = snapshot,
+                marketQuality = MarketQualitySnapshot(
+                    spreadBps = bd("20"),
+                    averageDailyTradedValueBaseCurrency = bd("50000"),
+                    duplicateOpenOrderExists = false
+                )
+            )
+        )
+        assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
     }
 
     private fun assertRejected(
