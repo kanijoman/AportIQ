@@ -1,0 +1,296 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import java.math.MathContext
+
+enum class ProposedOrderSide { BUY, SELL }
+
+enum class PreTradeDecisionStatus { APPROVED, REJECTED }
+
+enum class PreTradeRejectionReason {
+    INVALID_EVALUATION_TIME,
+    INVALID_SIGNAL,
+    SIGNAL_EXPIRED,
+    SIGNAL_SCOPE_MISMATCH,
+    UNSUPPORTED_SIGNAL_ACTION,
+    SIGNAL_SIDE_MISMATCH,
+    INVALID_PROPOSAL,
+    INVALID_PORTFOLIO_STATE,
+    INVALID_MARKET_DATA,
+    INVALID_PORTFOLIO_VALUATION,
+    STALE_MARKET_DATA,
+    STALE_PORTFOLIO_VALUATION,
+    CURRENCY_MISMATCH,
+    KILL_SWITCH_ACTIVE,
+    MARKET_CLOSED,
+    PRICE_DEVIATION_EXCEEDED,
+    TRADE_RISK_LIMIT_EXCEEDED,
+    ORDER_EXPOSURE_LIMIT_EXCEEDED,
+    INSTRUMENT_EXPOSURE_LIMIT_EXCEEDED,
+    PORTFOLIO_EXPOSURE_LIMIT_EXCEEDED,
+    DAILY_LOSS_LIMIT_EXCEEDED,
+    DRAWDOWN_LIMIT_EXCEEDED,
+    ORDER_FREQUENCY_LIMIT_EXCEEDED,
+    INSUFFICIENT_CASH,
+    INSUFFICIENT_POSITION
+}
+
+/**
+ * A proposed order is an inert valuation input. It cannot be submitted or
+ * mutate the portfolio. Monetary base-currency values must already have been
+ * converted using a separately validated FX snapshot.
+ */
+data class ProposedOrder(
+    val proposalId: String,
+    val instrumentId: String,
+    val side: ProposedOrderSide,
+    val quantity: BigDecimal,
+    val limitPrice: BigDecimal,
+    val currency: String,
+    val orderValueBaseCurrency: BigDecimal,
+    val estimatedCostsBaseCurrency: BigDecimal,
+    val estimatedLossBaseCurrency: BigDecimal
+)
+
+/**
+ * Point-in-time values prepared by the portfolio/market valuation layer.
+ * All monetary exposure and cash values are expressed in baseCurrency.
+ */
+data class PreTradePortfolioState(
+    val baseCurrency: String,
+    val equityBaseCurrency: BigDecimal,
+    val availableCashBaseCurrency: BigDecimal,
+    val availableInstrumentQuantity: BigDecimal,
+    val projectedInstrumentExposureBaseCurrency: BigDecimal,
+    val projectedPortfolioExposureBaseCurrency: BigDecimal,
+    val dailyLossBaseCurrency: BigDecimal,
+    val drawdownFraction: BigDecimal,
+    val ordersInWindow: Int,
+    val latestMarketPrice: BigDecimal,
+    val latestMarketPriceObservedAtEpochMillis: Long,
+    val valuationAsOfEpochMillis: Long,
+    val killSwitchActive: Boolean,
+    val marketOpen: Boolean
+)
+
+data class PreTradeEvaluationRequest(
+    val signal: StrategySignal,
+    val riskSnapshot: RiskProfileSnapshot,
+    val proposal: ProposedOrder,
+    val portfolioState: PreTradePortfolioState,
+    val evaluatedAtEpochMillis: Long
+)
+
+/** Immutable decision record; retaining the snapshot makes policy provenance auditable. */
+data class PreTradeDecision(
+    val proposalId: String,
+    val status: PreTradeDecisionStatus,
+    val reasons: List<PreTradeRejectionReason>,
+    val riskSnapshot: RiskProfileSnapshot,
+    val evaluatedAtEpochMillis: Long
+)
+
+/**
+ * Independent, deterministic pre-trade guard. It evaluates a proposal only:
+ * it never creates orders, reserves cash, writes the ledger, or calls a broker.
+ *
+ * Inputs such as base-currency valuations, projected exposures, estimated
+ * loss, and estimated costs are supplied by upstream valuation components;
+ * missing or inconsistent inputs reject the proposal.
+ */
+object PreTradeRiskEvaluator {
+    private val zero = BigDecimal.ZERO
+    private val one = BigDecimal.ONE
+    private val tenThousand = BigDecimal("10000")
+    private val currencyPattern = Regex("[A-Z]{3}")
+    private val mathContext = MathContext.DECIMAL128
+
+    fun evaluate(request: PreTradeEvaluationRequest): PreTradeDecision {
+        val reasons = linkedSetOf<PreTradeRejectionReason>()
+        val signal = request.signal
+        val snapshot = request.riskSnapshot
+        val profile = snapshot.profile
+        val proposal = request.proposal
+        val state = request.portfolioState
+        val now = request.evaluatedAtEpochMillis
+
+        if (now < 0L || now < snapshot.evaluatedAtEpochMillis) {
+            reasons += PreTradeRejectionReason.INVALID_EVALUATION_TIME
+        }
+
+        try {
+            StrategySignalValidator.validate(signal)
+        } catch (_: IllegalArgumentException) {
+            reasons += PreTradeRejectionReason.INVALID_SIGNAL
+        }
+        try {
+            RiskProfileValidator.validate(profile, snapshot.guardrails)
+        } catch (_: IllegalArgumentException) {
+            reasons += PreTradeRejectionReason.INVALID_SIGNAL
+        }
+
+        if (signal.generatedAtEpochMillis > now) {
+            reasons += PreTradeRejectionReason.INVALID_SIGNAL
+        }
+        if (now >= signal.validUntilEpochMillis) {
+            reasons += PreTradeRejectionReason.SIGNAL_EXPIRED
+        }
+        if (signal.portfolioId != profile.portfolioId ||
+            (profile.strategyId != null && signal.strategyId != profile.strategyId) ||
+            signal.instrumentId != proposal.instrumentId
+        ) {
+            reasons += PreTradeRejectionReason.SIGNAL_SCOPE_MISMATCH
+        }
+        if (signal.action == SignalAction.HOLD) {
+            reasons += PreTradeRejectionReason.UNSUPPORTED_SIGNAL_ACTION
+        }
+        val expectedSide = when (signal.action) {
+            SignalAction.BUY -> ProposedOrderSide.BUY
+            SignalAction.SELL -> ProposedOrderSide.SELL
+            SignalAction.HOLD -> null
+        }
+        if (expectedSide != null && proposal.side != expectedSide) {
+            reasons += PreTradeRejectionReason.SIGNAL_SIDE_MISMATCH
+        }
+
+        if (proposal.proposalId.isBlank() || proposal.instrumentId.isBlank() ||
+            proposal.quantity <= zero || proposal.limitPrice <= zero ||
+            !currencyPattern.matches(proposal.currency) ||
+            proposal.orderValueBaseCurrency <= zero ||
+            proposal.estimatedCostsBaseCurrency < zero ||
+            proposal.estimatedLossBaseCurrency < zero
+        ) {
+            reasons += PreTradeRejectionReason.INVALID_PROPOSAL
+        }
+
+        if (!currencyPattern.matches(state.baseCurrency) ||
+            state.equityBaseCurrency <= zero ||
+            state.availableCashBaseCurrency < zero ||
+            state.availableInstrumentQuantity < zero ||
+            state.projectedInstrumentExposureBaseCurrency < zero ||
+            state.projectedPortfolioExposureBaseCurrency < zero ||
+            state.dailyLossBaseCurrency < zero ||
+            state.drawdownFraction < zero || state.drawdownFraction > one ||
+            state.ordersInWindow < 0
+        ) {
+            reasons += PreTradeRejectionReason.INVALID_PORTFOLIO_STATE
+        }
+
+        if (state.latestMarketPrice <= zero || state.latestMarketPriceObservedAtEpochMillis < 0L ||
+            state.latestMarketPriceObservedAtEpochMillis > now
+        ) {
+            reasons += PreTradeRejectionReason.INVALID_MARKET_DATA
+        }
+        if (state.valuationAsOfEpochMillis < 0L || state.valuationAsOfEpochMillis > now) {
+            reasons += PreTradeRejectionReason.INVALID_PORTFOLIO_VALUATION
+        }
+
+        if (profile.baseCurrency != state.baseCurrency ||
+            proposal.currency != signal.currency
+        ) {
+            reasons += PreTradeRejectionReason.CURRENCY_MISMATCH
+        }
+
+        if (state.killSwitchActive) reasons += PreTradeRejectionReason.KILL_SWITCH_ACTIVE
+        if (!state.marketOpen) reasons += PreTradeRejectionReason.MARKET_CLOSED
+
+        val maxAge = minOf(profile.maxDataAgeMillis, snapshot.guardrails.maxDataAgeMillis)
+        if (isTimestampValid(state.latestMarketPriceObservedAtEpochMillis, now) &&
+            now - state.latestMarketPriceObservedAtEpochMillis > maxAge
+        ) {
+            reasons += PreTradeRejectionReason.STALE_MARKET_DATA
+        }
+        if (isTimestampValid(state.valuationAsOfEpochMillis, now) &&
+            now - state.valuationAsOfEpochMillis > maxAge
+        ) {
+            reasons += PreTradeRejectionReason.STALE_PORTFOLIO_VALUATION
+        }
+
+        val maxDeviation = minOfDecimal(
+            profile.maxPriceDeviationBps,
+            snapshot.guardrails.maxPriceDeviationBps
+        )
+        if (state.latestMarketPrice > zero && signal.referencePrice > zero &&
+            exceedsDeviation(state.latestMarketPrice, signal.referencePrice, maxDeviation)
+        ) {
+            reasons += PreTradeRejectionReason.PRICE_DEVIATION_EXCEEDED
+        }
+        if (state.latestMarketPrice > zero && proposal.limitPrice > zero &&
+            exceedsDeviation(proposal.limitPrice, state.latestMarketPrice, maxDeviation)
+        ) {
+            reasons += PreTradeRejectionReason.PRICE_DEVIATION_EXCEEDED
+        }
+
+        if (state.equityBaseCurrency > zero) {
+            val equity = state.equityBaseCurrency
+            if (proposal.estimatedLossBaseCurrency >= zero &&
+                proposal.estimatedLossBaseCurrency > equity.multiply(profile.maxRiskPerTradePct)
+            ) {
+                reasons += PreTradeRejectionReason.TRADE_RISK_LIMIT_EXCEEDED
+            }
+            if (proposal.orderValueBaseCurrency > zero &&
+                proposal.orderValueBaseCurrency > equity.multiply(profile.maxOrderExposurePct)
+            ) {
+                reasons += PreTradeRejectionReason.ORDER_EXPOSURE_LIMIT_EXCEEDED
+            }
+            if (state.projectedInstrumentExposureBaseCurrency >= zero &&
+                state.projectedInstrumentExposureBaseCurrency > equity.multiply(profile.maxInstrumentExposurePct)
+            ) {
+                reasons += PreTradeRejectionReason.INSTRUMENT_EXPOSURE_LIMIT_EXCEEDED
+            }
+            if (state.projectedPortfolioExposureBaseCurrency >= zero &&
+                state.projectedPortfolioExposureBaseCurrency > equity.multiply(profile.maxPortfolioExposurePct)
+            ) {
+                reasons += PreTradeRejectionReason.PORTFOLIO_EXPOSURE_LIMIT_EXCEEDED
+            }
+            val dailyLossLimit = equity.multiply(profile.maxDailyLossPct)
+            if (state.dailyLossBaseCurrency >= zero && proposal.estimatedLossBaseCurrency >= zero &&
+                state.dailyLossBaseCurrency.add(proposal.estimatedLossBaseCurrency) > dailyLossLimit
+            ) {
+                reasons += PreTradeRejectionReason.DAILY_LOSS_LIMIT_EXCEEDED
+            }
+        }
+
+        if (state.drawdownFraction >= zero && state.drawdownFraction > profile.maxDrawdownPct) {
+            reasons += PreTradeRejectionReason.DRAWDOWN_LIMIT_EXCEEDED
+        }
+        if (state.ordersInWindow >= 0 && state.ordersInWindow + 1 > profile.maxOrdersPerWindow) {
+            reasons += PreTradeRejectionReason.ORDER_FREQUENCY_LIMIT_EXCEEDED
+        }
+
+        if (proposal.side == ProposedOrderSide.BUY &&
+            proposal.orderValueBaseCurrency >= zero && proposal.estimatedCostsBaseCurrency >= zero &&
+            state.availableCashBaseCurrency >= zero &&
+            state.availableCashBaseCurrency < proposal.orderValueBaseCurrency.add(proposal.estimatedCostsBaseCurrency)
+        ) {
+            reasons += PreTradeRejectionReason.INSUFFICIENT_CASH
+        }
+        if (proposal.side == ProposedOrderSide.SELL &&
+            proposal.quantity > zero && state.availableInstrumentQuantity >= zero &&
+            state.availableInstrumentQuantity < proposal.quantity
+        ) {
+            reasons += PreTradeRejectionReason.INSUFFICIENT_POSITION
+        }
+
+        return PreTradeDecision(
+            proposalId = proposal.proposalId,
+            status = if (reasons.isEmpty()) PreTradeDecisionStatus.APPROVED else PreTradeDecisionStatus.REJECTED,
+            reasons = reasons.toList(),
+            riskSnapshot = snapshot,
+            evaluatedAtEpochMillis = now
+        )
+    }
+
+    private fun isTimestampValid(timestamp: Long, now: Long): Boolean =
+        timestamp >= 0L && timestamp <= now
+
+    private fun exceedsDeviation(actual: BigDecimal, reference: BigDecimal, maximumBps: BigDecimal): Boolean {
+        val deviationBps = actual.subtract(reference).abs()
+            .multiply(tenThousand, mathContext)
+            .divide(reference, mathContext)
+        return deviationBps > maximumBps
+    }
+
+    private fun minOfDecimal(first: BigDecimal, second: BigDecimal): BigDecimal =
+        if (first <= second) first else second
+}
