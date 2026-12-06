@@ -84,6 +84,7 @@ class PreTradeRiskEvaluatorTest {
         currency: String = "EUR"
     ) = ProposedOrder(
         proposalId = "proposal-1",
+        instrumentId = "instrument-1",
         side = side,
         quantity = bd(quantity),
         limitPrice = bd(limitPrice),
