@@ -15,7 +15,7 @@ class PreTradeRiskEvaluatorTest {
         maxPortfolioExposurePct = bd("0.80"),
         maxDailyLossPct = bd("0.03"),
         maxDrawdownPct = bd("0.15"),
-        maxDataAgeMillis = 3_600_000,
+        maxDataAgeMillis = 2_000,
         maxPriceDeviationBps = bd("50"),
         maxOrdersPerWindow = 10,
         orderWindowMillis = 86_400_000
@@ -33,7 +33,7 @@ class PreTradeRiskEvaluatorTest {
         maxPortfolioExposurePct = bd("0.60"),
         maxDailyLossPct = bd("0.02"),
         maxDrawdownPct = bd("0.10"),
-        maxDataAgeMillis = 3_600_000,
+        maxDataAgeMillis = 1_000,
         maxPriceDeviationBps = bd("25"),
         maxOrdersPerWindow = 5,
         orderWindowMillis = 86_400_000,
@@ -211,7 +211,7 @@ class PreTradeRiskEvaluatorTest {
     @Test
     fun rejectsStaleOrFutureMarketAndPortfolioValuationData() {
         assertRejected(
-            request(state = state(latestPriceAt = now - 3_600_001)),
+            request(state = state(latestPriceAt = now - 1_001)),
             PreTradeRejectionReason.STALE_MARKET_DATA
         )
         assertRejected(
