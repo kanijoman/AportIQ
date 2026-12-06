@@ -17,7 +17,7 @@
 
 ## Cambios de esta auditoría
 
-- PR en preparación (lote 2): añade caracterización de límites TWR/MWR no cubiertos por la suite actual y reconstrucción exacta de posición/coste/efectivo al revertir una venta parcial. No cambia producción.
+- PR #100 (lote 2): añade caracterización de límites TWR/MWR no cubiertos por la suite actual y reconstrucción exacta de posición/coste/efectivo al revertir una venta parcial. No cambia producción.
 
 Se añadieron tests de caracterización exclusivamente sobre comportamiento ya implementado:
 
