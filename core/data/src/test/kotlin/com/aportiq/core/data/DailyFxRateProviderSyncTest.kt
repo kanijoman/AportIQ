@@ -84,4 +84,33 @@ class DailyFxRateProviderSyncTest {
             return observations
         }
     }
+
+    @Test
+    fun syncRejectsFrankfurterObservationOutsideRequestedWindowBeforePersistingAnyRows() = runBlocking {
+        val receivedAt = Instant.parse("2024-01-05T10:00:00Z").toEpochMilli()
+        val csv = listOf(
+            "date,base,quote,rate",
+            "2024-01-02,EUR,USD,1.0912",
+            "2024-01-05,EUR,GBP,0.8621"
+        ).joinToString("\\n")
+        val provider = FrankfurterFxProvider(
+            transport = FrankfurterFxTransport { csv },
+            nowEpochMillis = { receivedAt }
+        )
+        val sync = EcbFxSync(provider, repository)
+
+        try {
+            sync.sync(
+                setOf("USD", "GBP"),
+                LocalDate.parse("2024-01-02"),
+                LocalDate.parse("2024-01-04")
+            )
+            throw AssertionError("Expected out-of-window Frankfurter observation to fail")
+        } catch (_: FrankfurterFxProviderException) {
+            // The whole provider response is rejected before repository persistence.
+        }
+
+        assertEquals(0, database.fxObservationDao().count())
+    }
+
 }
