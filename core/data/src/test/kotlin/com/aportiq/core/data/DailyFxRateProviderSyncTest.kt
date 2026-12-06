@@ -92,7 +92,7 @@ class DailyFxRateProviderSyncTest {
             "date,base,quote,rate",
             "2024-01-02,EUR,USD,1.0912",
             "2024-01-05,EUR,GBP,0.8621"
-        ).joinToString("\\n")
+        ).joinToString("\n")
         val provider = FrankfurterFxProvider(
             transport = FrankfurterFxTransport { csv },
             nowEpochMillis = { receivedAt }
