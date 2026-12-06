@@ -1,0 +1,359 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PreTradeRiskEvaluatorTest {
+    private val now = 10_000L
+    private val guardrails = RiskGuardrails(
+        maxRiskPerTradePct = bd("0.02"),
+        maxOrderExposurePct = bd("0.20"),
+        maxInstrumentExposurePct = bd("0.25"),
+        maxPortfolioExposurePct = bd("0.80"),
+        maxDailyLossPct = bd("0.03"),
+        maxDrawdownPct = bd("0.15"),
+        maxDataAgeMillis = 2_000,
+        maxPriceDeviationBps = bd("50"),
+        maxOrdersPerWindow = 10,
+        orderWindowMillis = 86_400_000
+    )
+    private val profile = RiskProfile(
+        profileId = "balanced-eod",
+        version = 7,
+        status = RiskProfileStatus.ACTIVE,
+        portfolioId = "portfolio-1",
+        strategyId = "mean-reversion",
+        baseCurrency = "EUR",
+        maxRiskPerTradePct = bd("0.01"),
+        maxOrderExposurePct = bd("0.10"),
+        maxInstrumentExposurePct = bd("0.15"),
+        maxPortfolioExposurePct = bd("0.60"),
+        maxDailyLossPct = bd("0.02"),
+        maxDrawdownPct = bd("0.10"),
+        maxDataAgeMillis = 1_000,
+        maxPriceDeviationBps = bd("25"),
+        maxOrdersPerWindow = 5,
+        orderWindowMillis = 86_400_000,
+        profitTargetPct = bd("0.04"),
+        profitTargetNetOfCosts = true
+    )
+    private val riskSnapshot = RiskProfileSnapshot(profile, guardrails, 9_000L)
+
+    private fun signal(
+        action: SignalAction = SignalAction.BUY,
+        validUntil: Long = 20_000L,
+        portfolioId: String = "portfolio-1",
+        instrumentId: String = "instrument-1",
+        strategyId: String = "mean-reversion",
+        currency: String = "EUR"
+    ) = StrategySignal(
+        schemaVersion = StrategySignal.CURRENT_SCHEMA_VERSION,
+        signalId = "signal-1",
+        evaluationId = "evaluation-1",
+        portfolioId = portfolioId,
+        instrumentId = instrumentId,
+        action = action,
+        strategyId = strategyId,
+        strategyVersion = "2.1.0",
+        generatedAtEpochMillis = 9_500L,
+        validUntilEpochMillis = validUntil,
+        horizon = SignalHorizon.END_OF_DAY,
+        referencePrice = bd("100"),
+        currency = currency,
+        priceObservedAtEpochMillis = 9_400L,
+        rationale = "Test rationale",
+        assumptions = listOf("Market data is representative"),
+        evidence = listOf(
+            SignalEvidence("momentum", bd("0.1"), "ratio", "test", 9_400L, "Positive momentum")
+        ),
+        invalidationConditions = listOf(
+            SignalInvalidation("momentum-break", "Momentum turns negative", bd("0"), "ratio")
+        )
+    )
+
+    private fun proposal(
+        side: ProposedOrderSide = ProposedOrderSide.BUY,
+        quantity: String = "5",
+        limitPrice: String = "100.25",
+        orderValue: String = "500",
+        costs: String = "2",
+        estimatedLoss: String = "50",
+        currency: String = "EUR"
+    ) = ProposedOrder(
+        proposalId = "proposal-1",
+        instrumentId = "instrument-1",
+        side = side,
+        quantity = bd(quantity),
+        limitPrice = bd(limitPrice),
+        currency = currency,
+        orderValueBaseCurrency = bd(orderValue),
+        estimatedCostsBaseCurrency = bd(costs),
+        estimatedLossBaseCurrency = bd(estimatedLoss)
+    )
+
+    private fun state(
+        equity: String = "10000",
+        cash: String = "2000",
+        availableQuantity: String = "10",
+        projectedInstrumentExposure: String = "500",
+        projectedPortfolioExposure: String = "2500",
+        dailyLoss: String = "20",
+        drawdown: String = "0.03",
+        orders: Int = 1,
+        latestPrice: String = "100",
+        latestPriceAt: Long = 9_900L,
+        valuationAt: Long = 9_950L,
+        killSwitch: Boolean = false,
+        marketOpen: Boolean = true,
+        baseCurrency: String = "EUR"
+    ) = PreTradePortfolioState(
+        baseCurrency = baseCurrency,
+        equityBaseCurrency = bd(equity),
+        availableCashBaseCurrency = bd(cash),
+        availableInstrumentQuantity = bd(availableQuantity),
+        projectedInstrumentExposureBaseCurrency = bd(projectedInstrumentExposure),
+        projectedPortfolioExposureBaseCurrency = bd(projectedPortfolioExposure),
+        dailyLossBaseCurrency = bd(dailyLoss),
+        drawdownFraction = bd(drawdown),
+        ordersInWindow = orders,
+        latestMarketPrice = bd(latestPrice),
+        latestMarketPriceObservedAtEpochMillis = latestPriceAt,
+        valuationAsOfEpochMillis = valuationAt,
+        killSwitchActive = killSwitch,
+        marketOpen = marketOpen
+    )
+
+    private fun request(
+        signal: StrategySignal = signal(),
+        proposal: ProposedOrder = proposal(),
+        state: PreTradePortfolioState = state(),
+        evaluatedAt: Long = now
+    ) = PreTradeEvaluationRequest(
+        signal = signal,
+        riskSnapshot = riskSnapshot,
+        proposal = proposal,
+        portfolioState = state,
+        evaluatedAtEpochMillis = evaluatedAt
+    )
+
+    @Test
+    fun approvesProposalWithinEveryConfiguredLimitAndRetainsProfileVersion() {
+        val result = PreTradeRiskEvaluator.evaluate(request())
+
+        assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
+        assertTrue(result.reasons.isEmpty())
+        assertEquals("balanced-eod", result.riskSnapshot.profileId)
+        assertEquals(7, result.riskSnapshot.profileVersion)
+        assertEquals("proposal-1", result.proposalId)
+        assertEquals(now, result.evaluatedAtEpochMillis)
+    }
+
+    @Test
+    fun rejectsExpiredOrFutureGeneratedSignals() {
+        assertRejected(request(signal = signal(validUntil = now)), PreTradeRejectionReason.SIGNAL_EXPIRED)
+        assertRejected(
+            request(signal = signal().copy(generatedAtEpochMillis = now + 1)),
+            PreTradeRejectionReason.INVALID_SIGNAL
+        )
+    }
+
+    @Test
+    fun rejectsSignalThatDoesNotMatchPortfolioInstrumentOrStrategy() {
+        assertRejected(
+            request(signal = signal(portfolioId = "portfolio-2")),
+            PreTradeRejectionReason.SIGNAL_SCOPE_MISMATCH
+        )
+        assertRejected(
+            request(signal = signal(instrumentId = "instrument-2")),
+            PreTradeRejectionReason.SIGNAL_SCOPE_MISMATCH
+        )
+        assertRejected(
+            request(signal = signal(strategyId = "trend-following")),
+            PreTradeRejectionReason.SIGNAL_SCOPE_MISMATCH
+        )
+    }
+
+    @Test
+    fun rejectsHoldSignalsAndSideMismatch() {
+        assertRejected(
+            request(signal = signal(action = SignalAction.HOLD)),
+            PreTradeRejectionReason.UNSUPPORTED_SIGNAL_ACTION
+        )
+        assertRejected(
+            request(proposal = proposal(side = ProposedOrderSide.SELL)),
+            PreTradeRejectionReason.SIGNAL_SIDE_MISMATCH
+        )
+    }
+
+    @Test
+    fun rejectsKillSwitchClosedMarketAndCurrencyMismatch() {
+        assertRejected(
+            request(state = state(killSwitch = true)),
+            PreTradeRejectionReason.KILL_SWITCH_ACTIVE
+        )
+        assertRejected(
+            request(state = state(marketOpen = false)),
+            PreTradeRejectionReason.MARKET_CLOSED
+        )
+        assertRejected(
+            request(state = state(baseCurrency = "USD")),
+            PreTradeRejectionReason.CURRENCY_MISMATCH
+        )
+        assertRejected(
+            request(signal = signal(currency = "USD")),
+            PreTradeRejectionReason.CURRENCY_MISMATCH
+        )
+    }
+
+    @Test
+    fun rejectsStaleOrFutureMarketAndPortfolioValuationData() {
+        assertRejected(
+            request(state = state(latestPriceAt = now - 1_001)),
+            PreTradeRejectionReason.STALE_MARKET_DATA
+        )
+        assertRejected(
+            request(state = state(latestPriceAt = now + 1)),
+            PreTradeRejectionReason.INVALID_MARKET_DATA
+        )
+        assertRejected(
+            request(state = state(valuationAt = now - 1_001)),
+            PreTradeRejectionReason.STALE_PORTFOLIO_VALUATION
+        )
+        assertRejected(
+            request(state = state(valuationAt = now + 1)),
+            PreTradeRejectionReason.INVALID_PORTFOLIO_VALUATION
+        )
+    }
+
+
+    @Test
+    fun rejectsStaleSignalReferencePriceAndMissingEstimatedLoss() {
+        assertRejected(
+            request(signal = signal().copy(priceObservedAtEpochMillis = 8_500L)),
+            PreTradeRejectionReason.STALE_MARKET_DATA
+        )
+        assertRejected(
+            request(proposal = proposal(estimatedLoss = "0")),
+            PreTradeRejectionReason.INVALID_PROPOSAL
+        )
+    }
+
+    @Test
+    fun rejectsMarketOrLimitPriceOutsideConfiguredDeviation() {
+        assertRejected(
+            request(state = state(latestPrice = "101")),
+            PreTradeRejectionReason.PRICE_DEVIATION_EXCEEDED
+        )
+        assertRejected(
+            request(proposal = proposal(limitPrice = "101")),
+            PreTradeRejectionReason.PRICE_DEVIATION_EXCEEDED
+        )
+    }
+
+    @Test
+    fun rejectsOrderRiskAndExposureLimitsIndependently() {
+        assertRejected(
+            request(proposal = proposal(estimatedLoss = "101")),
+            PreTradeRejectionReason.TRADE_RISK_LIMIT_EXCEEDED
+        )
+        assertRejected(
+            request(proposal = proposal(orderValue = "1001")),
+            PreTradeRejectionReason.ORDER_EXPOSURE_LIMIT_EXCEEDED
+        )
+        assertRejected(
+            request(state = state(projectedInstrumentExposure = "1501")),
+            PreTradeRejectionReason.INSTRUMENT_EXPOSURE_LIMIT_EXCEEDED
+        )
+        assertRejected(
+            request(state = state(projectedPortfolioExposure = "6001")),
+            PreTradeRejectionReason.PORTFOLIO_EXPOSURE_LIMIT_EXCEEDED
+        )
+    }
+
+    @Test
+    fun rejectsDailyLossDrawdownAndOrderFrequencyLimits() {
+        assertRejected(
+            request(state = state(dailyLoss = "151"), proposal = proposal(estimatedLoss = "50")),
+            PreTradeRejectionReason.DAILY_LOSS_LIMIT_EXCEEDED
+        )
+        assertRejected(
+            request(state = state(drawdown = "0.101")),
+            PreTradeRejectionReason.DRAWDOWN_LIMIT_EXCEEDED
+        )
+        assertRejected(
+            request(state = state(orders = 5)),
+            PreTradeRejectionReason.ORDER_FREQUENCY_LIMIT_EXCEEDED
+        )
+    }
+
+    @Test
+    fun rejectsInsufficientCashAndInsufficientSellQuantity() {
+        assertRejected(
+            request(state = state(cash = "501")),
+            PreTradeRejectionReason.INSUFFICIENT_CASH
+        )
+        assertRejected(
+            request(
+                signal = signal(action = SignalAction.SELL),
+                proposal = proposal(side = ProposedOrderSide.SELL, quantity = "11")
+            ),
+            PreTradeRejectionReason.INSUFFICIENT_POSITION
+        )
+    }
+
+    @Test
+    fun rejectsMalformedNegativeAndInconsistentEvaluationInputs() {
+        assertRejected(
+            request(proposal = proposal(quantity = "0")),
+            PreTradeRejectionReason.INVALID_PROPOSAL
+        )
+        assertRejected(
+            request(proposal = proposal(orderValue = "-1")),
+            PreTradeRejectionReason.INVALID_PROPOSAL
+        )
+        assertRejected(
+            request(state = state(equity = "0")),
+            PreTradeRejectionReason.INVALID_PORTFOLIO_STATE
+        )
+        assertRejected(
+            request(evaluatedAt = riskSnapshot.evaluatedAtEpochMillis - 1),
+            PreTradeRejectionReason.INVALID_EVALUATION_TIME
+        )
+        assertRejected(
+            request(proposal = proposal(currency = "USD")),
+            PreTradeRejectionReason.CURRENCY_MISMATCH
+        )
+    }
+
+    @Test
+    fun returnsAllApplicableRejectionReasonsWithoutApprovingPartialChecks() {
+        val result = PreTradeRiskEvaluator.evaluate(
+            request(
+                state = state(killSwitch = true, marketOpen = false, cash = "0"),
+                proposal = proposal(orderValue = "1001", estimatedLoss = "101")
+            )
+        )
+
+        assertEquals(PreTradeDecisionStatus.REJECTED, result.status)
+        assertFalse(result.reasons.isEmpty())
+        assertTrue(result.reasons.contains(PreTradeRejectionReason.KILL_SWITCH_ACTIVE))
+        assertTrue(result.reasons.contains(PreTradeRejectionReason.MARKET_CLOSED))
+        assertTrue(result.reasons.contains(PreTradeRejectionReason.INSUFFICIENT_CASH))
+        assertTrue(result.reasons.contains(PreTradeRejectionReason.TRADE_RISK_LIMIT_EXCEEDED))
+        assertTrue(result.reasons.contains(PreTradeRejectionReason.ORDER_EXPOSURE_LIMIT_EXCEEDED))
+    }
+
+    private fun assertRejected(
+        request: PreTradeEvaluationRequest,
+        expectedReason: PreTradeRejectionReason
+    ) {
+        val result = PreTradeRiskEvaluator.evaluate(request)
+        assertEquals(PreTradeDecisionStatus.REJECTED, result.status)
+        assertTrue("Expected reason $expectedReason in ${result.reasons}", result.reasons.contains(expectedReason))
+    }
+
+    private fun bd(value: String) = BigDecimal(value)
+}

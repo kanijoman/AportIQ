@@ -98,3 +98,25 @@ No se fijan porcentajes universales para perfiles «conservador», «equilibrado
 La primera versión de ejecución debe permanecer bloqueada hasta que se definan y aprueben explícitamente las guardas globales y el perfil aplicable. Los umbrales de liquidez, frescura y desviación se concretarán por mercado/proveedor y horizonte; no se copiará un umbral EOD a una estrategia intradía.
 
 Esta entrega define el contrato de configuración. No implementa todavía el motor de riesgo, sizing, stop-loss, órdenes ni aprobación humana. Esos comportamientos requieren implementación y pruebas específicas siguiendo TDD.
+
+
+## Evaluación preoperación: primera capa de dominio (IP-14)
+
+`PreTradeRiskEvaluator` es una evaluación pura e independiente que recibe una señal validada, una instantánea versionada de riesgo, una propuesta inerte y una valoración puntual de cartera. Devuelve APPROVED o REJECTED con todos los motivos detectados y conserva el ID/versión del perfil aplicado. APPROVED significa únicamente que esta capa no ha detectado una infracción en los datos recibidos; **no autoriza, crea, reserva ni envía una orden**. La aprobación humana y el orquestador de ejecución siguen siendo pasos posteriores obligatorios.
+
+La primera implementación comprueba:
+- vigencia, identidad y ámbito de señal, cartera, instrumento y estrategia; correspondencia BUY/SELL;
+- kill switch y estado de sesión;
+- frescura de la señal, precio actual y valoración de cartera;
+- moneda y desviación de precio frente a la señal y el último precio observado;
+- presupuesto de pérdida estimada por operación, exposición por orden, instrumento y cartera;
+- pérdida diaria acumulada incluyendo la pérdida estimada de la propuesta, drawdown y frecuencia de órdenes;
+- efectivo disponible para BUY, incluidos costes estimados, y cantidad disponible para SELL.
+
+### Contrato de los datos de entrada
+
+Los importes de patrimonio, efectivo, exposición, nominal, costes y pérdida estimada se expresan en la moneda base del perfil/cartera. El componente que prepara la valoración debe convertirlos previamente con FX validado, incluir en `valuationAsOfEpochMillis` la antigüedad del dato más antiguo necesario (incluido FX), y calcular las exposiciones proyectadas **después** de incorporar la propuesta. No se aceptan importes ausentes ni una pérdida estimada nula. Los valores recibidos no se recalculan a partir del ledger dentro de este evaluador.
+
+### Límites de esta primera entrega
+
+Todavía no evalúa spread/volumen/liquidez, clasificación sectorial/clase de activo, órdenes duplicadas, conciliación con estado del broker, ni la calidad/licencia de la fuente FX. Tampoco persiste decisiones, reserva efectivo, solicita aprobación humana, genera órdenes o interactúa con brokers. Esos controles deberán añadirse antes de habilitar propuestas operables en paper/live. Cualquier integración posterior debe conservar el comportamiento fail-closed y mantener separadas evaluación, aprobación y ejecución.
