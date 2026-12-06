@@ -65,6 +65,27 @@ class AccountLedgerProjectorTest {
         assertEquals(0, projection.consolidated.positions.getValue("ABC").quantity.compareTo(d("1.5")))
     }
 
+    @Test fun reversingAccountAttributedBuyRestoresConsolidatedAndAccountProjections() {
+        val deposit = event(LedgerType.DEPOSIT, "100", 1, "deposit", account = "broker-a")
+        val buy = event(
+            LedgerType.BUY, "-22", 2, "buy", account = "broker-a",
+            instrument = "ABC", quantity = "2", price = "10", fee = "2"
+        )
+        val reversal = buy.copy(
+            occurredAtEpochMillis = 3,
+            id = "buy-reversal",
+            reversesEventId = "buy"
+        )
+
+        val projection = LedgerProjector.projectDetailed(listOf(deposit, buy, reversal))
+
+        assertEquals(0, projection.consolidated.cashByCurrency.getValue("EUR").compareTo(d("100")))
+        assertTrue(projection.consolidated.positions.isEmpty())
+        val account = projection.accounts.getValue("broker-a")
+        assertEquals(0, account.cashByCurrency.getValue("EUR").compareTo(d("100")))
+        assertTrue(account.positions.isEmpty())
+    }
+
     @Test fun rejectsBuyWithoutAccountAttribution() {
         val invalid = event(
             LedgerType.BUY, "-10", 2, "buy",
