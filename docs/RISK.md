@@ -27,3 +27,74 @@ Debe existir interruptor global y por cartera para impedir nuevas órdenes. Una 
 ## Perfiles
 
 Los perfiles de riesgo se expresan mediante parámetros cuantitativos, rangos permitidos y límites duros. Un objetivo de beneficio nunca justifica sobrepasar exposición o pérdida máxima.
+
+
+## Perfiles de riesgo: contrato funcional inicial (IP-14)
+
+### Separación de responsabilidades
+
+La configuración se divide en tres capas, evaluadas siempre en este orden:
+
+1. **Guardas globales de la aplicación:** límites duros y condiciones de seguridad comunes. No son editables por una estrategia ni pueden ampliarse desde un perfil.
+2. **Perfil de riesgo de cartera/estrategia:** límites elegidos para una cartera y una estrategia concretas. Puede ser más restrictivo que las guardas globales, nunca más permisivo.
+3. **Objetivos de estrategia:** objetivo de beneficio, horizonte y condiciones de salida. Son preferencias de la estrategia, no autorizaciones ni límites de seguridad.
+
+El resultado efectivo de cada control es el más restrictivo entre la guarda global y el perfil aplicable. La ausencia de una guarda global obligatoria, de un perfil válido o de un dato necesario produce rechazo, no un valor por defecto permisivo.
+
+### Parámetros del perfil
+
+Cada perfil debe tener ID estable, nombre, versión, estado (DRAFT, ACTIVE o DISABLED), ámbito (cartera y, opcionalmente, estrategia), moneda base, fecha de creación/activación y autor del cambio. La activación conserva una instantánea inmutable de los parámetros usados para evaluar cada propuesta.
+
+| Parámetro | Unidad y validación | Semántica |
+|---|---|---|
+| Presupuesto de riesgo por operación | Porcentaje del patrimonio neto, decimal entre 0 y 1 | Pérdida máxima estimada aceptable para una operación según el modelo de riesgo; no equivale al nominal de la orden. |
+| Exposición máxima por orden | Porcentaje del patrimonio neto y, cuando proceda, importe absoluto en moneda base; valores positivos | Limita el tamaño económico de una orden individual. |
+| Exposición máxima por instrumento | Porcentaje del patrimonio neto entre 0 y 1 | Limita la exposición agregada del instrumento tras la operación propuesta. |
+| Exposición máxima por clase/sector/divisa | Porcentaje del patrimonio neto entre 0 y 1 por dimensión | Limita concentraciones agregadas; solo se aplica cuando la clasificación y conversión están disponibles y son fiables. |
+| Exposición máxima de cartera | Porcentaje del patrimonio neto entre 0 y 1 | Limita la exposición agregada según la metodología declarada (bruta o neta); no se mezclan ambas definiciones. |
+| Pérdida diaria máxima | Porcentaje o importe en moneda base, positivo | Al alcanzarse, bloquea nuevas operaciones hasta el siguiente periodo y revisión definida. |
+| Drawdown máximo | Porcentaje entre 0 y 1, calculado desde un máximo histórico de patrimonio claramente definido | Al alcanzarse, bloquea nuevas operaciones y exige recuperación explícita/revisión; no se reinicia por cambiar de perfil. |
+| Antigüedad máxima de datos | Duración positiva por tipo de dato y horizonte | Umbral de frescura para precio, FX y demás observaciones necesarias. |
+| Desviación máxima de precio | Puntos básicos no negativos respecto a una referencia vigente y definida | Rechaza propuestas cuyo precio límite/estimado exceda la desviación permitida. |
+| Restricciones de liquidez | Volumen mínimo y spread máximo, con unidad/mercado explícitos | No se evalúa si el proveedor no ofrece datos comparables o fiables; en ese caso se bloquea. |
+| Frecuencia/rotación | Número máximo de órdenes y/o turnover por ventana temporal | Evita actividad excesiva; la ventana y el método de cómputo forman parte del perfil. |
+
+Los porcentajes se almacenan como decimales exactos (BigDecimal), nunca como Float/Double. Los importes deben incluir moneda y escala; las duraciones deben usar unidades explícitas. No se admiten NaN, infinito, valores negativos donde no procedan, ni conversiones implícitas de moneda.
+
+### Objetivos de beneficio y salida
+
+- El objetivo de beneficio se expresa como porcentaje o importe y debe indicar si se calcula bruto o neto de comisiones, spread, slippage y FX. Para evaluar si se ha alcanzado, la política inicial será neta de costes estimados.
+- Un objetivo de beneficio más alto no aumenta el presupuesto de riesgo, los límites de exposición, la pérdida diaria ni el drawdown permitido.
+- Un objetivo igual o inferior a los costes estimados no genera una señal de venta rentable; se informa como objetivo no viable, sin relajar controles.
+- Stop-loss, take-profit y trailing-stop, si se incorporan, son instrucciones de salida sujetas a validación independiente. No garantizan precio de ejecución ni sustituyen los límites de cartera.
+- La caída respecto al coste medio no constituye por sí misma una condición de compra ni permite ampliar el presupuesto de riesgo.
+
+### Guardas globales y estado seguro
+
+- Los límites globales se mantienen fuera del alcance de la estrategia y de los parámetros ordinarios del perfil. Cualquier cambio requiere una operación de configuración explícita, versionada y auditable.
+- El perfil puede reducir los límites globales. La validación rechaza cualquier valor que los supere, incluso si el perfil se etiqueta como «agresivo».
+- Mientras no exista una política global inicial aprobada y un perfil ACTIVE completo, la autorización de órdenes permanece deshabilitada. No se infieren límites a partir del nombre del perfil.
+- El modo de solo lectura y la gestión contable existente no dependen de que haya un perfil activo; esta política bloquea propuestas/órdenes, no la consulta ni el registro manual de operaciones históricas.
+- Un kill switch global o de cartera prevalece sobre cualquier perfil. Reactivarlo exige acción explícita y queda auditado.
+
+### Validación y evaluación
+
+La futura validación de dominio debe ser pura y determinista y comprobar, como mínimo:
+
+1. Identidad, versión de esquema, ámbito y estado válidos; perfiles desconocidos o versiones incompatibles se rechazan.
+2. Presencia de todos los parámetros obligatorios para el tipo de estrategia y horizonte.
+3. Unidades, moneda, precisión y rangos válidos; porcentajes dentro de [0, 1] y límites positivos donde corresponda.
+4. Ningún límite del perfil excede su guarda global; las restricciones agregadas son coherentes entre sí.
+5. Objetivos de beneficio separados de límites de riesgo y calculados con una convención de costes explícita.
+6. No activar ni evaluar una orden con perfil DISABLED/DRAFT, datos ausentes/obsoletos, exposición no calculable, FX requerido no disponible o estado de riesgo desconocido.
+7. La decisión registra perfil/versión, instantánea de cartera, datos usados, controles evaluados y motivos concretos de aceptación/rechazo.
+
+Los cambios de perfil crean una nueva versión; no reescriben la configuración histórica utilizada por señales o decisiones anteriores. Una evaluación en curso conserva la instantánea con la que empezó y debe repetirse si cambia materialmente el estado de cartera o el precio.
+
+### Valores iniciales y límites de esta decisión
+
+No se fijan porcentajes universales para perfiles «conservador», «equilibrado» o «agresivo» en esta fase: sin estrategia validada, horizonte, metodología de valoración y datos fiables, asignarlos sería arbitrario. Esos nombres podrán ser plantillas de interfaz, pero no tendrán significado cuantitativo implícito.
+
+La primera versión de ejecución debe permanecer bloqueada hasta que se definan y aprueben explícitamente las guardas globales y el perfil aplicable. Los umbrales de liquidez, frescura y desviación se concretarán por mercado/proveedor y horizonte; no se copiará un umbral EOD a una estrategia intradía.
+
+Esta entrega define el contrato de configuración. No implementa todavía el motor de riesgo, sizing, stop-loss, órdenes ni aprobación humana. Esos comportamientos requieren implementación y pruebas específicas siguiendo TDD.
