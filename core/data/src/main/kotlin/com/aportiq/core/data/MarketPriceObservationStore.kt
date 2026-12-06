@@ -179,7 +179,6 @@ abstract class MarketPriceObservationDatabase : RoomDatabase() {
  * does not fetch prices or choose providers; those concerns remain upstream.
  */
 class MarketPriceObservationRepository(private val dao: MarketPriceObservationDao) {
-    @Transaction
     suspend fun save(observations: List<MarketPriceObservation>) {
         if (observations.isEmpty()) return
         observations.forEach(::validate)
