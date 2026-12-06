@@ -124,10 +124,14 @@ class PortfolioReturnsCalculatorTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun timeWeightedReturnRejectsEqualOrDecreasingValuationTimestamps() {
+    fun timeWeightedReturnRejectsEqualValuationTimestamps() {
         PortfolioReturnsCalculator.calculateTwr(
             listOf(PortfolioValuation(10L, d("100")), PortfolioValuation(10L, d("110")))
         )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun timeWeightedReturnRejectsDecreasingValuationTimestamps() {
         PortfolioReturnsCalculator.calculateTwr(
             listOf(PortfolioValuation(11L, d("100")), PortfolioValuation(10L, d("110")))
         )
@@ -188,10 +192,21 @@ class PortfolioReturnsCalculatorTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun moneyWeightedReturnRejectsFlowAtOrAfterTerminalValuation() {
+    fun moneyWeightedReturnRejectsFlowAtTerminalValuation() {
         PortfolioReturnsCalculator.calculateMwr(
             cashFlows = listOf(
                 PortfolioCashFlow(d("100"), MILLIS_PER_YEAR, ExternalCashFlowType.DEPOSIT)
+            ),
+            terminalValue = d("110"),
+            terminalAtEpochMillis = MILLIS_PER_YEAR
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun moneyWeightedReturnRejectsFlowAfterTerminalValuation() {
+        PortfolioReturnsCalculator.calculateMwr(
+            cashFlows = listOf(
+                PortfolioCashFlow(d("100"), MILLIS_PER_YEAR + 1, ExternalCashFlowType.DEPOSIT)
             ),
             terminalValue = d("110"),
             terminalAtEpochMillis = MILLIS_PER_YEAR
