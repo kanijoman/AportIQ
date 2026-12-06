@@ -177,7 +177,8 @@ class LedgerProjectorTest {
 
     @Test fun reversingPartialSaleRestoresQuantityAverageCostAndCashExactly() {
         val deposit = LedgerEvent(
-            LedgerType.DEPOSIT, "EUR", d("500"), occurredAtEpochMillis = 1, id = "deposit"
+            LedgerType.DEPOSIT, "EUR", d("500"), occurredAtEpochMillis = 1, id = "deposit",
+            brokerAccountId = "broker-a", accountAttribution = AccountAttribution.ACCOUNT
         )
         val buy = LedgerEvent(
             LedgerType.BUY, "EUR", d("-303"), "ABC", d("3"), d("100"), d("3"),
