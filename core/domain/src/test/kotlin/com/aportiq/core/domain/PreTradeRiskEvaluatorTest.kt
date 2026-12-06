@@ -228,6 +228,19 @@ class PreTradeRiskEvaluatorTest {
         )
     }
 
+
+    @Test
+    fun rejectsStaleSignalReferencePriceAndMissingEstimatedLoss() {
+        assertRejected(
+            request(signal = signal().copy(priceObservedAtEpochMillis = 8_500L)),
+            PreTradeRejectionReason.STALE_MARKET_DATA
+        )
+        assertRejected(
+            request(proposal = proposal(estimatedLoss = "0")),
+            PreTradeRejectionReason.INVALID_PROPOSAL
+        )
+    }
+
     @Test
     fun rejectsMarketOrLimitPriceOutsideConfiguredDeviation() {
         assertRejected(
