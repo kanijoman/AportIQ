@@ -104,13 +104,15 @@ class EcbFxProvider(
         // earlier point-in-time valuation.
         val receivedAt = nowEpochMillis()
         require(receivedAt >= 0) { "Invalid ingestion timestamp" }
-        return parseCsv(csv, receivedAt, normalizedCurrencies)
+        return parseCsv(csv, receivedAt, normalizedCurrencies, startDate, endDate)
     }
 
     private fun parseCsv(
         csv: String,
         fallbackReceivedAt: Long,
-        requestedCurrencies: Set<String>
+        requestedCurrencies: Set<String>,
+        startDate: LocalDate,
+        endDate: LocalDate
     ): List<FxObservation> {
         val lines = csv.lineSequence().filter { it.isNotBlank() }.toList()
         if (lines.isEmpty()) return emptyList()
@@ -146,6 +148,9 @@ class EcbFxProvider(
                 LocalDate.parse(value("TIME_PERIOD"))
             } catch (error: DateTimeParseException) {
                 throw EcbFxProviderException("Invalid ECB observation date in row ${rowIndex + 2}", error)
+            }
+            if (period < startDate || period > endDate) {
+                throw EcbFxProviderException("ECB observation date $period is outside requested window [$startDate, $endDate]")
             }
             val rawRate = value("OBS_VALUE")
             if (rawRate.isEmpty()) return@forEachIndexed
