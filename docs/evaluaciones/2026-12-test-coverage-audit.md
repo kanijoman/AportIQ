@@ -17,7 +17,7 @@
 
 ## Cambios de esta entrega
 
-Se añadieron tres tests de caracterización a `MarketPriceObservationSyncTest` (PR #81), cinco a `EcbFxSyncTest` (PR #82) y dos a `LedgerProjectorTest` (lote actual):
+Se añadieron tres tests de caracterización a `MarketPriceObservationSyncTest` (PR #81), cinco a `EcbFxSyncTest` (PR #82), dos a `LedgerProjectorTest` (PR #83) y cuatro a `AccountLedgerProjectorTest` (lote actual):
 
 1. Una excepción retryable termina exactamente en `maxAttempts`, con una espera entre intentos y sin persistencia.
 2. Una observación cuyo timestamp de mercado es posterior al instante de recepción actual se rechaza antes de escribir.
@@ -28,7 +28,7 @@ Son tests exclusivamente de comportamiento ya implementado: no se modifica códi
 ## Pendiente de auditoría
 
 - Completar matriz de casos límite del parser CSV ECB (filas vacías, comillas/escapes y observaciones fuera del periodo solicitado).
-- Completar revisión de invariantes del ledger y transferencias con casos combinatorios; los IDs duplicados y las reversiones retroactivas ya quedan cubiertos.
+- Completar revisión de invariantes del ledger y transferencias con casos combinatorios; ya se cubren IDs duplicados, reversiones retroactivas y límites de corrección de transferencias.
 - Verificar migraciones Room en dispositivo/emulador compatible; el workflow nightly sigue pospuesto y no se considera sustituido por Robolectric.
 - Revisar workers y política de reintentos de FX, incluyendo errores retryable/no retryable.
 

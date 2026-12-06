@@ -249,6 +249,55 @@ class AccountLedgerProjectorTest {
         )) }
     }
 
+
+    @Test fun rejectsTransferCorrectionWithUnknownOriginalTransfer() {
+        val correctionOut = event(LedgerType.TRANSFER_OUT, "-40", 3, "correction-out", "broker-b",
+            transferId = "correction", reversesTransferId = "missing")
+        val correctionIn = event(LedgerType.TRANSFER_IN, "40", 3, "correction-in", "broker-a",
+            transferId = "correction", reversesTransferId = "missing")
+        assertLedgerRejected { LedgerProjector.project(listOf(correctionOut, correctionIn)) }
+    }
+
+    @Test fun rejectsTransferCorrectionThatTargetsAnotherCorrection() {
+        val originalOut = event(LedgerType.TRANSFER_OUT, "-40", 2, "original-out", "broker-a", transferId = "original")
+        val originalIn = event(LedgerType.TRANSFER_IN, "40", 2, "original-in", "broker-b", transferId = "original")
+        val firstOut = event(LedgerType.TRANSFER_OUT, "-40", 3, "first-out", "broker-b",
+            transferId = "correction-1", reversesTransferId = "original")
+        val firstIn = event(LedgerType.TRANSFER_IN, "40", 3, "first-in", "broker-a",
+            transferId = "correction-1", reversesTransferId = "original")
+        val secondOut = event(LedgerType.TRANSFER_OUT, "-40", 4, "second-out", "broker-a",
+            transferId = "correction-2", reversesTransferId = "correction-1")
+        val secondIn = event(LedgerType.TRANSFER_IN, "40", 4, "second-in", "broker-b",
+            transferId = "correction-2", reversesTransferId = "correction-1")
+        assertLedgerRejected {
+            LedgerProjector.project(listOf(originalOut, originalIn, firstOut, firstIn, secondOut, secondIn))
+        }
+    }
+
+    @Test fun rejectsTransferCorrectionLegsWithDifferentOriginalTargets() {
+        val originalOut = event(LedgerType.TRANSFER_OUT, "-40", 2, "original-out", "broker-a", transferId = "original")
+        val originalIn = event(LedgerType.TRANSFER_IN, "40", 2, "original-in", "broker-b", transferId = "original")
+        val correctionOut = event(LedgerType.TRANSFER_OUT, "-40", 3, "correction-out", "broker-b",
+            transferId = "correction", reversesTransferId = "original")
+        val correctionIn = event(LedgerType.TRANSFER_IN, "40", 3, "correction-in", "broker-a",
+            transferId = "correction", reversesTransferId = "another-transfer")
+        assertLedgerRejected {
+            LedgerProjector.project(listOf(originalOut, originalIn, correctionOut, correctionIn))
+        }
+    }
+
+    @Test fun rejectsTransferCorrectionThatPredatesOriginalTransfer() {
+        val originalOut = event(LedgerType.TRANSFER_OUT, "-40", 10, "original-out", "broker-a", transferId = "original")
+        val originalIn = event(LedgerType.TRANSFER_IN, "40", 10, "original-in", "broker-b", transferId = "original")
+        val correctionOut = event(LedgerType.TRANSFER_OUT, "-40", 9, "correction-out", "broker-b",
+            transferId = "correction", reversesTransferId = "original")
+        val correctionIn = event(LedgerType.TRANSFER_IN, "40", 9, "correction-in", "broker-a",
+            transferId = "correction", reversesTransferId = "original")
+        assertLedgerRejected {
+            LedgerProjector.project(listOf(originalOut, originalIn, correctionOut, correctionIn))
+        }
+    }
+
     private fun assertLedgerRejected(block: () -> Unit) {
         try {
             block()
