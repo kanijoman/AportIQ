@@ -1,7 +1,7 @@
 # Auditoría retrospectiva de tests — IP-53
 
 **Fecha:** 2026-12-06  
-**Base auditada:** `main` tras integrar PR #92  
+**Base auditada:** `main` tras integrar PR #99  
 **Alcance de las entregas integradas:** límites de reintento y validación de procedencia en precios EOD; parser CSV ECB; invariantes del ledger y transferencias; validación de ventana temporal FX en ECB/Frankfurter; clasificación de reintentos/cancelación del worker FX; y preservación de operaciones legacy en migraciones Room.
 
 ## Inventario revisado
@@ -16,6 +16,8 @@
 | Precios EOD | `MarketPriceObservationRepositoryTest`, `MarketPriceObservationSyncTest` | Se cubren agotamiento de reintentos, rechazo de observación futura y validación de procedencia del proveedor. |
 
 ## Cambios de esta auditoría
+
+- PR en preparación (lote 2): añade caracterización de límites TWR/MWR no cubiertos por la suite actual y reconstrucción exacta de posición/coste/efectivo al revertir una venta parcial. No cambia producción.
 
 Se añadieron tests de caracterización exclusivamente sobre comportamiento ya implementado:
 
@@ -45,7 +47,7 @@ La validación de la ventana solicitada se ha separado de la validación point-i
 
 ## Pendiente de auditoría
 
-- Completar la revisión combinatoria de invariantes del ledger y transferencias; ya se cubren IDs duplicados, reversiones retroactivas, límites de corrección de transferencias, reversión de una compra atribuida a cuenta y rechazo de reversiones que cambian de cuenta.
+- Completar la revisión combinatoria restante de invariantes del ledger y transferencias; ya se cubren IDs duplicados, reversiones retroactivas, límites de corrección de transferencias, reversión de compras/ventas y rechazo de reversiones que cambian de cuenta.
 - PR #93 caracteriza la atomicidad de `appendValidatedTransfer`: un trigger SQLite fuerza el fallo del segundo INSERT después de insertar la pata saliente y el test verifica que la transacción revierte también esa primera pata. La prueba usa Robolectric; no sustituye la ejecución instrumentada real.
 - Ejecutar en dispositivo/emulador los tests instrumentados de persistencia y migración cuando se resuelva el nightly (#48). El CI rápido no ejecuta esos tests.
 - Evaluar explícitamente la cancelación mientras una conexión HTTP bloqueante real está en curso. Los tests actuales prueban propagación de cancelación desde la frontera del proveedor, pero no afirman que `HttpURLConnection` sea interrumpible.
