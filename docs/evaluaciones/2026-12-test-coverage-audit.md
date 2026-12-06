@@ -44,7 +44,7 @@ La validación de la ventana solicitada se ha separado de la validación point-i
 
 ## Pendiente de auditoría
 
-- Completar la revisión combinatoria de invariantes del ledger y transferencias; ya se cubren IDs duplicados, reversiones retroactivas, límites de corrección de transferencias reversión de una compra atribuida a cuenta y rechazo de reversiones que cambian de cuenta.
+- Completar la revisión combinatoria de invariantes del ledger y transferencias; ya se cubren IDs duplicados, reversiones retroactivas, límites de corrección de transferencias, reversión de una compra atribuida a cuenta y rechazo de reversiones que cambian de cuenta.
 - Verificar migraciones Room en dispositivo/emulador compatible; el workflow nightly sigue pospuesto y no se considera sustituido por Robolectric.
 - Evaluar explícitamente la cancelación mientras una conexión HTTP bloqueante real está en curso. Los tests actuales prueban propagación de cancelación desde la frontera del proveedor, pero no afirman que `HttpURLConnection` sea interrumpible.
 - Revisar la integridad y reconstrucción de proyecciones persistidas con casos de concurrencia y datos históricos, si la inspección de DAOs descubre huecos concretos.
