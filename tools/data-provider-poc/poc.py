@@ -87,8 +87,14 @@ def compare_bars(all_bars, universe):
             left, right = eodhd[date], twelve[date]
             expected_currency = instrument.get("currency", "")
             expected_mic = instrument.get("mic", "")
-            # Twelve Data returns MIC metadata; EODHD's mapping is explicit in the CSV.
+            # Validate any provider-supplied metadata symmetrically. EODHD's
+            # endpoint may omit these fields; an absent value is not proof of a
+            # mismatch, while an explicit contradiction must never be compared.
+            if expected_currency and left.get("currency") and left.get("currency") != expected_currency:
+                continue
             if expected_currency and right.get("currency") != expected_currency:
+                continue
+            if expected_mic and left.get("mic") and left.get("mic") != expected_mic:
                 continue
             if expected_mic and right.get("mic") != expected_mic:
                 continue
