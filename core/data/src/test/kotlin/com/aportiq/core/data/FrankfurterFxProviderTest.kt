@@ -94,6 +94,48 @@ class FrankfurterFxProviderTest {
         }
     }
 
+
+
+    @Test
+    fun rejectsFrankfurterObservationsBeforeStartAndAfterEndOfRequestedWindow() {
+        val start = LocalDate.parse("2024-01-02")
+        val end = LocalDate.parse("2024-01-04")
+        val beforeStart = FrankfurterFxProvider(
+            FakeTransport("$header\\n2024-01-01,EUR,USD,1.09")
+        ) { receivedAt }
+        val afterEnd = FrankfurterFxProvider(
+            FakeTransport("$header\\n2024-01-05,EUR,USD,1.09")
+        ) { receivedAt }
+
+        listOf(beforeStart, afterEnd).forEach { provider ->
+            try {
+                provider.fetchDailyReferenceRates(setOf("USD"), start, end)
+                throw AssertionError("Expected observation outside requested date window to fail")
+            } catch (_: FrankfurterFxProviderException) {
+                // Expected: the entire provider response must be rejected.
+            }
+        }
+    }
+
+    @Test
+    fun acceptsFrankfurterObservationsOnBothRequestedDateWindowBoundaries() {
+        val provider = FrankfurterFxProvider(
+            FakeTransport(
+                "$header\\n2024-01-02,EUR,USD,1.09\\n2024-01-04,EUR,GBP,0.86"
+            )
+        ) { receivedAt }
+
+        val result = provider.fetchDailyReferenceRates(
+            setOf("USD", "GBP"),
+            LocalDate.parse("2024-01-02"),
+            LocalDate.parse("2024-01-04")
+        )
+
+        assertEquals(2, result.size)
+        assertTrue(result.any { it.observedAtEpochMillis == LocalDate.parse("2024-01-02").atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli() })
+        assertTrue(result.any { it.observedAtEpochMillis == LocalDate.parse("2024-01-04").atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli() })
+    }
+
     @Test
     fun validatesRequestBeforeCallingTransport() {
         val transport = FakeTransport(header)
