@@ -47,6 +47,6 @@ La validación de la ventana solicitada se ha separado de la validación point-i
 - Completar matriz de casos límite del parser CSV ECB (filas vacías y campos entrecomillados sin cierre quedan cubiertos en PR #86). La validación de la ventana solicitada se implementa en IP-54 (#85), con tests de ambos proveedores y de persistencia atómica.
 - Completar revisión de invariantes del ledger y transferencias con casos combinatorios; ya se cubren IDs duplicados, reversiones retroactivas y límites de corrección de transferencias.
 - Verificar migraciones Room en dispositivo/emulador compatible; el workflow nightly sigue pospuesto y no se considera sustituido por Robolectric.
-- Completar la revisión de workers FX con casos de integración de fallback a nivel worker y cancelación durante una operación de red; la clasificación retryable/no retryable y la propagación de cancelación quedan caracterizadas en este lote. La selección de fallback ya tiene cobertura unitaria en `FallbackFxRateProviderTest`.
+- Completar la revisión de workers FX con casos de integración de fallback a nivel worker y cancelación en la frontera de ejecución del worker; la clasificación retryable/no retryable y la propagación de cancelación quedan caracterizadas en este lote. La selección de fallback ya tiene cobertura unitaria en `FallbackFxRateProviderTest`.
 
 No se declara cobertura completa del repositorio ni se usa porcentaje global como criterio de calidad.
