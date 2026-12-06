@@ -102,6 +102,27 @@ class PortfolioReturnsCalculatorTest {
         )
     }
 
+
+    @Test
+    fun moneyWeightedReturnIsInvariantToCashFlowScale() {
+        val scales = listOf("0.000000000001", "1", "1000000000000000000000000000000")
+
+        scales.forEach { scale ->
+            val result = PortfolioReturnsCalculator.calculateMwr(
+                cashFlows = listOf(
+                    PortfolioCashFlow(d(scale), 0L, ExternalCashFlowType.DEPOSIT)
+                ),
+                terminalValue = d(scale).multiply(d("1.10")),
+                terminalAtEpochMillis = MILLIS_PER_YEAR
+            )
+
+            assertTrue(
+                "Expected 10% for cash-flow scale $scale, got $result",
+                result.subtract(d("0.10")).abs() < d("0.000000001")
+            )
+        }
+    }
+
     private companion object {
         const val MILLIS_PER_YEAR = 365L * 24L * 60L * 60L * 1000L
     }
