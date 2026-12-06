@@ -45,7 +45,7 @@ La validación de la ventana solicitada se ha separado de la validación point-i
 ## Pendiente de auditoría
 
 - Completar la revisión combinatoria de invariantes del ledger y transferencias; ya se cubren IDs duplicados, reversiones retroactivas, límites de corrección de transferencias, reversión de una compra atribuida a cuenta y rechazo de reversiones que cambian de cuenta.
-- Ampliar la caracterización de migración v1→v2 para preservar operaciones BUY con instrumento, cantidad, precio, comisión e importe; la ejecución instrumentada en dispositivo/emulador sigue pendiente porque el workflow nightly está pospuesto y Robolectric no la sustituye.
+- PR #92 amplía la caracterización de migración v1→v2: preserva los campos de una compra legacy y verifica además su efecto en efectivo consolidado/legacy y en la posición reconstruida (cantidad y coste medio con comisión). La ejecución instrumentada en dispositivo/emulador sigue pendiente porque el workflow nightly está pospuesto y Robolectric no la sustituye.
 - Evaluar explícitamente la cancelación mientras una conexión HTTP bloqueante real está en curso. Los tests actuales prueban propagación de cancelación desde la frontera del proveedor, pero no afirman que `HttpURLConnection` sea interrumpible.
 - Revisar la integridad y reconstrucción de proyecciones persistidas con casos de concurrencia y datos históricos, si la inspección de DAOs descubre huecos concretos.
 
