@@ -1,8 +1,8 @@
 package com.aportiq.core.domain
 
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
-import kotlin.math.abs
 import kotlin.math.pow
 
 /**
@@ -116,9 +116,12 @@ object PortfolioReturnsCalculator {
         require(signChanges == 1) { "MWR cash flows must have exactly one sign change" }
 
         val origin = aggregated.first().first
+        // Normalize before converting to Double: the NPV solver must not depend
+        // on the absolute currency scale (which can underflow or overflow).
+        val amountScale = aggregated.maxOf { (_, amount) -> amount.abs() }
         val flows = aggregated.map { (timestamp, amount) ->
             val years = (timestamp - origin) / MILLIS_PER_DAY / DAYS_PER_YEAR
-            years to amount.toDouble()
+            years to amount.divide(amountScale, MathContext.DECIMAL128).toDouble()
         }
 
         fun npv(rate: Double): Double = flows.sumOf { (years, amount) ->
@@ -129,18 +132,27 @@ object PortfolioReturnsCalculator {
         var high = 1.0
         var lowValue = npv(low)
         var highValue = npv(high)
-        while (lowValue * highValue > 0.0 && high < 1_000_000.0) {
+        while (lowValue.isFinite() && highValue.isFinite() &&
+            (lowValue < 0.0) == (highValue < 0.0) && high < 1_000_000.0
+        ) {
             high = high * 2.0 + 1.0
             highValue = npv(high)
         }
-        require(lowValue.isFinite() && highValue.isFinite() && lowValue * highValue <= 0.0) {
+        require(
+            lowValue.isFinite() && highValue.isFinite() &&
+                (lowValue < 0.0) != (highValue < 0.0)
+        ) {
             "Unable to bracket a valid MWR for the supplied cash flows"
         }
 
         repeat(SOLVER_ITERATIONS) {
             val middle = (low + high) / 2.0
             val middleValue = npv(middle)
-            if (abs(middleValue) < 1e-10 || high - low < 1e-13) {
+            if (!middleValue.isFinite()) {
+                high = middle
+                continue
+            }
+            if (high - low < 1e-13) {
                 return BigDecimal.valueOf(middle).setScale(RETURN_SCALE, roundingMode).stripTrailingZeros()
             }
             if ((lowValue < 0.0) == (middleValue < 0.0)) {
