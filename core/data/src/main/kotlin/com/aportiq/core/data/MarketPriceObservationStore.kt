@@ -11,7 +11,6 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.Transaction
 import com.aportiq.core.domain.MarketPriceBasis
 import com.aportiq.core.domain.MarketPriceObservation
 import java.math.BigDecimal
@@ -58,8 +57,64 @@ data class MarketPriceObservationEntity(
 
 @Dao
 interface MarketPriceObservationDao {
+    @Query("""
+        SELECT * FROM market_price_observations
+        WHERE instrumentId = :instrumentId
+          AND currency = :currency
+          AND observedAtEpochMillis = :observedAtEpochMillis
+          AND receivedAtEpochMillis = :receivedAtEpochMillis
+          AND source = :source
+          AND basis = :basis
+        LIMIT 1
+    """)
+    suspend fun findByIdentity(
+        instrumentId: String,
+        currency: String,
+        observedAtEpochMillis: Long,
+        receivedAtEpochMillis: Long,
+        source: String,
+        basis: String
+    ): MarketPriceObservationEntity?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertAll(observations: List<MarketPriceObservationEntity>)
+    suspend fun insert(observation: MarketPriceObservationEntity)
+
+    /**
+     * Identical replays are harmless, but an existing identity must never
+     * silently hide a contradictory payload. The transaction also prevents
+     * concurrent writers from bypassing the identity check.
+     */
+    @androidx.room.Transaction
+    suspend fun insertAll(observations: List<MarketPriceObservationEntity>) {
+        observations.forEach { observation ->
+            val existing = findByIdentity(
+                observation.instrumentId,
+                observation.currency,
+                observation.observedAtEpochMillis,
+                observation.receivedAtEpochMillis,
+                observation.source,
+                observation.basis
+            )
+            if (existing != null) {
+                require(existing == observation) {
+                    "Conflicting market price payload for an existing observation identity"
+                }
+            } else {
+                insert(observation)
+                val persisted = findByIdentity(
+                    observation.instrumentId,
+                    observation.currency,
+                    observation.observedAtEpochMillis,
+                    observation.receivedAtEpochMillis,
+                    observation.source,
+                    observation.basis
+                )
+                require(persisted == observation) {
+                    "Conflicting market price payload for an existing observation identity"
+                }
+            }
+        }
+    }
 
     /**
      * Returns the newest eligible market observation per instrument/currency/
