@@ -35,7 +35,7 @@ La validación de la ventana solicitada se ha separado de la validación point-i
 
 ## Pendiente de auditoría
 
-- Completar matriz de casos límite del parser CSV ECB (filas vacías y campos entrecomillados sin cierre quedan cubiertos en PR #86). La ventana de fechas solicitada no se valida contra cada fila: defecto separado registrado en IP-54 (#85).
+- Completar matriz de casos límite del parser CSV ECB (filas vacías y campos entrecomillados sin cierre quedan cubiertos en PR #86). La validación de la ventana solicitada se implementa en IP-54 (#85), con tests de ambos proveedores y de persistencia atómica.
 - Completar revisión de invariantes del ledger y transferencias con casos combinatorios; ya se cubren IDs duplicados, reversiones retroactivas y límites de corrección de transferencias.
 - Verificar migraciones Room en dispositivo/emulador compatible; el workflow nightly sigue pospuesto y no se considera sustituido por Robolectric.
 - Revisar workers y política de reintentos de FX, incluyendo errores retryable/no retryable; ya existe cobertura del worker para fallo transitorio (Retry) y payload inválido (Failure), pero falta una revisión exhaustiva de fallback/cancelación.
