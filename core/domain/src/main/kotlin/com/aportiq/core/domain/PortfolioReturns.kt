@@ -150,12 +150,9 @@ object PortfolioReturnsCalculator {
             val middleValue = npv(middle)
             if (!middleValue.isFinite()) {
                 high = middle
-                continue
-            }
-            if (high - low < 1e-13) {
+            } else if (high - low < 1e-13) {
                 return BigDecimal.valueOf(middle).setScale(RETURN_SCALE, roundingMode).stripTrailingZeros()
-            }
-            if ((lowValue < 0.0) == (middleValue < 0.0)) {
+            } else if ((lowValue < 0.0) == (middleValue < 0.0)) {
                 low = middle
                 lowValue = middleValue
             } else {
