@@ -1,0 +1,35 @@
+# Auditoría retrospectiva de tests — IP-53
+
+**Fecha:** 2026-12-06  
+**Base auditada:** `main` tras integrar PR #79  
+**Alcance de esta entrega:** límites de reintento y validación de procedencia en la coordinación EOD de precios.
+
+## Inventario revisado
+
+| Área | Tests existentes observados | Resultado de esta revisión |
+|---|---|---|
+| Rendimiento de cartera | `PortfolioPerformanceCalculatorTest` | Ya cubre P&L, comisiones, flujos y FX histórico/frescura. No duplicar en este lote. |
+| TWR/MWR | `PortfolioReturnsCalculatorTest` | Casos manuales, flujos y escalas; ampliado en PR #79. |
+| Ledger | `LedgerProjectorTest`, `AccountLedgerProjectorTest`, `LedgerMultiCurrencyReconciliationTest` | Cobertura funcional existente; auditoría más profunda separada. |
+| Room / migraciones | `PortfolioRepositoryTest`, `PortfolioDatabaseMigrationTest` y pruebas instrumentadas | Hay cobertura de persistencia y migración; la ejecución instrumentada depende de resolver el entorno nightly pospuesto. |
+| FX | `FxObservationRepositoryTest`, `EcbFxSyncTest`, `DailyFxRateProviderSyncTest` y `EcbFxSyncWorkerTest` | Persistencia, revisiones y sincronización tienen tests. La matriz exhaustiva del parser ECB queda pendiente. |
+| Precios EOD | `MarketPriceObservationRepositoryTest`, `MarketPriceObservationSyncTest` | Se detectaron huecos concretos en agotamiento de reintentos, rechazo de observación futura y validación de procedencia del proveedor. |
+
+## Cambios de esta entrega
+
+Se añaden tres tests de caracterización a `MarketPriceObservationSyncTest`:
+
+1. Una excepción retryable termina exactamente en `maxAttempts`, con una espera entre intentos y sin persistencia.
+2. Una observación cuyo timestamp de mercado es posterior al instante de recepción actual se rechaza antes de escribir.
+3. Una observación atribuida a un proveedor distinto del solicitado se rechaza antes de escribir.
+
+Son tests exclusivamente de comportamiento ya implementado: no se modifica código de producción. Por ello no se espera una fase RED que revele un defecto; el objetivo es cerrar huecos de regresión en validaciones existentes y comprobar que el comportamiento actual permanece GREEN.
+
+## Pendiente de auditoría
+
+- Completar matriz de casos límite del parser CSV ECB (dimensiones, fechas, duplicados, filas vacías, comillas y observaciones fuera de rango).
+- Revisar reglas de validación del ledger y transferencias con casos combinatorios y propiedades/invariantes.
+- Verificar migraciones Room en dispositivo/emulador compatible; el workflow nightly sigue pospuesto y no se considera sustituido por Robolectric.
+- Revisar workers y política de reintentos de FX, incluyendo errores retryable/no retryable.
+
+No se declara cobertura completa del repositorio ni se usa porcentaje global como criterio de calidad.
