@@ -167,6 +167,56 @@ class MarketPriceObservationSyncTest {
         assertEquals(original, repository.observationsAsOf("provider-a", 120, 30).single())
     }
 
+    @Test
+    fun retryableProviderFailureStopsAtConfiguredMaximumAttempts() = runBlocking {
+        var attempts = 0
+        var waits = 0
+        val provider = object : MarketPriceDataProvider {
+            override val sourceId = "provider-a"
+            override suspend fun fetch(request: MarketPriceSyncRequest): List<MarketPriceObservation> {
+                attempts++
+                throw MarketPriceProviderException("temporary outage", retryable = true)
+            }
+        }
+        val sync = MarketPriceObservationSync(
+            provider = provider,
+            repository = repository,
+            nowEpochMillis = { 120 },
+            maxAttempts = 3,
+            waitBeforeRetry = { waits++ }
+        )
+
+        assertThrows(MarketPriceProviderException::class.java) {
+            runBlocking { sync.sync(setOf("ABC"), 90, 105) }
+        }
+        assertEquals(3, attempts)
+        assertEquals(2, waits)
+        assertTrue(repository.observationsAsOf("provider-a", 120, 30).isEmpty())
+    }
+
+    @Test
+    fun rejectsFutureMarketObservationBeforePersistingBatch() = runBlocking {
+        val future = observation(observedAt = 130, receivedAt = 135)
+        val sync = syncWith(providerResult = listOf(future))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { sync.sync(setOf("ABC"), 90, 140) }
+        }
+        assertTrue(repository.observationsAsOf("provider-a", 140, 100).isEmpty())
+    }
+
+    @Test
+    fun rejectsObservationFromDifferentProviderBeforePersistingBatch() = runBlocking {
+        val foreign = observation(source = "provider-b", observedAt = 100, receivedAt = 110)
+        val sync = syncWith(providerResult = listOf(foreign))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { sync.sync(setOf("ABC"), 90, 105) }
+        }
+        assertTrue(repository.observationsAsOf("provider-a", 120, 30).isEmpty())
+        assertTrue(repository.observationsAsOf("provider-b", 120, 30).isEmpty())
+    }
+
     private fun syncWith(
         providerResult: List<MarketPriceObservation>
     ): MarketPriceObservationSync {
