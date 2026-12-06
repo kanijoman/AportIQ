@@ -86,6 +86,27 @@ class AccountLedgerProjectorTest {
         assertTrue(account.positions.isEmpty())
     }
 
+    @Test fun rejectsTradeReversalAttributedToAnotherBrokerAccount() {
+        val original = event(
+            LedgerType.BUY, "-22", 2, "buy", account = "broker-a",
+            instrument = "ABC", quantity = "2", price = "10", fee = "2"
+        )
+        val reversal = original.copy(
+            occurredAtEpochMillis = 3,
+            id = "buy-reversal",
+            reversesEventId = "buy",
+            brokerAccountId = "broker-b"
+        )
+
+        assertLedgerRejected {
+            LedgerProjector.projectDetailed(listOf(
+                event(LedgerType.DEPOSIT, "100", 1, "deposit", account = "broker-a"),
+                original,
+                reversal
+            ))
+        }
+    }
+
     @Test fun rejectsBuyWithoutAccountAttribution() {
         val invalid = event(
             LedgerType.BUY, "-10", 2, "buy",
