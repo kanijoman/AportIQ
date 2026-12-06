@@ -219,7 +219,7 @@ class PreTradeRiskEvaluatorTest {
             PreTradeRejectionReason.INVALID_MARKET_DATA
         )
         assertRejected(
-            request(state = state(valuationAt = now - 3_600_001)),
+            request(state = state(valuationAt = now - 1_001)),
             PreTradeRejectionReason.STALE_PORTFOLIO_VALUATION
         )
         assertRejected(
