@@ -202,7 +202,7 @@ class EcbFxSyncWorkerTest {
             error
         }
 
-        assertEquals(cancellation.message, thrown.message)
+        assertEquals(cancellation.message, thrown?.message)
         assertEquals(0, database.fxObservationDao().count())
     }
 }
