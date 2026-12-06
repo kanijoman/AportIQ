@@ -102,6 +102,7 @@ class EcbFxSyncWorkerTest {
         assertEquals("EcbFxProviderException", result.outputData.getString("error_type"))
         assertEquals(0, database.fxObservationDao().count())
     }
+
     @Test
     fun retriesTransientFrankfurterAndIoFailuresButNotPermanentFailures() {
         assertTrue(EcbFxWorkPolicy.shouldRetry(FrankfurterFxProviderException("Frankfurter unavailable", retryable = true)))
@@ -111,7 +112,7 @@ class EcbFxSyncWorkerTest {
     }
 
     @Test
-    fun cancellationIsPropagatedInsteadOfConvertedToAWorkResult() {
+    fun cancellationIsPropagatedInsteadOfConvertedToAWorkResult() = runBlocking {
         val cancellation = CancellationException("Worker stopped")
         val worker = worker(EcbFxTransport { error("Transport must not be called") }).apply {
             syncFactory = { throw cancellation }
@@ -128,5 +129,4 @@ class EcbFxSyncWorkerTest {
         assertSame(cancellation, thrown)
         assertEquals(0, database.fxObservationDao().count())
     }
-
 }
