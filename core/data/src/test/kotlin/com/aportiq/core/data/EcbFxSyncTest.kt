@@ -168,4 +168,58 @@ class EcbFxSyncTest {
         assertEquals(2, database.fxObservationDao().count())
     }
 
+
+    @Test
+    fun rejectsRowsWithUnexpectedEcbSeriesDimensions() = runBlocking {
+        val csv = listOf(header, "M,USD,EUR,SP00,A,2024-01-02,1.0912").joinToString("\n")
+        assertThrows(EcbFxProviderException::class.java) {
+            runBlocking { syncFor(csv).sync(setOf("USD"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-05")) }
+        }
+        assertEquals(0, database.fxObservationDao().count())
+    }
+
+    @Test
+    fun rejectsUnrequestedCurrencyInProviderResponse() = runBlocking {
+        val csv = listOf(header, "D,JPY,EUR,SP00,A,2024-01-02,158.12").joinToString("\n")
+        assertThrows(EcbFxProviderException::class.java) {
+            runBlocking { syncFor(csv).sync(setOf("USD"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-05")) }
+        }
+        assertEquals(0, database.fxObservationDao().count())
+    }
+
+    @Test
+    fun rejectsInvalidObservationDateBeforePersistingAnyRows() = runBlocking {
+        val csv = listOf(
+            header,
+            "D,USD,EUR,SP00,A,2024-01-02,1.0912",
+            "D,GBP,EUR,SP00,A,not-a-date,0.8621"
+        ).joinToString("\n")
+        assertThrows(EcbFxProviderException::class.java) {
+            runBlocking { syncFor(csv).sync(setOf("USD", "GBP"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-05")) }
+        }
+        assertEquals(0, database.fxObservationDao().count())
+    }
+
+    @Test
+    fun identicalDuplicateRowsInOneSnapshotAreDeduplicated() = runBlocking {
+        val row = "D,USD,EUR,SP00,A,2024-01-02,1.0912"
+        val csv = listOf(header, row, row).joinToString("\n")
+        val count = syncFor(csv).sync(setOf("USD"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-05"))
+        assertEquals(1, count)
+        assertEquals(1, database.fxObservationDao().count())
+    }
+
+    @Test
+    fun conflictingDuplicateRowsWithSameObservationIdentityAreRejected() = runBlocking {
+        val csv = listOf(
+            header,
+            "D,USD,EUR,SP00,A,2024-01-02,1.0912",
+            "D,USD,EUR,SP00,A,2024-01-02,1.0913"
+        ).joinToString("\n")
+        assertThrows(EcbFxProviderException::class.java) {
+            runBlocking { syncFor(csv).sync(setOf("USD"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-05")) }
+        }
+        assertEquals(0, database.fxObservationDao().count())
+    }
+
 }
