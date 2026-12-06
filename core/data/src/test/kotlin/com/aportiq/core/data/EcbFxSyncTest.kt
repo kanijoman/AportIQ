@@ -275,7 +275,7 @@ class EcbFxSyncTest {
             header,
             "D,USD,EUR,SP00,A,2024-01-02,1.0912",
             "D,GBP,EUR,SP00,A,2024-01-05,0.8621"
-        ).joinToString("\\n")
+        ).joinToString("\n")
 
         assertThrows(EcbFxProviderException::class.java) {
             runBlocking { syncFor(csv).sync(setOf("USD", "GBP"), start, end) }
@@ -288,7 +288,7 @@ class EcbFxSyncTest {
         val csv = listOf(
             header,
             "D,USD,EUR,SP00,A,2024-01-01,1.0912"
-        ).joinToString("\\n")
+        ).joinToString("\n")
 
         assertThrows(EcbFxProviderException::class.java) {
             runBlocking {
@@ -308,7 +308,7 @@ class EcbFxSyncTest {
             header,
             "D,USD,EUR,SP00,A,2024-01-02,1.0912",
             "D,GBP,EUR,SP00,A,2024-01-04,0.8621"
-        ).joinToString("\\n")
+        ).joinToString("\n")
 
         val count = syncFor(csv).sync(
             setOf("USD", "GBP"),
