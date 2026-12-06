@@ -66,5 +66,16 @@ class ProviderPocTests(unittest.TestCase):
         self.assertFalse(result["mic_match"])
 
 
+    def test_compare_bars_rejects_eodhd_mapping_mismatch(self):
+        bars = [
+            {"instrument_id":"equity-1","provider":"EODHD","date":"2026-12-04",
+             "close":"100","currency":"USD","mic":"XNYS"},
+            {"instrument_id":"equity-1","provider":"TWELVE_DATA","date":"2026-12-04",
+             "close":"101","currency":"USD","mic":"XNAS"},
+        ]
+        rows = poc.compare_bars(bars, [{"instrument_id":"equity-1","currency":"USD","mic":"XNAS"}])
+        self.assertEqual(rows, [])
+
+
 if __name__ == "__main__":
     unittest.main()
