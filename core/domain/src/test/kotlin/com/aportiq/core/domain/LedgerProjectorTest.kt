@@ -175,4 +175,36 @@ class LedgerProjectorTest {
         }
     }
 
+    @Test fun reversingPartialSaleRestoresQuantityAverageCostAndCashExactly() {
+        val deposit = LedgerEvent(
+            LedgerType.DEPOSIT, "EUR", d("500"), occurredAtEpochMillis = 1, id = "deposit"
+        )
+        val buy = LedgerEvent(
+            LedgerType.BUY, "EUR", d("-303"), "ABC", d("3"), d("100"), d("3"),
+            2, id = "buy", brokerAccountId = "broker-a",
+            accountAttribution = AccountAttribution.ACCOUNT
+        )
+        val sale = LedgerEvent(
+            LedgerType.SELL, "EUR", d("118"), "ABC", d("1"), d("120"), d("2"),
+            3, id = "sale", brokerAccountId = "broker-a",
+            accountAttribution = AccountAttribution.ACCOUNT
+        )
+        val reversal = sale.copy(
+            occurredAtEpochMillis = 4,
+            id = "sale-reversal",
+            reversesEventId = "sale"
+        )
+
+        val projection = LedgerProjector.projectDetailed(listOf(deposit, buy, sale, reversal))
+        val consolidated = projection.consolidated
+        val account = projection.accounts.getValue("broker-a")
+
+        assertEquals(0, consolidated.cashByCurrency.getValue("EUR").compareTo(d("197")))
+        assertEquals(0, consolidated.positions.getValue("ABC").quantity.compareTo(d("3")))
+        assertEquals(0, consolidated.positions.getValue("ABC").averageCost.compareTo(d("101")))
+        assertEquals(0, account.cashByCurrency.getValue("EUR").compareTo(d("197")))
+        assertEquals(0, account.positions.getValue("ABC").quantity.compareTo(d("3")))
+        assertEquals(0, account.positions.getValue("ABC").averageCost.compareTo(d("101")))
+    }
+
 }
