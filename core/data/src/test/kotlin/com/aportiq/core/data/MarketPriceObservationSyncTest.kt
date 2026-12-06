@@ -154,6 +154,19 @@ class MarketPriceObservationSyncTest {
         assertEquals(1, repository.observationsAsOf("provider-a", 120, 30).size)
     }
 
+    @Test
+    fun conflictingPayloadForSameObservationIdentityIsRejected() = runBlocking {
+        val original = observation(price = "100", observedAt = 100, receivedAt = 110)
+        val conflicting = observation(price = "101", observedAt = 100, receivedAt = 110)
+
+        repository.save(listOf(original))
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.save(listOf(conflicting)) }
+        }
+
+        assertEquals(original, repository.observationsAsOf("provider-a", 120, 30).single())
+    }
+
     private fun syncWith(
         providerResult: List<MarketPriceObservation>
     ): MarketPriceObservationSync {
