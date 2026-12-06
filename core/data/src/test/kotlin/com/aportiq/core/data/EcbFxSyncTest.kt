@@ -266,4 +266,58 @@ class EcbFxSyncTest {
         assertEquals(0, database.fxObservationDao().count())
     }
 
+
+    @Test
+    fun rejectsEcbObservationsOutsideRequestedDateWindowBeforePersistingAnyRows() = runBlocking {
+        val start = LocalDate.parse("2024-01-02")
+        val end = LocalDate.parse("2024-01-04")
+        val csv = listOf(
+            header,
+            "D,USD,EUR,SP00,A,2024-01-02,1.0912",
+            "D,GBP,EUR,SP00,A,2024-01-05,0.8621"
+        ).joinToString("\n")
+
+        assertThrows(EcbFxProviderException::class.java) {
+            runBlocking { syncFor(csv).sync(setOf("USD", "GBP"), start, end) }
+        }
+        assertEquals(0, database.fxObservationDao().count())
+    }
+
+    @Test
+    fun rejectsEcbObservationBeforeRequestedStartDateBeforePersistingAnyRows() = runBlocking {
+        val csv = listOf(
+            header,
+            "D,USD,EUR,SP00,A,2024-01-01,1.0912"
+        ).joinToString("\n")
+
+        assertThrows(EcbFxProviderException::class.java) {
+            runBlocking {
+                syncFor(csv).sync(
+                    setOf("USD"),
+                    LocalDate.parse("2024-01-02"),
+                    LocalDate.parse("2024-01-04")
+                )
+            }
+        }
+        assertEquals(0, database.fxObservationDao().count())
+    }
+
+    @Test
+    fun acceptsEcbObservationsOnBothRequestedDateWindowBoundaries() = runBlocking {
+        val csv = listOf(
+            header,
+            "D,USD,EUR,SP00,A,2024-01-02,1.0912",
+            "D,GBP,EUR,SP00,A,2024-01-04,0.8621"
+        ).joinToString("\n")
+
+        val count = syncFor(csv).sync(
+            setOf("USD", "GBP"),
+            LocalDate.parse("2024-01-02"),
+            LocalDate.parse("2024-01-04")
+        )
+
+        assertEquals(2, count)
+        assertEquals(2, database.fxObservationDao().count())
+    }
+
 }

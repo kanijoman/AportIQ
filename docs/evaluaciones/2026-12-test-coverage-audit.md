@@ -25,9 +25,17 @@ Se añadieron tres tests de caracterización a `MarketPriceObservationSyncTest` 
 
 Son tests exclusivamente de comportamiento ya implementado: no se modifica código de producción. Por ello no se espera una fase RED que revele un defecto; el objetivo es cerrar huecos de regresión en validaciones existentes y comprobar que el comportamiento actual permanece GREEN.
 
+## Corrección IP-54 — ventana de fechas FX
+
+La validación de la ventana solicitada se ha separado de la validación point-in-time:
+- ECB y Frankfurter rechazan cualquier fecha de observación anterior a `startDate` o posterior a `endDate`; ambos extremos son inclusivos.
+- La validación se realiza durante el parseo completo, antes de que `EcbFxSync` invoque al repositorio, por lo que un lote mixto válido/inválido no deja persistencia parcial.
+- Se conserva el control independiente `observedAt <= receivedAt`.
+- Tests añadidos para ambos límites, límites inclusivos y ausencia de persistencia ante respuesta fuera de rango.
+
 ## Pendiente de auditoría
 
-- Completar matriz de casos límite del parser CSV ECB (filas vacías y campos entrecomillados sin cierre quedan cubiertos en PR #86). La ventana de fechas solicitada no se valida contra cada fila: defecto separado registrado en IP-54 (#85).
+- Completar matriz de casos límite del parser CSV ECB (filas vacías y campos entrecomillados sin cierre quedan cubiertos en PR #86). La validación de la ventana solicitada se implementa en IP-54 (#85), con tests de ambos proveedores y de persistencia atómica.
 - Completar revisión de invariantes del ledger y transferencias con casos combinatorios; ya se cubren IDs duplicados, reversiones retroactivas y límites de corrección de transferencias.
 - Verificar migraciones Room en dispositivo/emulador compatible; el workflow nightly sigue pospuesto y no se considera sustituido por Robolectric.
 - Revisar workers y política de reintentos de FX, incluyendo errores retryable/no retryable; ya existe cobertura del worker para fallo transitorio (Retry) y payload inválido (Failure), pero falta una revisión exhaustiva de fallback/cancelación.

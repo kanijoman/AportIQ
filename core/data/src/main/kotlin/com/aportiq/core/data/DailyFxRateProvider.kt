@@ -103,10 +103,16 @@ class FrankfurterFxProvider(
         }
         val receivedAt = nowEpochMillis()
         if (receivedAt < 0) throw FrankfurterFxProviderException("Invalid ingestion timestamp")
-        return parseCsv(csv, normalized, receivedAt)
+        return parseCsv(csv, normalized, receivedAt, startDate, endDate)
     }
 
-    private fun parseCsv(csv: String, requested: Set<String>, receivedAt: Long): List<FxObservation> {
+    private fun parseCsv(
+        csv: String,
+        requested: Set<String>,
+        receivedAt: Long,
+        startDate: LocalDate,
+        endDate: LocalDate
+    ): List<FxObservation> {
         val lines = csv.lineSequence().filter { it.isNotBlank() }.toList()
         if (lines.isEmpty()) throw FrankfurterFxProviderException("Frankfurter returned an empty CSV")
         val headers = lines.first().split(',').map { it.trim().removePrefix("\uFEFF") }
@@ -122,6 +128,9 @@ class FrankfurterFxProvider(
             }
             val date = try { LocalDate.parse(cells[0].trim()) } catch (error: Exception) {
                 throw FrankfurterFxProviderException("Invalid Frankfurter observation date", error)
+            }
+            if (date < startDate || date > endDate) {
+                throw FrankfurterFxProviderException("Frankfurter observation date $date is outside requested window [$startDate, $endDate]")
             }
             val base = cells[1].trim().uppercase(Locale.ROOT)
             val quote = cells[2].trim().uppercase(Locale.ROOT)
