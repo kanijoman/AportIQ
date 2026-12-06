@@ -144,4 +144,35 @@ class LedgerProjectorTest {
         try { LedgerProjector.project(listOf(event)); fail("Expected fee on cash flow rejection") }
         catch (_: LedgerException) { }
     }
+
+    @Test fun rejectsDuplicateNonBlankLedgerEventIds() {
+        val first = LedgerEvent(
+            LedgerType.DEPOSIT, "EUR", d("100"), occurredAtEpochMillis = 1, id = "duplicate-id"
+        )
+        val second = LedgerEvent(
+            LedgerType.DEPOSIT, "EUR", d("50"), occurredAtEpochMillis = 2, id = "duplicate-id"
+        )
+        try {
+            LedgerProjector.project(listOf(first, second))
+            fail("Expected duplicate ledger event IDs to be rejected")
+        } catch (_: LedgerException) {
+            // Expected: event identity must be unique within a portfolio ledger.
+        }
+    }
+
+    @Test fun rejectsCompensatingEventThatPredatesItsOriginal() {
+        val original = LedgerEvent(
+            LedgerType.DEPOSIT, "EUR", d("100"), occurredAtEpochMillis = 100, id = "deposit"
+        )
+        val reversal = original.copy(
+            occurredAtEpochMillis = 99, id = "deposit-reversal", reversesEventId = "deposit"
+        )
+        try {
+            LedgerProjector.project(listOf(original, reversal))
+            fail("Expected a reversal predating its original to be rejected")
+        } catch (_: LedgerException) {
+            // Expected: the ledger cannot compensate an event before it occurred.
+        }
+    }
+
 }
