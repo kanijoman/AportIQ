@@ -17,7 +17,8 @@ data class RiskProfileSnapshot(
     val marketQualityGuardrails: MarketQualityGuardrails? = MarketQualityGuardrails(
         maxSpreadBps = BigDecimal("50"),
         minimumAverageDailyTradedValueBaseCurrency = BigDecimal.ONE
-    )
+    ),
+    val assetClassExposureGuardrails: AssetClassExposureGuardrails? = null
 ) {
     val profileId: String
         get() = profile.profileId
@@ -40,7 +41,8 @@ object RiskProfileResolver {
         profiles: List<RiskProfile>,
         guardrails: RiskGuardrails?,
         evaluatedAtEpochMillis: Long,
-        exposureGuardrails: ExposureGuardrails? = null
+        exposureGuardrails: ExposureGuardrails? = null,
+        assetClassExposureGuardrails: AssetClassExposureGuardrails? = null
     ): RiskProfileSnapshot {
         if (portfolioId.isBlank()) {
             reject("portfolioId must not be blank")
@@ -80,7 +82,8 @@ object RiskProfileResolver {
             profile = selected,
             guardrails = globalGuardrails,
             evaluatedAtEpochMillis = evaluatedAtEpochMillis,
-            exposureGuardrails = exposureGuardrails
+            exposureGuardrails = exposureGuardrails,
+            assetClassExposureGuardrails = assetClassExposureGuardrails
         )
     }
 
