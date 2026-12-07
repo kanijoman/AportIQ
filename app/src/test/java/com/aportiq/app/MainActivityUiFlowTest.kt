@@ -200,12 +200,12 @@ class MainActivityUiFlowTest {
         enter("Divisa del efectivo (ISO 4217)", "USD")
         enter("Importe en USD", "200")
         click("Registrar operación")
-        awaitText("Operación registrada")
+        awaitLedgerEventCount("UI rejected operations portfolio", 1)
 
         enter("Divisa del efectivo (ISO 4217)", "EUR")
         enter("Importe en EUR", "10")
         click("Registrar operación")
-        awaitText("Operación registrada")
+        awaitLedgerEventCount("UI rejected operations portfolio", 2)
 
         val fundedLedger = persistedEvents("UI rejected operations portfolio")
         assertEquals(listOf("DEPOSIT", "DEPOSIT"), fundedLedger.map { it.type })
@@ -260,12 +260,14 @@ class MainActivityUiFlowTest {
     private fun createPortfolio(name: String) {
         enter("Nombre de cartera", name)
         click("Crear cartera")
-        awaitText(name)
-        // Select the clickable portfolio row, not just its headline text node.
-        composeRule.onNode(hasText(name) and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        awaitText("Seleccionada")
+        // The name can still be present in the input while creation is in flight.
+        // Wait for the actual clickable row, then click it directly: scrolling a
+        // LazyColumn item between lookup and click made the semantics node unstable.
+        val portfolioRow = hasText(name) and hasClickAction()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching { composeRule.onNode(portfolioRow).fetchSemanticsNode() }.isSuccess
+        }
+        composeRule.onNode(portfolioRow).performClick()
         awaitText("Cuentas de la cartera")
     }
 
@@ -298,6 +300,12 @@ class MainActivityUiFlowTest {
                 "Efectivo consolidado — $balance",
                 substring = true
             ).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun awaitLedgerEventCount(portfolioName: String, expectedCount: Int) {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            persistedEvents(portfolioName).size == expectedCount
         }
     }
 
