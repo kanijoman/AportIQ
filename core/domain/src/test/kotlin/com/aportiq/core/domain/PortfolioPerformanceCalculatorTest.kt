@@ -332,7 +332,7 @@ class PortfolioPerformanceCalculatorTest {
 
     @Test
     fun acceptsDifferentFxRateTypesAndSelectsTheConfiguredValuationType() {
-        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit").copy(currency = "USD"))
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 10, "deposit").copy(currency = "USD"))
         val reference = FxObservation("USD", "EUR", d("0.90"), 10, "ecb", FxRateType.REFERENCE)
         val mid = FxObservation("USD", "EUR", d("0.91"), 10, "market-feed", FxRateType.MID)
 
@@ -346,7 +346,7 @@ class PortfolioPerformanceCalculatorTest {
 
     @Test
     fun selectsConfiguredSourcePriorityForSamePairTimeAndRateType() {
-        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit").copy(currency = "USD"))
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 10, "deposit").copy(currency = "USD"))
         val observations = listOf(
             FxObservation("USD", "EUR", d("0.92"), 10, "secondary", FxRateType.REFERENCE),
             FxObservation("USD", "EUR", d("0.90"), 10, "primary", FxRateType.REFERENCE)
@@ -390,7 +390,7 @@ class PortfolioPerformanceCalculatorTest {
 
     @Test
     fun valuationPolicyFailsClosedWhenOnlyBidAskOrExecutionRatesExist() {
-        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit").copy(currency = "USD"))
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 10, "deposit").copy(currency = "USD"))
         val fx = listOf(
             FxObservation("USD", "EUR", d("0.89"), 10, "bid-feed", FxRateType.BID),
             FxObservation("USD", "EUR", d("0.91"), 10, "ask-feed", FxRateType.ASK),
@@ -407,7 +407,7 @@ class PortfolioPerformanceCalculatorTest {
 
     @Test
     fun acceptsSamePairAndObservationTimeAcrossSourcesAndTypesButRejectsSameIdentity() {
-        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit").copy(currency = "USD"))
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 10, "deposit").copy(currency = "USD"))
         val reference = FxObservation("USD", "EUR", d("0.90"), 10, "ecb", FxRateType.REFERENCE)
         val mid = FxObservation("USD", "EUR", d("0.91"), 10, "market-feed", FxRateType.MID)
 
