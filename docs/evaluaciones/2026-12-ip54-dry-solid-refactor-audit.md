@@ -206,3 +206,22 @@ No se considera evidencia TDD: añadir tests después de terminar producción, u
 La secuencia de commits de PR #163 muestra que `UrlConnectionTextHttpClient` y la migración de ECB/Frankfurter se implementaron antes del commit `c31c5d3` que añadió la cobertura HTTP. Por tanto, este lote es **test-after, no TDD estricto**. El CI fast #686 valida el HEAD actual, pero no cambia esa clasificación. Se acepta como excepción de refactor acotado y se conserva la cobertura añadida; no se reescribe el historial ni se afirma que hubo una fase RED previa.
 
 El siguiente lote deberá comenzar con tests de caracterización/comportamiento antes de cualquier cambio de producción. Si no puede demostrarse un RED válido, se detendrá el cambio productivo y se revisará el diseño de la prueba.
+
+
+## IP-59 — R2: invariantes compartidas de parejas de transferencia
+
+**Rama:** `refactor/ip59-ledger-transfer-validation`  
+**Estado:** lote de refactor en preparación; pendiente de CI fast.
+
+### Hallazgo
+`PortfolioDao.appendValidatedTransfer` y `appendValidatedTransferCorrection` repetían las mismas comprobaciones de valor para dos patas: IDs distintos, cartera, dirección OUT/IN, ID de transferencia, cuentas distintas, moneda, timestamp y cantidades opuestas. La corrección añadía además la referencia obligatoria a la transferencia original y la prohibición de reutilizar su ID.
+
+### Cambio
+- Se extrae `LedgerTransferPairValidator`, una política pura de validación de la pareja.
+- El DAO conserva dentro de cada `@Transaction` la comprobación de pertenencia de cartera/cuentas, existencia de instrumentos/listings, lookup de la transferencia original, proyección contable y ambos INSERT.
+- Tanto la transferencia inicial como la corrección llaman al mismo validador para las invariantes compartidas; el validador mantiene las reglas adicionales de corrección.
+- Se añade una batería unitaria de caracterización para parejas normales, correcciones, cantidades decimales, cuentas iguales, IDs duplicados, monedas y referencias de corrección incorrectas.
+- No se cambia el esquema Room, el orden del ledger, la economía de las operaciones ni la atomicidad.
+
+### TDD y validación
+Es una extracción de lógica existente sin cambio de comportamiento. No se presenta como un RED/GREEN de una funcionalidad nueva: la cobertura de integración existente en `PortfolioRepositoryTest` ya protege transferencias atómicas, correcciones y rollback; la nueva prueba unitaria fija la política extraída. El CI fast del PR debe validar el refactor completo antes de integrar.
