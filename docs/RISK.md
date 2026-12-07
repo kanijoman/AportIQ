@@ -6,7 +6,7 @@ Los controles de riesgo son una capa independiente y obligatoria. Ninguna estrat
 
 ## Controles a diseñar
 
-- exposición máxima por orden, instrumento, clase de activo, sector, divisa y cartera;
+- exposición máxima por orden, instrumento, clase de activo, sector, moneda de cotización y cartera;
 - concentración, correlación y exposición agregada entre carteras cuando corresponda;
 - efectivo disponible, margen y reserva de seguridad;
 - liquidez, volumen, spread y tipo de instrumento;
@@ -119,4 +119,13 @@ Los importes de patrimonio, efectivo, exposición, nominal, costes y pérdida es
 
 ### Límites de esta primera entrega
 
-Todavía no evalúa spread/volumen/liquidez, clasificación sectorial/clase de activo, órdenes duplicadas, conciliación con estado del broker, ni la calidad/licencia de la fuente FX. Tampoco persiste decisiones, reserva efectivo, solicita aprobación humana, genera órdenes o interactúa con brokers. Esos controles deberán añadirse antes de habilitar propuestas operables en paper/live. Cualquier integración posterior debe conservar el comportamiento fail-closed y mantener separadas evaluación, aprobación y ejecución.
+La implementación IP-16 añade el control por moneda de cotización: el snapshot de cartera debe aportar la exposición proyectada después de la propuesta, agrupada por la moneda del listing y valorada en moneda base mediante FX validado. La política global versionada limita cada grupo como porcentaje del patrimonio. Si falta política, desglose, moneda de la propuesta o algún importe es inválido, la evaluación rechaza la propuesta (fail-closed). La moneda de cotización no representa la exposición económica real del emisor.\n\nLa etapa de clase de activo y los controles por sector siguen pendientes; la capa de dominio debe recibir una clasificación canónica y verificada, no inferida del ticker o del proveedor de precios. Tampoco se ha implementado la exposición económica por ingresos/geografía del emisor. Siguen pendientes la conciliación con estado del broker y la validación de calidad/licencia de las fuentes FX. Tampoco persiste decisiones, reserva efectivo, solicita aprobación humana, genera órdenes o interactúa con brokers. Esos controles deberán añadirse antes de habilitar propuestas operables en paper/live. Cualquier integración posterior debe conservar el comportamiento fail-closed y mantener separadas evaluación, aprobación y ejecución.
+
+
+## IP-16 — exposición por moneda de cotización (etapa 1)
+
+La política `ExposureGuardrails.maxQuoteCurrencyExposurePct` es un límite global obligatorio entre 0 y 1, conservado en `RiskProfileSnapshot`. El estado de cartera aporta `projectedExposureByQuoteCurrencyBaseCurrency`: mapa de moneda ISO de cotización del listing a exposición agregada en moneda base, ya incluyendo la propuesta. El evaluador no realiza conversiones FX ni reconstruye el mapa; corresponde al componente de valoración hacerlo con observaciones FX válidas y temporalmente coherentes.
+
+La comprobación se realiza sobre la clave `proposal.currency`, que representa la moneda de cotización de la propuesta. No se agrupan por moneda base de cartera ni se deduce la moneda del listing desde el ticker. Una política ausente, mapa ausente, clave ausente, clave inválida, importe negativo o exceso del límite provoca REJECTED. La exposición económica real (distribución de ingresos/costes/geografía del emisor) es una dimensión distinta y queda fuera de esta etapa.
+
+El test de contrato cubre mapa ausente, exposición excesiva, clave mal formada y exposición dentro del límite. La evidencia de integración queda condicionada al CI del PR correspondiente.
