@@ -188,4 +188,56 @@ class FxObservationRepositoryTest {
         assertEquals(1, stored.size)
         assertEquals(0, stored.single().rate.compareTo(BigDecimal("0.90")))
     }
+
+    @Test fun retrievesEligibleCandidatesAcrossProvidersAndRateTypesForPolicySelection() = runBlocking {
+        repository.save(listOf(
+            observation("0.90", 100, 105, source = "ecb", type = FxRateType.REFERENCE),
+            observation("0.91", 100, 106, source = "frankfurter", type = FxRateType.REFERENCE),
+            observation("0.92", 100, 107, source = "broker", type = FxRateType.EXECUTION),
+            observation("0.93", 100, 108, source = "broker", type = FxRateType.BID),
+            observation("0.94", 200, 205, source = "future-market"),
+            observation("0.95", 100, 130, source = "late-arrival")
+        ))
+
+        val candidates = repository.observationsAsOf(asOfEpochMillis = 120, maxAgeMillis = 20)
+
+        assertEquals(setOf("ecb", "frankfurter", "broker"), candidates.map { it.source }.toSet())
+        assertEquals(
+            setOf(FxRateType.REFERENCE, FxRateType.EXECUTION, FxRateType.BID),
+            candidates.map { it.rateType }.toSet()
+        )
+        assertTrue(candidates.none { it.source == "future-market" || it.source == "late-arrival" })
+    }
+
+    @Test fun crossProviderQueryKeepsLatestKnownRevisionPerSourceAndTypeWithoutHidingOtherCandidates() = runBlocking {
+        repository.save(listOf(
+            observation("0.90", 100, 105, source = "ecb", type = FxRateType.REFERENCE),
+            observation("0.91", 100, 115, source = "ecb", type = FxRateType.REFERENCE),
+            observation("0.92", 100, 110, source = "frankfurter", type = FxRateType.REFERENCE),
+            observation("1.10", 100, 112, source = "broker", type = FxRateType.EXECUTION)
+        ))
+
+        val beforeEcbCorrection = repository.observationsAsOf(110, 20)
+        val afterEcbCorrection = repository.observationsAsOf(120, 20)
+
+        assertEquals(3, beforeEcbCorrection.size)
+        assertEquals(0, beforeEcbCorrection.single { it.source == "ecb" }.rate.compareTo(BigDecimal("0.90")))
+        assertEquals(4, afterEcbCorrection.size)
+        assertEquals(0, afterEcbCorrection.single { it.source == "ecb" }.rate.compareTo(BigDecimal("0.91")))
+        assertEquals(0, afterEcbCorrection.single { it.source == "frankfurter" }.rate.compareTo(BigDecimal("0.92")))
+        assertEquals(0, afterEcbCorrection.single { it.rateType == FxRateType.EXECUTION }.rate.compareTo(BigDecimal("1.10")))
+    }
+
+    @Test fun crossProviderQueryAppliesFreshnessAndReceiptBoundariesInclusively() = runBlocking {
+        repository.save(listOf(
+            observation("0.90", 100, 110, source = "received-at-boundary"),
+            observation("0.91", 100, 111, source = "received-after-boundary"),
+            observation("0.92", 90, 110, source = "freshness-boundary"),
+            observation("0.93", 89, 110, source = "stale")
+        ))
+
+        val result = repository.observationsAsOf(asOfEpochMillis = 110, maxAgeMillis = 20)
+
+        assertEquals(setOf("received-at-boundary", "freshness-boundary"), result.map { it.source }.toSet())
+    }
 }
