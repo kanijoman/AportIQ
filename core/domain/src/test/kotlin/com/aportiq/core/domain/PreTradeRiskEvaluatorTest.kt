@@ -44,7 +44,18 @@ class PreTradeRiskEvaluatorTest {
         profile = profile,
         guardrails = guardrails,
         evaluatedAtEpochMillis = 9_000L,
-        exposureGuardrails = ExposureGuardrails(maxQuoteCurrencyExposurePct = bd("0.60"))
+        exposureGuardrails = ExposureGuardrails(maxQuoteCurrencyExposurePct = bd("0.60")),
+        assetClassExposureGuardrails = AssetClassExposureGuardrails(
+            maxExposurePct = bd("0.60"),
+            taxonomyVersion = "aportiq-1"
+        )
+    )
+
+    private val verifiedClassification = VerifiedAssetClassification(
+        assetClass = AssetClass.EQUITY,
+        taxonomyVersion = "aportiq-1",
+        sourceId = "instrument-master-v1",
+        verifiedAtEpochMillis = 9_800L
     )
 
     private fun signal(
@@ -120,6 +131,7 @@ class PreTradeRiskEvaluatorTest {
         availableCashBaseCurrency = bd(cash),
         availableInstrumentQuantity = bd(availableQuantity),
         projectedExposureByQuoteCurrencyBaseCurrency = mapOf("EUR" to bd("2500")),
+        projectedExposureByAssetClassBaseCurrency = AssetClass.values().associateWith { bd("2500") },
         projectedInstrumentExposureBaseCurrency = bd(projectedInstrumentExposure),
         projectedPortfolioExposureBaseCurrency = bd(projectedPortfolioExposure),
         dailyLossBaseCurrency = bd(dailyLoss),
@@ -138,6 +150,7 @@ class PreTradeRiskEvaluatorTest {
         state: PreTradePortfolioState = state(),
         evaluatedAt: Long = now,
         riskSnapshot: RiskProfileSnapshot = this.riskSnapshot,
+        instrumentClassification: VerifiedAssetClassification? = verifiedClassification,
         marketQuality: MarketQualitySnapshot = MarketQualitySnapshot(
             spreadBps = bd("10"),
             averageDailyTradedValueBaseCurrency = bd("100000"),
@@ -149,7 +162,8 @@ class PreTradeRiskEvaluatorTest {
         proposal = proposal,
         portfolioState = state,
         evaluatedAtEpochMillis = evaluatedAt,
-        marketQuality = marketQuality
+        marketQuality = marketQuality,
+        instrumentClassification = instrumentClassification
     )
 
     @Test
@@ -485,6 +499,110 @@ class PreTradeRiskEvaluatorTest {
         assertRejected(
             request(state = malformed),
             PreTradeRejectionReason.INVALID_CURRENCY_EXPOSURE_DATA
+        )
+    }
+
+
+    @Test
+    fun rejectsMissingAssetClassPolicyClassificationAndExposureData() {
+        assertRejected(
+            request(riskSnapshot = riskSnapshot.copy(assetClassExposureGuardrails = null)),
+            PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_POLICY_MISSING
+        )
+        assertRejected(
+            request(instrumentClassification = null),
+            PreTradeRejectionReason.ASSET_CLASS_CLASSIFICATION_MISSING
+        )
+        assertRejected(
+            request(state = state().copy(projectedExposureByAssetClassBaseCurrency = null)),
+            PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_DATA_MISSING
+        )
+        assertRejected(
+            request(state = state().copy(projectedExposureByAssetClassBaseCurrency = emptyMap())),
+            PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_DATA_MISSING
+        )
+    }
+
+    @Test
+    fun rejectsUnverifiedStaleOrIncompatibleAssetClassMetadata() {
+        assertRejected(
+            request(instrumentClassification = verifiedClassification.copy(sourceId = " ")),
+            PreTradeRejectionReason.INVALID_ASSET_CLASS_CLASSIFICATION
+        )
+        assertRejected(
+            request(instrumentClassification = verifiedClassification.copy(taxonomyVersion = "unknown")),
+            PreTradeRejectionReason.INVALID_ASSET_CLASS_CLASSIFICATION
+        )
+        assertRejected(
+            request(instrumentClassification = verifiedClassification.copy(verifiedAtEpochMillis = now + 1)),
+            PreTradeRejectionReason.INVALID_ASSET_CLASS_CLASSIFICATION
+        )
+        assertRejected(
+            request(instrumentClassification = verifiedClassification.copy(verifiedAtEpochMillis = 1L)),
+            PreTradeRejectionReason.INVALID_ASSET_CLASS_CLASSIFICATION
+        )
+    }
+
+    @Test
+    fun rejectsExcessiveOrInvalidProjectedAssetClassExposure() {
+        assertRejected(
+            request(
+                state = state().copy(
+                    projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("6001")) }
+                )
+            ),
+            PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_LIMIT_EXCEEDED
+        )
+        assertRejected(
+            request(
+                state = state().copy(
+                    projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("-1")) }
+                )
+            ),
+            PreTradeRejectionReason.INVALID_ASSET_CLASS_EXPOSURE_DATA
+        )
+        assertRejected(
+            request(
+                riskSnapshot = riskSnapshot.copy(
+                    assetClassExposureGuardrails = AssetClassExposureGuardrails(
+                        maxExposurePct = bd("1.01"),
+                        taxonomyVersion = "aportiq-1"
+                    )
+                )
+            ),
+            PreTradeRejectionReason.INVALID_ASSET_CLASS_EXPOSURE_DATA
+        )
+    }
+
+    @Test
+    fun approvesProjectedAssetClassExposureAtTheConfiguredBoundary() {
+        val result = PreTradeRiskEvaluator.evaluate(
+            request(
+                state = state().copy(
+                    projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("6000")) }
+                )
+            )
+        )
+        assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
+    }
+
+
+    @Test
+    fun rejectsIncompleteAssetClassBreakdownAndExposureAboveLimitInAnotherClass() {
+        val complete = state().projectedExposureByAssetClassBaseCurrency!!
+        assertRejected(
+            request(state = state().copy(
+                projectedExposureByAssetClassBaseCurrency = complete - AssetClass.COMMODITY
+            )),
+            PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_DATA_MISSING
+        )
+        assertRejected(
+            request(state = state().copy(
+                projectedExposureByAssetClassBaseCurrency = complete.toMutableMap().apply {
+                    put(AssetClass.FIXED_INCOME, bd("6001"))
+                }
+            )),
+            PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_LIMIT_EXCEEDED
         )
     }
 

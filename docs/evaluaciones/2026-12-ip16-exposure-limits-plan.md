@@ -18,10 +18,12 @@ Completar los controles preoperación con límites agregados por moneda de cotiz
 ### Etapa 2 — Exposición por clase de activo
 
 - La clase debe proceder de metadatos canónicos y verificados del instrumento, nunca inferirse del ticker, nombre o proveedor de precios.
+- Taxonomía inicial explícita y versionada: `aportiq-1`, con clases `EQUITY`, `FIXED_INCOME`, `COMMODITY`, `CASH`, `REAL_ESTATE`, `FUND`, `DERIVATIVE` y `CRYPTO_ASSET`; no se admite una categoría genérica para desconocidos.
+- La clasificación debe conservar identificador de fuente y fecha de verificación, y no superar la antigüedad máxima de datos aplicable.
 - El snapshot aportará la exposición proyectada por clase, en moneda base, después de incorporar la propuesta.
 - La taxonomía será explícita y versionable. Los valores desconocidos o no clasificados no se asignarán silenciosamente a una clase genérica.
 - Ausencia de clasificación, política o exposición agregada requerida implica rechazo (fail-closed).
-- La migración de persistencia, si resulta necesaria, conservará los registros existentes sin inventar una clasificación histórica.
+- La migración de persistencia, si resulta necesaria, conservará los registros existentes sin inventar una clasificación histórica. El campo histórico `InstrumentEntity.assetType` es texto libre y no se tratará como clasificación canónica ni se migrará automáticamente; la conexión con un catálogo de instrumentos verificado queda como dependencia explícita.
 
 ### Etapa 3 — Exposición económica real (posterior)
 
@@ -41,7 +43,9 @@ Completar los controles preoperación con límites agregados por moneda de cotiz
 
 ## Estado de implementación
 
-Esta nota registra el diseño acordado y el orden de entrega. No declara implementadas las etapas hasta que existan código, pruebas automatizadas y evidencia de CI en verde para cada una.
+- **Etapa 1 — moneda de cotización: implementada e integrada.** PR #110; CI del PR y CI de `main` en verde (run 47804433299, commit `d7d293b`).
+- **Etapa 2 — clase de activo: en implementación.** Se ha fijado la taxonomía canónica `aportiq-1` y la entrada exigirá clasificación verificada con procedencia y fecha; el PR actual añade la guarda fail-closed y sus pruebas. No se considera completada hasta integrar el cambio y confirmar CI de `main`.
+- **Etapa 3 — exposición económica real: posterior**, pendiente de datos fundamentales verificables y metodología reproducible.
 
 ## Secuencia TDD y evidencia
 
