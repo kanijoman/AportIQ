@@ -349,9 +349,19 @@ class MainActivityUiFlowTest {
                     .fetchSemanticsNodes().isNotEmpty()
             }
         } catch (failure: Throwable) {
-            composeRule.onRoot(useUnmergedTree = true).printToLog("MainActivityUiFlowTest")
+            val root = composeRule.onRoot(useUnmergedTree = true).fetchSemanticsNode()
+            fun dump(node: androidx.compose.ui.test.SemanticsNode, depth: Int): String =
+                buildString {
+                    append("  ".repeat(depth))
+                    append(node.config)
+                    append(" bounds=")
+                    append(node.boundsInRoot)
+                    append('\n')
+                    node.children.forEach { append(dump(it, depth + 1)) }
+                }
+            val tree = dump(root, 0)
             throw AssertionError(
-                "Timed out waiting for text <$value>. Full Compose semantics tree was printed to the test log.",
+                "Timed out waiting for text <$value>. Compose semantics tree (unmerged):\n$tree",
                 failure
             )
         }
