@@ -503,4 +503,42 @@ class PortfolioPerformanceCalculatorTest {
         assertEquals(0, snapshot.marketValueBase.compareTo(d("300")))
         assertEquals(0, snapshot.unrealizedPnlBase.compareTo(BigDecimal.ZERO))
     }
+
+    @Test
+    fun doesNotUseAnotherListingsPriceWhenHeldListingHasNoEligiblePrice() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "200", 1, "deposit"),
+            event(LedgerType.BUY, "-100", 2, "buy", "ABC", "1", "100")
+                .copy(listingId = "listing-xnas")
+        )
+        val otherListingPrice = MarketPriceObservation(
+            "ABC", "EUR", d("150"), 10, "feed-xetr", listingId = "listing-xetr"
+        )
+
+        try {
+            calculate(events, prices = listOf(otherListingPrice))
+            fail("A different listing price must not value the held listing")
+        } catch (_: LedgerException) {
+            // Expected: listing identity is part of the price selection key.
+        }
+    }
+
+    @Test
+    fun doesNotUseListingPriceForLegacyPositionWithoutVerifiedListing() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "200", 1, "deposit"),
+            event(LedgerType.BUY, "-100", 2, "buy", "ABC", "1", "100")
+        )
+        val attributedPrice = MarketPriceObservation(
+            "ABC", "EUR", d("150"), 10, "feed-xnas", listingId = "listing-xnas"
+        )
+
+        try {
+            calculate(events, prices = listOf(attributedPrice))
+            fail("A listing-specific price must not be assigned to an unattributed legacy position")
+        } catch (_: LedgerException) {
+            // Expected: legacy null listing can only use legacy null-listing prices.
+        }
+    }
+
 }
