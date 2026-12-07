@@ -176,6 +176,7 @@ class RiskProfileResolverTest {
             policyId = "market-quality-eu-v1",
             version = 1,
             sourceId = "risk-policy-registry",
+            expectedMarketDataSourceId = "exchange-feed",
             maxSpreadBps = BigDecimal("20"),
             minimumAverageDailyTradedValueBaseCurrency = BigDecimal("50000")
         )
