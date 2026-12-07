@@ -111,7 +111,7 @@ class MainActivityUiFlowTest {
         click("Registrar operación")
         awaitText("Operación registrada")
         awaitLedgerBalance("USD: 158")
-        composeRule.onNodeWithText("1 uds.", substring = false).assertExists()
+        composeRule.onNodeWithText("USD: 1 uds. · coste medio 50.5", substring = true).assertExists()
     }
 
     private fun createPortfolio(name: String) {
