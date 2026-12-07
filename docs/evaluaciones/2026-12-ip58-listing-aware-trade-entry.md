@@ -16,7 +16,7 @@ Eliminar de la captura de operaciones nuevas la inferencia de moneda/listing des
 - Se pueden añadir listings adicionales al mismo instrumento con MIC, símbolo local, divisa de negociación, zona horaria IANA y calendario explícitos.
 - BUY/SELL exige seleccionar un listing concreto.
 - La moneda del evento BUY/SELL procede de `Listing.tradingCurrency`; nunca de `Portfolio.baseCurrency`.
-- Depósitos y retiradas permiten especificar la divisa del efectivo, para financiar operaciones en otra moneda dentro de una cartera con distinta moneda base.
+- Depósitos, retiradas y transferencias entre cuentas permiten especificar la divisa del efectivo, para financiar operaciones en otra moneda dentro de una cartera con distinta moneda base.
 - La proyección presenta la identidad económica, listing y moneda de cada posición.
 - Los listings se validan en dominio y persistencia; el DAO rechaza listings no vigentes/no activos y moneda discordante.
 
