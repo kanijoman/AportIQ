@@ -474,6 +474,7 @@ class PortfolioRepositoryTest {
     @Test fun recordsListingAwareUsdTradeInEurPortfolioWithoutUsingPortfolioCurrency() = runBlocking {
         repository.createPortfolio("Cartera EUR", "EUR")
         val portfolio = repository.observePortfolios().first().single()
+        val manualAccountId = repository.ensureManualBrokerAccount(portfolio.id)
         val instrument = com.aportiq.core.domain.InstrumentReference(
             id = "economic-us", name = "Example Inc.", instrumentType = "EQUITY"
         )
@@ -485,11 +486,11 @@ class PortfolioRepositoryTest {
         repository.createInstrumentWithListing(instrument, listing)
         repository.appendEvent(LedgerEventEntity(
             "deposit-usd", portfolio.id, null, "DEPOSIT", "USD", "0", "0", "0", "100", 1,
-            brokerAccountId = "manual-${portfolio.id}", accountAttribution = "ACCOUNT"
+            brokerAccountId = manualAccountId, accountAttribution = "ACCOUNT"
         ))
         repository.appendEvent(LedgerEventEntity(
             "buy-usd", portfolio.id, instrument.id, "BUY", "USD", "2", "10", "0", "-20", 2,
-            brokerAccountId = "manual-${portfolio.id}", accountAttribution = "ACCOUNT",
+            brokerAccountId = manualAccountId, accountAttribution = "ACCOUNT",
             listingId = listing.id
         ))
 
