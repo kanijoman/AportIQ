@@ -40,7 +40,12 @@ class PreTradeRiskEvaluatorTest {
         profitTargetPct = bd("0.04"),
         profitTargetNetOfCosts = true
     )
-    private val riskSnapshot = RiskProfileSnapshot(profile, guardrails, 9_000L)
+    private val riskSnapshot = RiskProfileSnapshot(
+        profile = profile,
+        guardrails = guardrails,
+        evaluatedAtEpochMillis = 9_000L,
+        exposureGuardrails = ExposureGuardrails(maxQuoteCurrencyExposurePct = bd("0.60"))
+    )
 
     private fun signal(
         action: SignalAction = SignalAction.BUY,
@@ -114,6 +119,7 @@ class PreTradeRiskEvaluatorTest {
         equityBaseCurrency = bd(equity),
         availableCashBaseCurrency = bd(cash),
         availableInstrumentQuantity = bd(availableQuantity),
+        projectedExposureByQuoteCurrencyBaseCurrency = mapOf("EUR" to bd("2500")),
         projectedInstrumentExposureBaseCurrency = bd(projectedInstrumentExposure),
         projectedPortfolioExposureBaseCurrency = bd(projectedPortfolioExposure),
         dailyLossBaseCurrency = bd(dailyLoss),
