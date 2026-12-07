@@ -340,6 +340,38 @@ class AccountLedgerProjectorTest {
         }
     }
 
+
+    @Test fun rejectsBuyWhenAnotherBrokerAccountHasEnoughCash() {
+        assertLedgerRejected {
+            LedgerProjector.projectDetailed(listOf(
+                event(LedgerType.DEPOSIT, "100", 1, "deposit-b", account = "broker-b"),
+                event(LedgerType.BUY, "-10", 2, "buy-a", account = "broker-a",
+                    instrument = "ABC", quantity = "1", price = "10")
+            ))
+        }
+    }
+
+    @Test fun rejectsWithdrawalWhenAnotherBrokerAccountHasEnoughCash() {
+        assertLedgerRejected {
+            LedgerProjector.projectDetailed(listOf(
+                event(LedgerType.DEPOSIT, "100", 1, "deposit-b", account = "broker-b"),
+                event(LedgerType.WITHDRAWAL, "-10", 2, "withdrawal-a", account = "broker-a")
+            ))
+        }
+    }
+
+    @Test fun rejectsSaleWhenAnotherBrokerAccountOwnsTheInstrument() {
+        assertLedgerRejected {
+            LedgerProjector.projectDetailed(listOf(
+                event(LedgerType.DEPOSIT, "100", 1, "deposit-b", account = "broker-b"),
+                event(LedgerType.BUY, "-10", 2, "buy-b", account = "broker-b",
+                    instrument = "ABC", quantity = "1", price = "10"),
+                event(LedgerType.SELL, "10", 3, "sell-a", account = "broker-a",
+                    instrument = "ABC", quantity = "1", price = "10")
+            ))
+        }
+    }
+
     private fun assertLedgerRejected(block: () -> Unit) {
         try {
             block()
