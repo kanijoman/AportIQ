@@ -188,4 +188,4 @@ class FxObservationRepositoryTest {
         assertEquals(1, stored.size)
         assertEquals(0, stored.single().rate.compareTo(BigDecimal("0.90")))
     }
-
+}
