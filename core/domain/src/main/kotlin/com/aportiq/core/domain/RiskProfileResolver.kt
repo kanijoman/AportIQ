@@ -13,6 +13,7 @@ data class RiskProfileSnapshot(
     val profile: RiskProfile,
     val guardrails: RiskGuardrails,
     val evaluatedAtEpochMillis: Long,
+    val exposureGuardrails: ExposureGuardrails? = null,
     val marketQualityGuardrails: MarketQualityGuardrails? = MarketQualityGuardrails(
         maxSpreadBps = BigDecimal("50"),
         minimumAverageDailyTradedValueBaseCurrency = BigDecimal.ONE
