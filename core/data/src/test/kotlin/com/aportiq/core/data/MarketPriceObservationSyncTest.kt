@@ -46,7 +46,7 @@ class MarketPriceObservationSyncTest {
         )
         val sync = syncWith(providerResult = listOf(expected))
 
-        val result = sync.sync(setOf("ABC"), fromEpochMillis = 90, toEpochMillis = 105)
+        val result = sync.sync(setOf(target()), fromEpochMillis = 90, toEpochMillis = 105)
 
         assertEquals(MarketPriceSyncStatus.PERSISTED, result.status)
         assertEquals(1, result.observationCount)
@@ -58,7 +58,7 @@ class MarketPriceObservationSyncTest {
     fun emptyProviderResponseIsReportedAsEmptyAndDoesNotWrite() = runBlocking {
         val sync = syncWith(providerResult = emptyList())
 
-        val result = sync.sync(setOf("ABC"), fromEpochMillis = 90, toEpochMillis = 105)
+        val result = sync.sync(setOf(target()), fromEpochMillis = 90, toEpochMillis = 105)
 
         assertEquals(MarketPriceSyncStatus.EMPTY, result.status)
         assertEquals(0, result.observationCount)
@@ -86,7 +86,7 @@ class MarketPriceObservationSyncTest {
             waitBeforeRetry = { waits++ }
         )
 
-        val result = sync.sync(setOf("ABC"), fromEpochMillis = 90, toEpochMillis = 105)
+        val result = sync.sync(setOf(target()), fromEpochMillis = 90, toEpochMillis = 105)
 
         assertEquals(MarketPriceSyncStatus.PERSISTED, result.status)
         assertEquals(2, attempts)
@@ -113,7 +113,7 @@ class MarketPriceObservationSyncTest {
         )
 
         assertThrows(MarketPriceProviderException::class.java) {
-            runBlocking { sync.sync(setOf("ABC"), 90, 105) }
+            runBlocking { sync.sync(setOf(target()), 90, 105) }
         }
         assertEquals(1, attempts)
         assertTrue(repository.observationsAsOf("provider-a", 120, 30).isEmpty())
@@ -125,7 +125,7 @@ class MarketPriceObservationSyncTest {
         val revision = observation(price = "101", observedAt = 100, receivedAt = 120)
         val sync = syncWith(providerResult = listOf(first, revision))
 
-        sync.sync(setOf("ABC"), fromEpochMillis = 90, toEpochMillis = 105)
+        sync.sync(setOf(target()), fromEpochMillis = 90, toEpochMillis = 105)
 
         assertEquals(BigDecimal("100"), repository.observationsAsOf("provider-a", 110, 50).single().price)
         assertEquals(BigDecimal("101"), repository.observationsAsOf("provider-a", 125, 50).single().price)
@@ -138,7 +138,7 @@ class MarketPriceObservationSyncTest {
         val sync = syncWith(providerResult = listOf(valid, outsideRequest))
 
         assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { sync.sync(setOf("ABC"), 90, 105) }
+            runBlocking { sync.sync(setOf(target()), 90, 105) }
         }
         assertTrue(repository.observationsAsOf("provider-a", 120, 30).isEmpty())
     }
@@ -148,8 +148,8 @@ class MarketPriceObservationSyncTest {
         val expected = observation(source = "provider-a", observedAt = 100, receivedAt = 110)
         val sync = syncWith(providerResult = listOf(expected))
 
-        sync.sync(setOf("ABC"), 90, 105)
-        sync.sync(setOf("ABC"), 90, 105)
+        sync.sync(setOf(target()), 90, 105)
+        sync.sync(setOf(target()), 90, 105)
 
         assertEquals(1, repository.observationsAsOf("provider-a", 120, 30).size)
     }
@@ -187,7 +187,7 @@ class MarketPriceObservationSyncTest {
         )
 
         assertThrows(MarketPriceProviderException::class.java) {
-            runBlocking { sync.sync(setOf("ABC"), 90, 105) }
+            runBlocking { sync.sync(setOf(target()), 90, 105) }
         }
         assertEquals(3, attempts)
         assertEquals(2, waits)
@@ -211,11 +211,20 @@ class MarketPriceObservationSyncTest {
         val sync = syncWith(providerResult = listOf(foreign))
 
         assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { sync.sync(setOf("ABC"), 90, 105) }
+            runBlocking { sync.sync(setOf(target()), 90, 105) }
         }
         assertTrue(repository.observationsAsOf("provider-a", 120, 30).isEmpty())
         assertTrue(repository.observationsAsOf("provider-b", 120, 30).isEmpty())
     }
+
+    private fun target() = MarketPriceSyncTarget(
+        listingId = "listing-a",
+        instrumentId = "ABC",
+        tradingCurrency = "EUR",
+        providerId = "provider-a",
+        providerSymbol = "ABC.EU",
+        providerExchange = "XEUR"
+    )
 
     private fun syncWith(
         providerResult: List<MarketPriceObservation>
