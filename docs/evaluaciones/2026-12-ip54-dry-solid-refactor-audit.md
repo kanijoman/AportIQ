@@ -141,7 +141,7 @@ La composición visual ya está separada de `MainActivity`; esta última queda c
 ## IP-60 — R2, tercer lote: separación de pantalla y componentes Compose
 
 **Rama:** `refactor/ip60-compose-screen-components`  
-**Estado:** integrado mediante squash en `ce21e746b6096b5ca59522f6c53029f7a1702a7b`; CI fast del PR #162 (#682) verde. CI post-merge #683 en ejecución.
+**Estado:** integrado mediante squash en `ce21e746b6096b5ca59522f6c53029f7a1702a7b`; CI fast del PR #162 (#682) verde. CI post-merge #683 verde.
 
 - `MainActivity` queda reducida al host Android: obtiene el `PortfolioViewModel`, configura `setContent` y presenta `PortfolioScreen`.
 - Se traslada la composición de pantalla a `PortfolioScreen.kt`, separada del ciclo de vida de la Activity.
@@ -156,7 +156,7 @@ La composición visual ya está separada de `MainActivity`; esta última queda c
 **Cierre IP-60 — 8 dic 2026**
 - PR #162 integrado mediante squash: `ce21e746b6096b5ca59522f6c53029f7a1702a7b`.
 - CI fast del PR #162 (#682): verde.
-- CI post-merge de main (#683): en ejecución al actualizar esta evaluación.
+- CI post-merge de main (#683): verde; CI de actualización documental (#684): verde.
 - Resultado arquitectónico: `MainActivity` es un host del ViewModel y `PortfolioScreen`; estado/consultas/operaciones residen en `PortfolioViewModel`; los elementos visuales reutilizables están extraídos en composables.
 - Limitación aceptada: no hay cobertura automatizada de interacción Compose mientras #159 permanezca en cuarentena. No se afirma que la suite fast valide interacción visual.
 
