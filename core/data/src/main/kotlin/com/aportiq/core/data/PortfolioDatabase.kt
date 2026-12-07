@@ -19,6 +19,7 @@ import com.aportiq.core.domain.AccountAttribution
 import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.LedgerType
+import com.aportiq.core.domain.InstrumentReference
 import com.aportiq.core.domain.InstrumentReferenceValidator
 import com.aportiq.core.domain.Listing
 import com.aportiq.core.domain.ListingStatus
@@ -167,6 +168,7 @@ interface PortfolioDao {
     @Insert suspend fun insertInstrument(instrument: InstrumentEntity)
     @Query("SELECT * FROM instruments WHERE symbol = :symbol AND currency = :currency LIMIT 1") suspend fun findInstrument(symbol: String, currency: String): InstrumentEntity?
     @Query("SELECT * FROM instruments WHERE id = :id LIMIT 1") suspend fun getInstrument(id: String): InstrumentEntity?
+    @Query("SELECT * FROM instruments ORDER BY name, id") suspend fun getInstruments(): List<InstrumentEntity>
     @Insert suspend fun insertListing(listing: ListingEntity)
     @Query("SELECT * FROM listings WHERE id = :id LIMIT 1") suspend fun getListing(id: String): ListingEntity?
     @Query("SELECT * FROM listings WHERE instrumentId = :instrumentId ORDER BY mic, localSymbol, tradingCurrency, id")
@@ -174,6 +176,15 @@ interface PortfolioDao {
     @Insert suspend fun insertProviderMapping(mapping: ProviderInstrumentMappingEntity)
     @Query("SELECT * FROM provider_instrument_mappings WHERE listingId = :listingId ORDER BY providerId, id")
     suspend fun getProviderMappingsForListing(listingId: String): List<ProviderInstrumentMappingEntity>
+
+    @Transaction
+    suspend fun insertInstrumentWithListing(instrument: InstrumentEntity, listing: ListingEntity) {
+        require(instrument.id.isNotBlank() && instrument.name.isNotBlank()) { "Instrument identity and name are required" }
+        require(listing.instrumentId == instrument.id) { "Listing must belong to the created instrument" }
+        InstrumentReferenceValidator.validateListing(listing.toDomainListing())
+        insertInstrument(instrument)
+        insertListing(listing)
+    }
 
     @Transaction
     suspend fun registerListing(listing: ListingEntity) {
