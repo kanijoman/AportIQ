@@ -79,6 +79,13 @@ class MainActivityUiFlowTest {
     fun listingAwareBuyAndSellUseTheTradingCurrencyAndKeepThePosition() {
         createPortfolio("UI trading portfolio")
 
+        // Fund the execution account in the listing currency before buying.
+        enter("Divisa del efectivo (ISO 4217)", "USD")
+        enter("Importe en USD", "200")
+        click("Registrar operación")
+        awaitText("Operación registrada")
+        awaitLedgerBalance("USD: 200")
+
         enter("Nombre del instrumento", "Example equity")
         enter("Tipo (EQUITY, ETC...)", "EQUITY")
         enter("Símbolo local", "ABC")
@@ -95,7 +102,7 @@ class MainActivityUiFlowTest {
         enter("Comisión", "1")
         click("Registrar operación")
         awaitText("Operación registrada")
-        awaitLedgerBalance("USD: -101")
+        awaitLedgerBalance("USD: 99")
 
         click("SELL")
         enter("Cantidad", "1")
@@ -103,7 +110,7 @@ class MainActivityUiFlowTest {
         enter("Comisión", "1")
         click("Registrar operación")
         awaitText("Operación registrada")
-        awaitLedgerBalance("USD: -42")
+        awaitLedgerBalance("USD: 158")
         composeRule.onNodeWithText("1 uds.", substring = false).assertExists()
     }
 
