@@ -135,3 +135,59 @@ PRs #144–#147 cubren la migración directa v2→v3 y la ruta histórica v1→v
 - Los fallos de arranque de GitHub Actions (#591–#593) son fallos de infraestructura sin jobs; no constituyen resultados de compilación o tests.
 
 **Criterio de cierre IP-53:** T1 revisado, T2 completado, T3 pendiente de validación de PR #149 y T4 documentado. No iniciar los refactors DRY/SOLID hasta validar T3 cuando Actions se recupere.
+
+
+## Estrategia de testing por niveles y cobertura entre capas — IP-53/IP-54
+
+**Decisión acordada: 7 dic 2026.** La cobertura se evalúa por niveles complementarios; una capa aislada no demuestra que el recorrido completo funcione.
+
+### Niveles de prueba
+
+1. **Unit tests:** reglas de dominio, cálculos, validadores, políticas y transformaciones puras.
+2. **Component/integration tests:** colaboración de componentes concretos, especialmente repositorios, DAOs, Room, transacciones, migraciones y proyecciones.
+3. **Contract tests:** compatibilidad de interfaces y contratos entre módulos: identidad de instrumentos/listings, divisas, errores, idempotencia, ventanas temporales, cancelación y formatos.
+4. **Cross-layer integration tests:** recorrido de datos y control entre capas, por ejemplo UI/ViewModel → caso de uso/repositorio → Room/ledger → proyección/estado observable.
+5. **UI integration tests:** interacción Compose real con formularios, selección de cartera/cuenta/listing, acciones, navegación y feedback. Deben comprobar efectos de negocio, no solo presencia de controles o mensajes.
+6. **End-to-end tests:** journeys críticos desde la acción del usuario hasta el resultado persistido y recuperado, incluyendo reinicio/recreación de la Activity o reapertura de la aplicación cuando sea relevante.
+
+No se exige que todos los escenarios tengan E2E. La estrategia es una pirámide equilibrada: muchos unit tests, integración suficiente para las fronteras entre componentes/capas y un conjunto pequeño de journeys E2E de alto valor.
+
+### Reglas de cobertura
+
+- Ninguna operación financiera crítica se considera protegida únicamente por unit tests: requiere al menos una prueba de integración entre capas que valide el efecto contable y su persistencia.
+- Los journeys críticos deben comprobar resultado observable y estado persistido; cuando aplique, también la recuperación posterior.
+- No basta con comprobar que se invocó una función o apareció un snackbar genérico. Se verifican cantidad, coste, efectivo, divisa, cuenta, listing y estado resultante según corresponda.
+- La matriz cruza escenario funcional × nivel de prueba y registra test/clase, capa, resultado esperado, evidencia CI y limitaciones.
+- La ausencia de una prueba en un nivel se declara explícitamente; no se infiere cobertura por tener pruebas en niveles adyacentes.
+- No se persiguen porcentajes globales como objetivo aislado ni se duplican tests sin valor adicional.
+- Los tests E2E no sustituyen los tests unitarios/contractuales; cada nivel localiza fallos con distinta precisión y coste.
+- El CI fast actual ejecuta tests unitarios/Robolectric y assembleDebug; no equivale a instrumented tests en dispositivo/emulador. Mantener esta limitación visible mientras nightly/emulador (#48) siga pospuesto.
+
+### Matriz funcional inicial obligatoria
+
+| Escenario | Unit | Component / contract | Cross-layer / UI | E2E |
+|---|---|---|---|---|
+| Crear cartera/cuenta | Validaciones e invariantes | Repositorio, Room, FK y atomicidad | Formulario → repositorio → estado | Crear, reabrir y recuperar cartera/cuenta |
+| Crear instrumento/listing | Identidad, moneda y normalización | Repositorio/Room y constraints | Selección y alta desde UI | Recuperar listing y usarlo en una operación |
+| BUY | Cantidad, coste, comisión, divisa y límites | Ledger/repositorio/Room | Selección listing/cuenta → BUY → saldo y posición | Registrar BUY, recrear app y comprobar saldo/posición |
+| SELL | Cantidad, coste realizado y comisión | Ledger/repositorio/Room | SELL → saldo, cantidad y coste restante | BUY + SELL y recuperación de resultado |
+| Efectivo/transferencia | Signos, moneda y límites | Atomicidad y conciliación entre cuentas | Formulario → ambas cuentas y consolidado | Transferir, reabrir y comprobar ambos saldos |
+| Corrección/reversión | Reglas de reversión | Idempotencia, referencias y rollback | Confirmación UI → ledger actualizado | Corregir/revertir y comprobar persistencia |
+| Errores y cancelación | Clasificación y propagación | Contratos de transporte/repositorio | Estado UI recuperable y sin éxito falso | Journey solo donde el entorno sea determinista |
+
+La matriz es un inventario inicial, no una afirmación de que todos los cruces estén ya cubiertos. Cada celda debe enlazar a evidencia real o marcarse como gap/no aplicable con justificación.
+
+### Issues de seguimiento
+
+- IP-62: estrategia, inventario y matriz por niveles.
+- IP-63: integración entre capas para operaciones financieras críticas.
+- IP-64: journeys E2E críticos y persistencia/recuperación.
+- IP-65: auditoría y cobertura de contratos en fronteras entre módulos.
+
+### Orden y alcance
+
+- Mantener T3 (#80) como trabajo inmediato: reparar y validar los tests Compose/HTTP ya incorporados; diagnosticar el BUY con el árbol semántico y no cambiar producción sin identificar el fallo.
+- IP-62 formaliza la matriz y evidencia; IP-63 e IP-65 completan los gaps de integración/contrato existentes dentro del alcance IP-53.
+- IP-64 define y añade un conjunto acotado de E2E de máximo valor, priorizando BUY/SELL, efectivo/transferencias, recuperación de cartera y reversión.
+- Todo este trabajo protege comportamiento ya existente. No introducir funcionalidades, proveedores, adaptadores, ejecución real de brokers ni rediseño.
+- IP-54 Fase 2 (IP-59–IP-61) no empieza hasta que IP-53 esté cerrada con evidencias y limitaciones explícitas.
