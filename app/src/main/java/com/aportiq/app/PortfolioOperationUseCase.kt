@@ -29,7 +29,6 @@ data class RecordPortfolioOperationRequest(
 interface PortfolioOperationGateway {
     suspend fun appendEvent(event: LedgerEventEntity)
     suspend fun appendTransfer(outgoing: LedgerEventEntity, incoming: LedgerEventEntity)
-    suspend fun correctTransfer(portfolioId: String, transferId: String)
 }
 
 class PortfolioOperationUseCase(
