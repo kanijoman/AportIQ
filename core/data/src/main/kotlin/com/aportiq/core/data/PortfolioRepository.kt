@@ -1,5 +1,7 @@
 package com.aportiq.core.data
 
+import com.aportiq.core.domain.InstrumentReference
+import com.aportiq.core.domain.InstrumentReferenceValidator
 import com.aportiq.core.domain.LedgerType
 import com.aportiq.core.domain.Listing
 import com.aportiq.core.domain.ProviderInstrumentMapping
@@ -25,6 +27,40 @@ class PortfolioRepository(private val dao: PortfolioDao) {
             currency = currency, assetType = "EQUITY"
         ).also { dao.insertInstrument(it) }
     }
+
+    suspend fun createInstrumentWithListing(
+        instrument: InstrumentReference,
+        listing: Listing
+    ): Pair<InstrumentEntity, ListingEntity> {
+        InstrumentReferenceValidator.validateInstrument(instrument)
+        InstrumentReferenceValidator.validateListing(listing)
+        require(listing.instrumentId == instrument.id) {
+            "Listing must belong to the created instrument"
+        }
+        val instrumentEntity = InstrumentEntity(
+            id = instrument.id,
+            symbol = listing.localSymbol.trim().uppercase(),
+            name = instrument.name.trim(),
+            currency = listing.tradingCurrency,
+            assetType = instrument.instrumentType.trim().uppercase()
+        )
+        val listingEntity = ListingEntity(
+            id = listing.id,
+            instrumentId = listing.instrumentId,
+            mic = listing.mic,
+            localSymbol = listing.localSymbol.trim().uppercase(),
+            tradingCurrency = listing.tradingCurrency,
+            timezone = listing.timezone,
+            calendarId = listing.calendarId,
+            status = listing.status.name,
+            validFromEpochMillis = listing.validFromEpochMillis,
+            validToEpochMillis = listing.validToEpochMillis
+        )
+        dao.insertInstrumentWithListing(instrumentEntity, listingEntity)
+        return instrumentEntity to listingEntity
+    }
+
+    suspend fun instruments(): List<InstrumentEntity> = dao.getInstruments()
 
     suspend fun registerListing(listing: Listing): ListingEntity {
         val entity = ListingEntity(
