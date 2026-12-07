@@ -16,15 +16,11 @@ import androidx.room.OnConflictStrategy
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.aportiq.core.domain.AccountAttribution
-import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.LedgerType
 import com.aportiq.core.domain.InstrumentReference
 import com.aportiq.core.domain.InstrumentReferenceValidator
 import com.aportiq.core.domain.Listing
-import com.aportiq.core.domain.ListingStatus
-import com.aportiq.core.domain.ProviderInstrumentMapping
-import com.aportiq.core.domain.ProviderMappingStatus
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
 
@@ -181,7 +177,7 @@ interface PortfolioDao {
     suspend fun insertInstrumentWithListing(instrument: InstrumentEntity, listing: ListingEntity) {
         require(instrument.id.isNotBlank() && instrument.name.isNotBlank()) { "Instrument identity and name are required" }
         require(listing.instrumentId == instrument.id) { "Listing must belong to the created instrument" }
-        InstrumentReferenceValidator.validateListing(listing.toDomainListing())
+        InstrumentReferenceValidator.validateListing(listing.toDomain())
         insertInstrument(instrument)
         insertListing(listing)
     }
@@ -189,14 +185,14 @@ interface PortfolioDao {
     @Transaction
     suspend fun registerListing(listing: ListingEntity) {
         require(getInstrument(listing.instrumentId) != null) { "Unknown instrument: ${listing.instrumentId}" }
-        InstrumentReferenceValidator.validateListing(listing.toDomainListing())
+        InstrumentReferenceValidator.validateListing(listing.toDomain())
         insertListing(listing)
     }
 
     @Transaction
     suspend fun registerProviderMapping(mapping: ProviderInstrumentMappingEntity) {
         require(getListing(mapping.listingId) != null) { "Unknown listing: ${mapping.listingId}" }
-        InstrumentReferenceValidator.validateProviderMapping(mapping.toDomainMapping())
+        InstrumentReferenceValidator.validateProviderMapping(mapping.toDomain())
         insertProviderMapping(mapping)
     }
 
@@ -238,8 +234,8 @@ interface PortfolioDao {
                     event.accountAttribution == original.accountAttribution
             ) { "A compensating event must preserve the original economic and attribution fields" }
         }
-        val current = getLedgerEvents(event.portfolioId).map { it.toDomainEvent() }
-        LedgerProjector.projectDetailed(current + event.toDomainEvent())
+        val current = getLedgerEvents(event.portfolioId).map { it.toDomain() }
+        LedgerProjector.projectDetailed(current + event.toDomain())
         insertLedgerEvent(event)
     }
 
@@ -271,8 +267,8 @@ interface PortfolioDao {
         require(getLedgerEvent(outgoing.id) == null && getLedgerEvent(incoming.id) == null) {
             "Duplicate ledger event ID"
         }
-        val current = getLedgerEvents(outgoing.portfolioId).map { it.toDomainEvent() }
-        LedgerProjector.projectDetailed(current + outgoing.toDomainEvent() + incoming.toDomainEvent())
+        val current = getLedgerEvents(outgoing.portfolioId).map { it.toDomain() }
+        LedgerProjector.projectDetailed(current + outgoing.toDomain() + incoming.toDomain())
         insertLedgerEvent(outgoing)
         insertLedgerEvent(incoming)
     }
@@ -322,7 +318,7 @@ interface PortfolioDao {
         require(getLedgerEvent(outgoing.id) == null && getLedgerEvent(incoming.id) == null) {
             "Duplicate correction event ID"
         }
-        val current = getLedgerEvents(outgoing.portfolioId).map { it.toDomainEvent() }
+        val current = getLedgerEvents(outgoing.portfolioId).map { it.toDomain() }
         val originalLegs = current.filter { it.transferId == originalTransferId }
         require(originalLegs.size == 2 &&
             originalLegs.all { it.type == LedgerType.TRANSFER_OUT || it.type == LedgerType.TRANSFER_IN }) {
@@ -331,7 +327,7 @@ interface PortfolioDao {
         require(originalLegs.all { it.reversesTransferId == null }) {
             "A transfer correction cannot correct another correction"
         }
-        LedgerProjector.projectDetailed(current + outgoing.toDomainEvent() + incoming.toDomainEvent())
+        LedgerProjector.projectDetailed(current + outgoing.toDomain() + incoming.toDomain())
         insertLedgerEvent(outgoing)
         insertLedgerEvent(incoming)
     }
@@ -373,7 +369,7 @@ interface PortfolioDao {
                 } else {
                     val listing = getListing(listingId) ?: throw IllegalArgumentException("Unknown listing: $listingId")
                     require(listing.instrumentId == instrumentId) { "Listing must belong to the event instrument" }
-                    val domainListing = listing.toDomainListing()
+                    val domainListing = listing.toDomain()
                     InstrumentReferenceValidator.validateListing(domainListing)
                     require(InstrumentReferenceValidator.isListingTradable(domainListing, event.occurredAtEpochMillis)) {
                         "Listing is not active and valid at the trade timestamp"
@@ -401,50 +397,6 @@ interface PortfolioDao {
         }
     }
 }
-
-private fun ListingEntity.toDomainListing() = Listing(
-    id = id,
-    instrumentId = instrumentId,
-    mic = mic,
-    localSymbol = localSymbol,
-    tradingCurrency = tradingCurrency,
-    timezone = timezone,
-    calendarId = calendarId,
-    status = ListingStatus.valueOf(status),
-    validFromEpochMillis = validFromEpochMillis,
-    validToEpochMillis = validToEpochMillis
-)
-
-private fun ProviderInstrumentMappingEntity.toDomainMapping() = ProviderInstrumentMapping(
-    id = id,
-    providerId = providerId,
-    listingId = listingId,
-    providerSymbol = providerSymbol,
-    providerExchange = providerExchange,
-    validFromEpochMillis = validFromEpochMillis,
-    validToEpochMillis = validToEpochMillis,
-    verifiedAtEpochMillis = verifiedAtEpochMillis,
-    verificationMethod = verificationMethod,
-    status = ProviderMappingStatus.valueOf(status)
-)
-
-private fun LedgerEventEntity.toDomainEvent() = LedgerEvent(
-    type = LedgerType.valueOf(type),
-    currency = currency,
-    cashAmount = BigDecimal(cashAmount),
-    instrumentId = instrumentId,
-    quantity = BigDecimal(quantity),
-    unitPrice = BigDecimal(unitPrice),
-    fee = BigDecimal(fee),
-    occurredAtEpochMillis = occurredAtEpochMillis,
-    id = id,
-    reversesEventId = reversesEventId,
-    brokerAccountId = brokerAccountId,
-    accountAttribution = AccountAttribution.valueOf(accountAttribution),
-    transferId = transferId,
-    reversesTransferId = reversesTransferId,
-    listingId = listingId
-)
 
 val MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
