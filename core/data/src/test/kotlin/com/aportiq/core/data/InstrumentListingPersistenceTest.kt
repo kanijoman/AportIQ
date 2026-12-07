@@ -108,7 +108,6 @@ class InstrumentListingPersistenceTest {
                 type = "BUY", currency = "JPY", quantity = "1", unitPrice = "1000",
                 fee = "0", cashAmount = "-1000", occurredAtEpochMillis = 2L,
                 brokerAccountId = "manual-$portfolioId",
-                brokerAccountId = "manual-$portfolioId",
                 listingId = "tokyo"
             )
         )
