@@ -427,7 +427,7 @@ Estas comprobaciones deben residir en tests deterministas de dominio, repositori
 **Reactivación:** solo cuando haya una estrategia reproducible, con sincronización determinista, diagnóstico útil y una prueba pequeña que demuestre estabilidad repetida. No se reactivará la clase completa por defecto ni se relajarán aserciones para conseguir CI verde.
 
 
-## IP-64 — recuperación persistente de journeys financieros (PR en preparación)
+## IP-64 — recuperación persistente de journeys financieros (PR #165 integrado)
 
 Se añade una primera prueba de recuperación mediante Room persistente, sin Compose ni emulador:
 
@@ -435,4 +435,4 @@ Se añade una primera prueba de recuperación mediante Room persistente, sin Com
 - **Resultado tras recuperación:** verificar identidad de cartera/cuentas, eventos y referencias de corrección; efectivo USD 158, efectivo EUR restaurado a 100 en origen y 0 en destino; una unidad del listing USD con coste medio 50.5.
 - **Journey negativo:** reabrir una cartera con 10 EUR, rechazar una retirada de 11 EUR y comprobar que el ledger persistido y el efectivo permanecen idénticos.
 
-Esta entrega prueba persistencia y recuperación a nivel Room/repositorio bajo Robolectric. No es un E2E completo de aplicación: no recrea Activity, proceso Android ni interacción visual; tampoco sustituye connectedDebugAndroidTest/device. La cuarentena Compose y el nightly/emulador #48 siguen siendo limitaciones explícitas. Se mantiene IP-64 abierta hasta añadir o habilitar una estrategia determinista para el ciclo de vida de aplicación/dispositivo.
+PR #165 se integró mediante squash en `8e39fa2739ba1f03e079217c97c95d74eaac04b1`. CI fast del PR #165 (#692) y CI post-merge de `main` (#693) completaron `verify` en verde. La entrega prueba persistencia y recuperación a nivel Room/repositorio bajo Robolectric. No es un E2E completo de aplicación: no recrea Activity, proceso Android ni interacción visual; tampoco sustituye connectedDebugAndroidTest/device. La cuarentena Compose y el nightly/emulador #48 siguen siendo limitaciones explícitas. IP-64 permanece abierta para el ciclo de vida de aplicación/dispositivo.
