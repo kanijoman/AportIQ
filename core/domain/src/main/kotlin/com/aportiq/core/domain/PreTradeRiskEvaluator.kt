@@ -12,6 +12,8 @@ enum class PreTradeRejectionReason {
     INVALID_SIGNAL,
     SIGNAL_EXPIRED,
     SIGNAL_SCOPE_MISMATCH,
+    PORTFOLIO_SCOPE_MISMATCH,
+    INSTRUMENT_CLASSIFICATION_SCOPE_MISMATCH,
     UNSUPPORTED_SIGNAL_ACTION,
     SIGNAL_SIDE_MISMATCH,
     INVALID_PROPOSAL,
@@ -92,6 +94,8 @@ data class ProposedOrder(
  * All monetary exposure and cash values are expressed in baseCurrency.
  */
 data class PreTradePortfolioState(
+    /** Stable owner of every balance and projected exposure in this snapshot. */
+    val portfolioId: String,
     val baseCurrency: String,
     val equityBaseCurrency: BigDecimal,
     val availableCashBaseCurrency: BigDecimal,
@@ -205,7 +209,8 @@ object PreTradeRiskEvaluator {
             reasons += PreTradeRejectionReason.INVALID_PROPOSAL
         }
 
-        if (!currencyPattern.matches(state.baseCurrency) ||
+        if (state.portfolioId.isBlank() ||
+            !currencyPattern.matches(state.baseCurrency) ||
             state.equityBaseCurrency <= zero ||
             state.availableCashBaseCurrency < zero ||
             state.availableInstrumentQuantity < zero ||
@@ -225,6 +230,10 @@ object PreTradeRiskEvaluator {
         }
         if (state.valuationAsOfEpochMillis < 0L || state.valuationAsOfEpochMillis > now) {
             reasons += PreTradeRejectionReason.INVALID_PORTFOLIO_VALUATION
+        }
+
+        if (state.portfolioId.isNotBlank() && state.portfolioId != profile.portfolioId) {
+            reasons += PreTradeRejectionReason.PORTFOLIO_SCOPE_MISMATCH
         }
 
         if (profile.baseCurrency != state.baseCurrency ||
@@ -351,7 +360,8 @@ object PreTradeRiskEvaluator {
         val classification = request.instrumentClassification
         if (classification == null) {
             reasons += PreTradeRejectionReason.ASSET_CLASS_CLASSIFICATION_MISSING
-        } else if (classification.sourceId.isBlank() ||
+        } else if (classification.instrumentId.isBlank() ||
+            classification.sourceId.isBlank() ||
             classification.taxonomyVersion != ASSET_CLASS_TAXONOMY_VERSION ||
             classification.verifiedAtEpochMillis < 0L ||
             classification.verifiedAtEpochMillis > now ||
@@ -359,6 +369,8 @@ object PreTradeRiskEvaluator {
             (assetClassPolicy != null && classification.taxonomyVersion != assetClassPolicy.taxonomyVersion)
         ) {
             reasons += PreTradeRejectionReason.INVALID_ASSET_CLASS_CLASSIFICATION
+        } else if (classification.instrumentId != proposal.instrumentId) {
+            reasons += PreTradeRejectionReason.INSTRUMENT_CLASSIFICATION_SCOPE_MISMATCH
         }
 
         val assetClassExposure = state.projectedExposureByAssetClassBaseCurrency
