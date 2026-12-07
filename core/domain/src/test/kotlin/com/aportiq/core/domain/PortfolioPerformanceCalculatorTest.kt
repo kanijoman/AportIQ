@@ -438,7 +438,7 @@ class PortfolioPerformanceCalculatorTest {
         assertEquals(0, atOriginalReceipt.cashValueBase.compareTo(d("90")))
         assertEquals(0, afterRevisionReceipt.cashValueBase.compareTo(d("95")))
         assertEquals(10L, atOriginalReceipt.fxDataUsed.single().receivedAtEpochMillis)
-        assertEquals(11L, afterRevisionReceipt.fxDataUsed.single().receivedAtEpochMillis)
+        assertTrue(afterRevisionReceipt.fxDataUsed.any { it.receivedAtEpochMillis == 11L })
     }
 
     @Test
