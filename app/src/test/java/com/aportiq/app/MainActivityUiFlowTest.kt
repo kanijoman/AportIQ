@@ -13,7 +13,16 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
+import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.PortfolioDatabase
+import com.aportiq.core.domain.AccountAttribution
+import com.aportiq.core.domain.LedgerEvent
+import com.aportiq.core.domain.LedgerProjector
+import com.aportiq.core.domain.LedgerType
+import java.math.BigDecimal
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -75,6 +84,27 @@ class MainActivityUiFlowTest {
         click("Corregir")
         clickWithoutScroll("Confirmar corrección")
         awaitText("Corrección de transferencia registrada")
+
+        val persisted = persistedEvents("UI cash portfolio")
+        assertEquals(
+            listOf("DEPOSIT", "WITHDRAWAL", "TRANSFER_OUT", "TRANSFER_IN", "TRANSFER_OUT", "TRANSFER_IN"),
+            persisted.map { it.type }
+        )
+        val originalTransfer = persisted.filter { it.transferId != null && it.reversesTransferId == null }
+        val correction = persisted.filter { it.reversesTransferId != null }
+        assertEquals(2, originalTransfer.size)
+        assertEquals(2, correction.size)
+        assertEquals(
+            originalTransfer.map { it.transferId }.distinct().single(),
+            correction.map { it.reversesTransferId }.distinct().single()
+        )
+
+        val projection = persisted.toProjection()
+        assertMoney("90", projection.consolidated.cashByCurrency.getValue("EUR"))
+        val sourceAccountId = persisted.first { it.type == "DEPOSIT" }.brokerAccountId!!
+        val targetAccountId = originalTransfer.single { it.type == "TRANSFER_IN" }.brokerAccountId!!
+        assertMoney("90", projection.accounts.getValue(sourceAccountId).cashByCurrency.getValue("EUR"))
+        assertMoney("0", projection.accounts.getValue(targetAccountId).cashByCurrency.getValue("EUR"))
     }
 
     @Test
@@ -114,6 +144,47 @@ class MainActivityUiFlowTest {
         awaitText("Operación registrada")
         awaitLedgerBalance("USD: 158")
         composeRule.onNodeWithText("USD: 1 uds. · coste medio 50.5", substring = true).assertExists()
+
+        val persisted = persistedEvents("UI trading portfolio")
+        assertEquals(listOf("DEPOSIT", "BUY", "SELL"), persisted.map { it.type })
+        val deposit = persisted.single { it.type == "DEPOSIT" }
+        val buy = persisted.single { it.type == "BUY" }
+        val sell = persisted.single { it.type == "SELL" }
+        assertEquals("USD", deposit.currency)
+        assertEquals("USD", buy.currency)
+        assertEquals("USD", sell.currency)
+        assertEquals(deposit.brokerAccountId, buy.brokerAccountId)
+        assertEquals(buy.brokerAccountId, sell.brokerAccountId)
+        assertEquals(buy.instrumentId, sell.instrumentId)
+        assertEquals(buy.listingId, sell.listingId)
+        val listingSymbol = runBlocking {
+            PortfolioDatabase.get(ApplicationProvider.getApplicationContext<Context>())
+                .portfolioDao()
+                .getListing(buy.listingId!!)?.localSymbol
+        }
+        assertEquals("ABC", listingSymbol)
+        assertMoney("-101", BigDecimal(buy.cashAmount))
+        assertMoney("59", BigDecimal(sell.cashAmount))
+
+        val projection = persisted.toProjection()
+        assertMoney("158", projection.consolidated.cashByCurrency.getValue("USD"))
+        val position = projection.consolidated.positions.values.single()
+        assertEquals(buy.instrumentId, position.instrumentId)
+        assertEquals(buy.listingId, position.listingId)
+        assertMoney("1", position.quantity)
+        assertMoney("50.5", position.averageCost)
+
+        // A failed follow-up BUY must not leave a ledger row or alter the projection.
+        click("BUY")
+        enter("Cantidad", "4")
+        enter("Precio unitario", "50")
+        enter("Comisión", "1")
+        click("Registrar operación")
+        awaitText("Insufficient cash")
+        val afterRejectedBuy = persistedEvents("UI trading portfolio")
+        assertEquals(persisted.map { it.id }, afterRejectedBuy.map { it.id })
+        assertMoney("158", afterRejectedBuy.toProjection().consolidated.cashByCurrency.getValue("USD"))
+        assertMoney("1", afterRejectedBuy.toProjection().consolidated.positions.values.single().quantity)
     }
 
     private fun createPortfolio(name: String) {
@@ -151,6 +222,39 @@ class MainActivityUiFlowTest {
                 substring = true
             ).fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    private fun persistedEvents(portfolioName: String): List<LedgerEventEntity> = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dao = PortfolioDatabase.get(context).portfolioDao()
+        val portfolio = dao.observePortfolios().first().single { it.name == portfolioName }
+        dao.getLedgerEvents(portfolio.id)
+    }
+
+    private fun List<LedgerEventEntity>.toProjection() = LedgerProjector.projectDetailed(
+        map { row ->
+            LedgerEvent(
+                type = LedgerType.valueOf(row.type),
+                currency = row.currency,
+                cashAmount = BigDecimal(row.cashAmount),
+                instrumentId = row.instrumentId,
+                quantity = BigDecimal(row.quantity),
+                unitPrice = BigDecimal(row.unitPrice),
+                fee = BigDecimal(row.fee),
+                occurredAtEpochMillis = row.occurredAtEpochMillis,
+                id = row.id,
+                reversesEventId = row.reversesEventId,
+                brokerAccountId = row.brokerAccountId,
+                accountAttribution = AccountAttribution.valueOf(row.accountAttribution),
+                transferId = row.transferId,
+                reversesTransferId = row.reversesTransferId,
+                listingId = row.listingId
+            )
+        }
+    )
+
+    private fun assertMoney(expected: String, actual: BigDecimal) {
+        assertEquals(0, BigDecimal(expected).compareTo(actual))
     }
 
     private fun awaitText(value: String) {

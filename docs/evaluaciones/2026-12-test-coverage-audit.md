@@ -294,3 +294,19 @@ En `PortfolioRepository` se observa una diferencia entre `createInstrumentWithLi
 ### Criterio de aceptación de este lote
 
 IP-62 queda documentado con inventario y matriz basada en evidencia concreta; IP-65 queda auditado con pruebas adicionales para los huecos de validación de metadatos. Los gaps de IP-63/IP-64 y la normalización pendiente se mantienen visibles y no se contabilizan como cobertura. El cierre definitivo de IP-62/IP-65 requiere CI fast verde para el PR y `main` tras integración.
+
+
+## IP-63 — integración entre capas de flujos financieros (en curso)
+
+**PR de trabajo:** `test/ip63-cross-layer-financial-flows`.  
+**Alcance de esta primera entrega:** reforzar los flujos Compose/Robolectric ya existentes para que no terminen en el mensaje de UI: después de operar, consultar el Room persistido y volver a proyectar el ledger mediante el `LedgerProjector` real.
+
+### Escenarios reforzados
+
+- **BUY/SELL multimoneda y listing:** verificar que depósito, compra y venta quedan persistidos en USD y atribuidos a la misma cuenta; que BUY/SELL mantienen el mismo instrumentId/listingId; que el listing persistido corresponde al símbolo seleccionado; y que la proyección desde las filas Room reproduce efectivo USD 158, una unidad y coste medio 50.5.
+- **Rechazo de BUY sin efectivo suficiente:** desde el estado anterior, intentar comprar cuatro unidades a 50 USD más comisión; comprobar el error de insuficiencia y que no aparecen eventos nuevos ni cambian efectivo/posición.
+- **Efectivo, transferencia y corrección:** después del flujo UI, comprobar en Room los eventos DEPOSIT/WITHDRAWAL, las dos patas originales y las dos patas inversas de corrección; verificar la referencia reversesTransferId y que la proyección reconstruida devuelve 90 EUR en la cuenta origen, 0 EUR en destino y 90 EUR consolidados.
+
+### Evidencia y límites
+
+Estas pruebas atraviesan Compose → lógica de aplicación/repositorio → Room → eventos persistidos → proyección de dominio. Son cross-layer/UI integration ejecutadas en Robolectric; no se etiquetan como E2E porque no recrean la aplicación para probar recuperación tras cierre/reapertura. La ejecución CI fast y el resultado real de los asserts quedan pendientes hasta completar el PR.
