@@ -5,13 +5,19 @@ import com.aportiq.core.domain.MarketPriceObservation
 
 /** Normalized, provider-neutral request for a bounded market-price fetch. */
 data class MarketPriceSyncRequest(
-    val instrumentIds: Set<String>,
+    val targets: Set<MarketPriceSyncTarget>,
     val fromEpochMillis: Long,
     val toEpochMillis: Long
 ) {
     init {
-        require(instrumentIds.isNotEmpty()) { "At least one instrument is required" }
-        require(instrumentIds.all { it.isNotBlank() }) { "Instrument IDs cannot be blank" }
+        require(targets.isNotEmpty()) { "At least one listing target is required" }
+        require(targets.all { it.listingId.isNotBlank() }) { "Listing IDs cannot be blank" }
+        require(targets.all { it.instrumentId.isNotBlank() }) { "Instrument IDs cannot be blank" }
+        require(targets.all { it.providerId.isNotBlank() }) { "Provider IDs cannot be blank" }
+        require(targets.all { it.providerSymbol.isNotBlank() }) { "Provider symbols cannot be blank" }
+        require(targets.all { it.tradingCurrency.matches(Regex("[A-Z]{3}")) }) {
+            "Invalid listing trading currency"
+        }
         require(fromEpochMillis >= 0L) { "Start timestamp cannot be negative" }
         require(toEpochMillis >= fromEpochMillis) { "End timestamp cannot precede start timestamp" }
     }
@@ -55,11 +61,15 @@ class MarketPriceObservationSync(
     }
 
     suspend fun sync(
-        instrumentIds: Set<String>,
+        targets: Set<MarketPriceSyncTarget>,
         fromEpochMillis: Long,
         toEpochMillis: Long
     ): MarketPriceSyncResult {
-        val request = MarketPriceSyncRequest(instrumentIds, fromEpochMillis, toEpochMillis)
+        val request = MarketPriceSyncRequest(targets, fromEpochMillis, toEpochMillis)
+        require(request.targets.all { it.providerId == provider.sourceId }) {
+            "Every requested listing target must belong to the configured provider"
+        }
+
         var attempts = 0
         var observations: List<MarketPriceObservation>
         while (true) {
@@ -83,8 +93,12 @@ class MarketPriceObservationSync(
             require(observation.source == provider.sourceId) {
                 "Observation source does not match provider source"
             }
-            require(observation.instrumentId in request.instrumentIds) {
-                "Provider returned an instrument outside the requested universe"
+            require(request.targets.any { target ->
+                observation.listingId == target.listingId &&
+                    observation.instrumentId == target.instrumentId &&
+                    observation.currency == target.tradingCurrency
+            }) {
+                "Provider returned an observation that does not match a requested listing, instrument and currency"
             }
             require(observation.observedAtEpochMillis in request.fromEpochMillis..request.toEpochMillis) {
                 "Provider returned an observation outside the requested time range"
@@ -103,7 +117,7 @@ class MarketPriceObservationSync(
             }
         }
 
-        // Repository validates the complete batch before issuing one Room insert.
+        // Validate the complete provider batch before the repository's atomic insert.
         repository.save(observations)
         return MarketPriceSyncResult(MarketPriceSyncStatus.PERSISTED, observations.size, attempts)
     }
