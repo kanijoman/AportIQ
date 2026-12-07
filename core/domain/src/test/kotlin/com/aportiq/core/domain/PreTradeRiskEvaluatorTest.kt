@@ -442,6 +442,20 @@ class PreTradeRiskEvaluatorTest {
     }
 
     @Test
+    fun acceptsMarketQualityObservationAtTheExactMaximumAgeBoundary() {
+        val result = PreTradeRiskEvaluator.evaluate(
+            request(marketQuality = MarketQualitySnapshot(
+                sourceId = "exchange-feed",
+                observedAtEpochMillis = 9_000L,
+                spreadBps = bd("10"),
+                averageDailyTradedValueBaseCurrency = bd("100000"),
+                duplicateOpenOrderExists = false
+            ))
+        )
+        assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
+    }
+
+    @Test
     fun rejectsMarketQualityPolicyWithoutValidVersionedProvenance() {
         val invalid = riskSnapshot.copy(
             marketQualityGuardrails = MarketQualityGuardrails(
