@@ -470,4 +470,33 @@ class PortfolioRepositoryTest {
         assertEquals(null, database.portfolioDao().getListing(mismatched.id))
     }
 
+
+    @Test fun recordsListingAwareUsdTradeInEurPortfolioWithoutUsingPortfolioCurrency() = runBlocking {
+        repository.createPortfolio("Cartera EUR", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+        val instrument = com.aportiq.core.domain.InstrumentReference(
+            id = "economic-us", name = "Example Inc.", instrumentType = "EQUITY"
+        )
+        val listing = com.aportiq.core.domain.Listing(
+            id = "listing-usd", instrumentId = instrument.id, mic = "XNAS",
+            localSymbol = "EXMP", tradingCurrency = "USD", timezone = "America/New_York",
+            calendarId = "XNYS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
+        )
+        repository.createInstrumentWithListing(instrument, listing)
+        repository.appendEvent(LedgerEventEntity(
+            "deposit-usd", portfolio.id, null, "DEPOSIT", "USD", "0", "0", "0", "100", 1,
+            brokerAccountId = "manual-${portfolio.id}", accountAttribution = "ACCOUNT"
+        ))
+        repository.appendEvent(LedgerEventEntity(
+            "buy-usd", portfolio.id, instrument.id, "BUY", "USD", "2", "10", "0", "-20", 2,
+            brokerAccountId = "manual-${portfolio.id}", accountAttribution = "ACCOUNT",
+            listingId = listing.id
+        ))
+
+        val buy = repository.ledgerEvents(portfolio.id).single { it.id == "buy-usd" }
+        assertEquals("USD", buy.currency)
+        assertEquals(listing.id, buy.listingId)
+        assertEquals("EUR", portfolio.baseCurrency)
+    }
+
 }
