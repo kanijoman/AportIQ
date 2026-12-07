@@ -31,7 +31,6 @@ class BrokerPortContractTest {
     @Test fun sameClientOrderIdIsScopedToBrokerAccount() = runBlocking {
         val first = broker.submitOrder(validOrder()) as BrokerOrderSubmission.Accepted
         val second = broker.submitOrder(validOrder().copy(accountId = "other-account")) as BrokerOrderSubmission.Accepted
-
         assertNotEquals(first.order.brokerOrderId, second.order.brokerOrderId)
         assertEquals(first.order, broker.findOrderByClientOrderId("paper-account", "client-1"))
         assertEquals(second.order, broker.findOrderByClientOrderId("other-account", "client-1"))
@@ -63,10 +62,8 @@ class BrokerPortContractTest {
         broker.nextSubmissionOutcome = BrokerOrderSubmission.Unknown(
             "client-ambiguous", BrokerError(BrokerErrorCategory.TRANSIENT_NETWORK, "Response lost")
         )
-
         val first = broker.submitOrder(validOrder("client-ambiguous"))
         val retry = broker.submitOrder(validOrder("client-ambiguous"))
-
         assertTrue(first is BrokerOrderSubmission.Unknown)
         assertTrue(retry is BrokerOrderSubmission.Accepted)
         assertEquals(1, broker.submissionCount)
@@ -80,7 +77,6 @@ class BrokerPortContractTest {
         val first = broker.submitOrder(validOrder()) as BrokerOrderSubmission.Accepted
         val second = broker.submitOrder(validOrder().copy(clientOrderId = "other-account-order", accountId = "other-account")) as BrokerOrderSubmission.Accepted
         broker.cancelOrder(first.order.brokerOrderId)
-
         assertEquals(listOf(first.order.brokerOrderId), broker.listOrders("paper-account", setOf(BrokerOrderStatus.CANCELLED)).map { it.brokerOrderId })
         assertEquals(listOf(second.order.brokerOrderId), broker.listOrders("other-account").map { it.brokerOrderId })
         assertTrue(broker.listOrders("paper-account", setOf(BrokerOrderStatus.FILLED)).isEmpty())
@@ -104,9 +100,8 @@ class BrokerPortContractTest {
     @Test fun requestValidationEnforcesOrderTypePriceRequirements() {
         assertInvalid { validOrder().copy(orderType = BrokerOrderType.MARKET) }
         assertInvalid { validOrder().copy(limitPrice = BigDecimal.ZERO) }
-        assertInvalid { validOrder().copy(orderType = BrokerOrderType.STOP) }
-        assertInvalid { validOrder().copy(orderType = BrokerOrderType.STOP, stopPrice = BigDecimal.ZERO) }
-
+        assertInvalid { validOrder().copy(orderType = BrokerOrderType.STOP, limitPrice = null) }
+        assertInvalid { validOrder().copy(orderType = BrokerOrderType.STOP, limitPrice = null, stopPrice = BigDecimal.ZERO) }
         val market = validOrder().copy(orderType = BrokerOrderType.MARKET, limitPrice = null)
         val stop = validOrder().copy(orderType = BrokerOrderType.STOP, limitPrice = null, stopPrice = BigDecimal("95"))
         assertEquals(BrokerOrderType.MARKET, market.orderType)
