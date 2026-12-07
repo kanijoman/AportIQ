@@ -52,6 +52,7 @@ class PreTradeRiskEvaluatorTest {
     )
 
     private val verifiedClassification = VerifiedAssetClassification(
+        instrumentId = "instrument-1",
         assetClass = AssetClass.EQUITY,
         taxonomyVersion = "aportiq-1",
         sourceId = "instrument-master-v1",
@@ -111,6 +112,7 @@ class PreTradeRiskEvaluatorTest {
     )
 
     private fun state(
+        portfolioId: String = "portfolio-1",
         equity: String = "10000",
         cash: String = "2000",
         availableQuantity: String = "10",
@@ -126,6 +128,7 @@ class PreTradeRiskEvaluatorTest {
         marketOpen: Boolean = true,
         baseCurrency: String = "EUR"
     ) = PreTradePortfolioState(
+        portfolioId = portfolioId,
         baseCurrency = baseCurrency,
         equityBaseCurrency = bd(equity),
         availableCashBaseCurrency = bd(cash),
@@ -200,6 +203,22 @@ class PreTradeRiskEvaluatorTest {
         assertRejected(
             request(signal = signal(strategyId = "trend-following")),
             PreTradeRejectionReason.SIGNAL_SCOPE_MISMATCH
+        )
+    }
+
+    @Test
+    fun rejectsPortfolioStateThatBelongsToAnotherPortfolio() {
+        assertRejected(
+            request(state = state(portfolioId = "portfolio-2")),
+            PreTradeRejectionReason.PORTFOLIO_SCOPE_MISMATCH
+        )
+    }
+
+    @Test
+    fun rejectsVerifiedClassificationThatBelongsToAnotherInstrument() {
+        assertRejected(
+            request(instrumentClassification = verifiedClassification.copy(instrumentId = "instrument-2")),
+            PreTradeRejectionReason.INSTRUMENT_CLASSIFICATION_SCOPE_MISMATCH
         )
     }
 
