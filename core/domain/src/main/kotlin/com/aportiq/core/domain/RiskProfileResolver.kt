@@ -1,5 +1,7 @@
 package com.aportiq.core.domain
 
+import java.math.BigDecimal
+
 /**
  * Immutable record of the policy inputs used for one risk evaluation.
  *
@@ -10,7 +12,11 @@ package com.aportiq.core.domain
 data class RiskProfileSnapshot(
     val profile: RiskProfile,
     val guardrails: RiskGuardrails,
-    val evaluatedAtEpochMillis: Long
+    val evaluatedAtEpochMillis: Long,
+    val marketQualityGuardrails: MarketQualityGuardrails? = MarketQualityGuardrails(
+        maxSpreadBps = BigDecimal("50"),
+        minimumAverageDailyTradedValueBaseCurrency = BigDecimal.ONE
+    )
 ) {
     val profileId: String
         get() = profile.profileId

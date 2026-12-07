@@ -32,8 +32,28 @@ enum class PreTradeRejectionReason {
     DRAWDOWN_LIMIT_EXCEEDED,
     ORDER_FREQUENCY_LIMIT_EXCEEDED,
     INSUFFICIENT_CASH,
-    INSUFFICIENT_POSITION
+    INSUFFICIENT_POSITION,
+    MARKET_QUALITY_POLICY_MISSING,
+    MARKET_LIQUIDITY_DATA_MISSING,
+    DUPLICATE_ORDER_STATUS_UNKNOWN,
+    SPREAD_LIMIT_EXCEEDED,
+    INSUFFICIENT_MARKET_LIQUIDITY,
+    DUPLICATE_ORDER,
+    INVALID_MARKET_QUALITY_DATA
 }
+
+/** Immutable, versioned limits for spread and minimum average daily traded value. */
+data class MarketQualityGuardrails(
+    val maxSpreadBps: BigDecimal,
+    val minimumAverageDailyTradedValueBaseCurrency: BigDecimal
+)
+
+/** Point-in-time market-quality observations; null means the provider could not establish the value. */
+data class MarketQualitySnapshot(
+    val spreadBps: BigDecimal?,
+    val averageDailyTradedValueBaseCurrency: BigDecimal?,
+    val duplicateOpenOrderExists: Boolean?
+)
 
 /**
  * A proposed order is an inert valuation input. It cannot be submitted or
@@ -78,7 +98,8 @@ data class PreTradeEvaluationRequest(
     val riskSnapshot: RiskProfileSnapshot,
     val proposal: ProposedOrder,
     val portfolioState: PreTradePortfolioState,
-    val evaluatedAtEpochMillis: Long
+    val evaluatedAtEpochMillis: Long,
+    val marketQuality: MarketQualitySnapshot? = null
 )
 
 /** Immutable decision record; retaining the snapshot makes policy provenance auditable. */
@@ -193,6 +214,45 @@ object PreTradeRiskEvaluator {
 
         if (state.killSwitchActive) reasons += PreTradeRejectionReason.KILL_SWITCH_ACTIVE
         if (!state.marketOpen) reasons += PreTradeRejectionReason.MARKET_CLOSED
+
+        val marketPolicy = snapshot.marketQualityGuardrails
+        if (marketPolicy == null) {
+            reasons += PreTradeRejectionReason.MARKET_QUALITY_POLICY_MISSING
+        } else if (marketPolicy.maxSpreadBps < zero ||
+            marketPolicy.minimumAverageDailyTradedValueBaseCurrency <= zero
+        ) {
+            reasons += PreTradeRejectionReason.INVALID_MARKET_QUALITY_DATA
+        }
+
+        val quality = request.marketQuality
+        if (quality == null) {
+            reasons += PreTradeRejectionReason.MARKET_LIQUIDITY_DATA_MISSING
+            reasons += PreTradeRejectionReason.DUPLICATE_ORDER_STATUS_UNKNOWN
+        } else {
+            val spread = quality.spreadBps
+            val tradedValue = quality.averageDailyTradedValueBaseCurrency
+            if (spread == null || tradedValue == null || spread < zero || tradedValue < zero) {
+                reasons += PreTradeRejectionReason.MARKET_LIQUIDITY_DATA_MISSING
+                if ((spread != null && spread < zero) || (tradedValue != null && tradedValue < zero)) {
+                    reasons += PreTradeRejectionReason.INVALID_MARKET_QUALITY_DATA
+                }
+            }
+            if (quality.duplicateOpenOrderExists == null) {
+                reasons += PreTradeRejectionReason.DUPLICATE_ORDER_STATUS_UNKNOWN
+            } else if (quality.duplicateOpenOrderExists) {
+                reasons += PreTradeRejectionReason.DUPLICATE_ORDER
+            }
+            if (marketPolicy != null && spread != null && spread >= zero &&
+                spread > marketPolicy.maxSpreadBps
+            ) {
+                reasons += PreTradeRejectionReason.SPREAD_LIMIT_EXCEEDED
+            }
+            if (marketPolicy != null && tradedValue != null && tradedValue >= zero &&
+                tradedValue < marketPolicy.minimumAverageDailyTradedValueBaseCurrency
+            ) {
+                reasons += PreTradeRejectionReason.INSUFFICIENT_MARKET_LIQUIDITY
+            }
+        }
 
         val maxAge = minOf(profile.maxDataAgeMillis, snapshot.guardrails.maxDataAgeMillis)
         if (isTimestampValid(state.latestMarketPriceObservedAtEpochMillis, now) &&
