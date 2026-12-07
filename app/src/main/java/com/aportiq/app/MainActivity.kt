@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import com.aportiq.core.data.LedgerEventEntity
+import java.math.BigDecimal
 import com.aportiq.core.domain.ListingStatus
 
 class MainActivity : ComponentActivity() {
@@ -222,7 +223,7 @@ class MainActivity : ComponentActivity() {
                                     if (cashFlowAttribution == "ACCOUNT") {
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             brokerAccounts.forEach { account ->
-                                                FilterChip(selected = operationAccountId == account.id, onClick = { operationAccountId = account.id }, label = { Text(account.displayName) })
+                                                FilterChip(selected = operationAccountId == account.id, onClick = { portfolioViewModel.selectOperationAccount(account.id) }, label = { Text(account.displayName) })
                                             }
                                         }
                                     }
