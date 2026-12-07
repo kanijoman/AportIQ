@@ -28,6 +28,15 @@ class BrokerPortContractTest {
         assertEquals(1, broker.submissionCount)
     }
 
+    @Test fun sameClientOrderIdIsScopedToBrokerAccount() = runBlocking {
+        val first = broker.submitOrder(validOrder()) as BrokerOrderSubmission.Accepted
+        val second = broker.submitOrder(validOrder().copy(accountId = "other-account")) as BrokerOrderSubmission.Accepted
+        assertNotEquals(first.order.brokerOrderId, second.order.brokerOrderId)
+        assertEquals(first.order, broker.findOrderByClientOrderId("paper-account", "client-1"))
+        assertEquals(second.order, broker.findOrderByClientOrderId("other-account", "client-1"))
+        assertEquals(2, broker.submissionCount)
+    }
+
     @Test fun cancellationIsIdempotentAndDoesNotPretendFilledOrderWasCancelled() = runBlocking {
         val accepted = broker.submitOrder(validOrder()) as BrokerOrderSubmission.Accepted
         val first = broker.cancelOrder(accepted.order.brokerOrderId)
@@ -49,6 +58,30 @@ class BrokerPortContractTest {
         assertNotNull(broker.findOrderByClientOrderId("paper-account", "client-unknown"))
     }
 
+    @Test fun retryAfterUnknownSubmissionResolvesExistingOrderWithoutDuplicate() = runBlocking {
+        broker.nextSubmissionOutcome = BrokerOrderSubmission.Unknown(
+            "client-ambiguous", BrokerError(BrokerErrorCategory.TRANSIENT_NETWORK, "Response lost")
+        )
+        val first = broker.submitOrder(validOrder("client-ambiguous"))
+        val retry = broker.submitOrder(validOrder("client-ambiguous"))
+        assertTrue(first is BrokerOrderSubmission.Unknown)
+        assertTrue(retry is BrokerOrderSubmission.Accepted)
+        assertEquals(1, broker.submissionCount)
+        assertEquals(
+            (retry as BrokerOrderSubmission.Accepted).order,
+            broker.findOrderByClientOrderId("paper-account", "client-ambiguous")
+        )
+    }
+
+    @Test fun listOrdersFiltersByAccountAndStatus() = runBlocking {
+        val first = broker.submitOrder(validOrder()) as BrokerOrderSubmission.Accepted
+        val second = broker.submitOrder(validOrder().copy(clientOrderId = "other-account-order", accountId = "other-account")) as BrokerOrderSubmission.Accepted
+        broker.cancelOrder(first.order.brokerOrderId)
+        assertEquals(listOf(first.order.brokerOrderId), broker.listOrders("paper-account", setOf(BrokerOrderStatus.CANCELLED)).map { it.brokerOrderId })
+        assertEquals(listOf(second.order.brokerOrderId), broker.listOrders("other-account").map { it.brokerOrderId })
+        assertTrue(broker.listOrders("paper-account", setOf(BrokerOrderStatus.FILLED)).isEmpty())
+    }
+
     @Test fun unsupportedOperationsAreReportedThroughCapabilitiesAndTypedErrors() = runBlocking {
         val result = broker.replaceOrder("missing-order", BigDecimal("99"))
         assertTrue(result is BrokerReplaceResult.Rejected)
@@ -56,8 +89,36 @@ class BrokerPortContractTest {
         assertNull(broker.findOrderByClientOrderId("paper-account", "not-found"))
     }
 
+    @Test fun requestValidationRejectsMissingIdentifiersAndMalformedCurrency() {
+        assertInvalid { validOrder().copy(clientOrderId = " ") }
+        assertInvalid { validOrder().copy(accountId = " ") }
+        assertInvalid { validOrder().copy(instrumentId = " ") }
+        assertInvalid { validOrder().copy(currency = "eur") }
+        assertInvalid { validOrder().copy(currency = "EURO") }
+    }
+
+    @Test fun requestValidationEnforcesOrderTypePriceRequirements() {
+        assertInvalid { validOrder().copy(orderType = BrokerOrderType.MARKET) }
+        assertInvalid { validOrder().copy(limitPrice = BigDecimal.ZERO) }
+        assertInvalid { validOrder().copy(orderType = BrokerOrderType.STOP, limitPrice = null) }
+        assertInvalid { validOrder().copy(orderType = BrokerOrderType.STOP, limitPrice = null, stopPrice = BigDecimal.ZERO) }
+        val market = validOrder().copy(orderType = BrokerOrderType.MARKET, limitPrice = null)
+        val stop = validOrder().copy(orderType = BrokerOrderType.STOP, limitPrice = null, stopPrice = BigDecimal("95"))
+        assertEquals(BrokerOrderType.MARKET, market.orderType)
+        assertEquals(0, stop.stopPrice!!.compareTo(BigDecimal("95")))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun invalidOrderCannotBeConstructed() { validOrder().copy(quantity = BigDecimal.ZERO) }
+
+    private fun assertInvalid(block: () -> Any) {
+        try {
+            block()
+            fail("Expected invalid broker order request to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected constructor validation.
+        }
+    }
 
     private fun validOrder(id: String = "client-1") = BrokerOrderRequest(
         clientOrderId = id, accountId = "paper-account", instrumentId = "instrument-1",
@@ -94,13 +155,14 @@ private class FakeBroker : BrokerPort {
 
     override suspend fun submitOrder(request: BrokerOrderRequest): BrokerOrderSubmission {
         val key = "${request.accountId}:${request.clientOrderId}"
+        val outcome = nextSubmissionOutcome.also { nextSubmissionOutcome = null }
         val previous = requests[key]
         if (previous != null) {
             if (previous != request) return BrokerOrderSubmission.Rejected(
                 BrokerError(BrokerErrorCategory.IDEMPOTENCY_CONFLICT, "clientOrderId reused with different payload")
             )
             val existing = orders.values.single { it.accountId == request.accountId && it.clientOrderId == request.clientOrderId }
-            return nextSubmissionOutcome ?: BrokerOrderSubmission.Accepted(existing)
+            return outcome ?: BrokerOrderSubmission.Accepted(existing)
         }
         requests[key] = request
         submissionCount++
@@ -110,7 +172,7 @@ private class FakeBroker : BrokerPort {
             request.stopPrice, request.currency, request.timeInForce, BrokerOrderStatus.ACCEPTED, 1L, 1L
         )
         orders[order.brokerOrderId] = order
-        return nextSubmissionOutcome ?: BrokerOrderSubmission.Accepted(order)
+        return outcome ?: BrokerOrderSubmission.Accepted(order)
     }
 
     override suspend fun cancelOrder(brokerOrderId: String): BrokerCancellationResult {
