@@ -283,7 +283,7 @@ class MainActivityUiFlowTest {
 
     private fun clickFirst(label: String) {
         composeRule.onAllNodesWithText(label)
-            .onFirst()
+            [0]
             .performScrollTo()
             .performClick()
     }
