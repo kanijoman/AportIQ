@@ -85,8 +85,8 @@ class InstrumentListingContractTest {
     fun providerMappingMustBeVerifiedAndBoundToTheRequestedListing() {
         val mapping = verifiedMapping()
 
-        assertTrue(InstrumentReferenceValidator.isProviderMappingUsable(mapping, "listing-1", 1_500L))
-        assertFalse(InstrumentReferenceValidator.isProviderMappingUsable(mapping, "another-listing", 1_500L))
+        assertTrue(InstrumentReferenceValidator.isProviderMappingUsable(mapping, listing(), 1_500L))
+        assertFalse(InstrumentReferenceValidator.isProviderMappingUsable(mapping, listing().copy(id = "another-listing"), 1_500L))
         assertFalse(
             InstrumentReferenceValidator.isProviderMappingUsable(
                 mapping.copy(status = ProviderMappingStatus.UNVERIFIED),
@@ -111,9 +111,9 @@ class InstrumentListingContractTest {
             verifiedAtEpochMillis = 1_200L
         )
 
-        assertTrue(InstrumentReferenceValidator.isProviderMappingUsable(mapping, "listing-1", 1_500L))
-        assertFalse(InstrumentReferenceValidator.isProviderMappingUsable(mapping, "listing-1", 1_199L))
-        assertFalse(InstrumentReferenceValidator.isProviderMappingUsable(mapping, "listing-1", 2_001L))
+        assertTrue(InstrumentReferenceValidator.isProviderMappingUsable(mapping, listing(), 1_500L))
+        assertFalse(InstrumentReferenceValidator.isProviderMappingUsable(mapping, listing(), 1_199L))
+        assertFalse(InstrumentReferenceValidator.isProviderMappingUsable(mapping, listing(), 2_001L))
         assertFalse(
             InstrumentReferenceValidator.isProviderMappingUsable(
                 mapping.copy(verifiedAtEpochMillis = 1_600L),
