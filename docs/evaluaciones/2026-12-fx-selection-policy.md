@@ -1,6 +1,6 @@
 # FX selection policy
 
-Status: implemented in PR #128; pending CI and review.
+Status: PR #128 integrated; cross-provider persistence follow-up implemented in PR #129 (CI/review pending).
 
 ## Purpose
 
@@ -37,9 +37,14 @@ The ordering is independent of the order in which the caller supplies observatio
 
 An FX observation identity is the currency pair, `observedAt`, `receivedAt`, source ID, and rate type. This permits same-time observations from multiple providers and types, as well as later received revisions. A conflicting payload with the exact same identity is rejected. Room persistence already uses these fields as its composite primary key and preserves append-only revisions.
 
-## Legacy receipt timestamps
+## Receipt timestamps and legacy imports
 
-The domain constructor retains its compatibility default `receivedAt = observedAt` for historical/test callers. Production ECB and Frankfurter adapters explicitly sample and set receipt time after the HTTP response arrives. Any future legacy import must use an explicit adapter that documents its receipt-time assumption; it must not silently claim that old data was available at its market timestamp.
+`FxObservation.receivedAtEpochMillis` is mandatory: the domain no longer defaults it to `observedAt`. The audit found no production adapter relying on that default; ECB and Frankfurter both sample and set receipt time after the HTTP response arrives. Existing deterministic domain fixtures now pass an explicit receipt timestamp. Any future legacy import must use an explicit adapter that documents its receipt-time assumption and supplies a defensible ingestion/availability timestamp; it must not silently claim that old data was available at its market timestamp.
+
+
+## Cross-provider persistence retrieval
+
+`FxObservationRepository.observationsAsOf(asOfEpochMillis, maxAgeMillis)` returns eligible observations across all sources and rate types. Persistence filters by both market and receipt time, applies the maximum age, and collapses revisions only within the same pair/source/rate-type/market-time identity. It preserves simultaneous candidates from other sources and rate types so the domain policy can apply the configured priorities. The original source/type-specific query remains available for targeted adapter and diagnostic use.
 
 ## Scope and limitations
 

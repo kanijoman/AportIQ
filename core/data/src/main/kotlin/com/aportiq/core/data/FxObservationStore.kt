@@ -142,6 +142,33 @@ interface FxObservationDao {
         oldestAllowedEpochMillis: Long
     ): List<FxObservationEntity>
 
+    /**
+     * Returns all eligible provider/type candidates for policy-level selection.
+     * Only the latest revision already received at the requested instant is
+     * exposed for each pair, source, rate type and market observation time.
+     */
+    @Query("""
+        SELECT * FROM fx_observations
+        WHERE observedAtEpochMillis <= :asOfEpochMillis
+          AND observedAtEpochMillis >= :oldestAllowedEpochMillis
+          AND receivedAtEpochMillis <= :asOfEpochMillis
+          AND NOT EXISTS (
+              SELECT 1 FROM fx_observations newer
+              WHERE newer.baseCurrency = fx_observations.baseCurrency
+                AND newer.quoteCurrency = fx_observations.quoteCurrency
+                AND newer.observedAtEpochMillis = fx_observations.observedAtEpochMillis
+                AND newer.source = fx_observations.source
+                AND newer.rateType = fx_observations.rateType
+                AND newer.receivedAtEpochMillis > fx_observations.receivedAtEpochMillis
+                AND newer.receivedAtEpochMillis <= :asOfEpochMillis
+          )
+        ORDER BY observedAtEpochMillis DESC, rateType ASC, source ASC, receivedAtEpochMillis DESC
+    """)
+    suspend fun getAllAsOf(
+        asOfEpochMillis: Long,
+        oldestAllowedEpochMillis: Long
+    ): List<FxObservationEntity>
+
     @Query("SELECT COUNT(*) FROM fx_observations")
     suspend fun count(): Int
 }
@@ -192,6 +219,25 @@ class FxObservationRepository(private val dao: FxObservationDao) {
             asOfEpochMillis - maxAgeMillis
         }
         return dao.getAsOf(source, rateType.name, asOfEpochMillis, oldestAllowed).map { it.toDomain() }
+    }
+
+    /**
+     * Retrieves all point-in-time candidates across providers and rate types.
+     * Provider/type preference belongs to the domain selection policy, not
+     * the persistence layer.
+     */
+    suspend fun observationsAsOf(
+        asOfEpochMillis: Long,
+        maxAgeMillis: Long
+    ): List<FxObservation> {
+        require(asOfEpochMillis >= 0) { "FX as-of timestamp is invalid" }
+        require(maxAgeMillis >= 0) { "Maximum FX age cannot be negative" }
+        val oldestAllowed = if (asOfEpochMillis < Long.MIN_VALUE + maxAgeMillis) {
+            Long.MIN_VALUE
+        } else {
+            asOfEpochMillis - maxAgeMillis
+        }
+        return dao.getAllAsOf(asOfEpochMillis, oldestAllowed).map { it.toDomain() }
     }
 
     private fun validate(observation: FxObservation) {
