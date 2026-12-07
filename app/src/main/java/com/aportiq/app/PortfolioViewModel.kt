@@ -24,8 +24,6 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             override suspend fun appendEvent(event: LedgerEventEntity) = repository.appendEvent(event)
             override suspend fun appendTransfer(outgoing: LedgerEventEntity, incoming: LedgerEventEntity) =
                 repository.appendTransfer(outgoing, incoming)
-            override suspend fun correctTransfer(portfolioId: String, transferId: String) =
-                repository.correctTransfer(portfolioId, transferId)
         }
     )
 
