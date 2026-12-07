@@ -49,6 +49,7 @@ class PreTradeRiskEvaluatorTest {
             policyId = "market-quality-eu-v1",
             version = 1,
             sourceId = "risk-policy-registry",
+            expectedMarketDataSourceId = "exchange-feed",
             maxSpreadBps = bd("20"),
             minimumAverageDailyTradedValueBaseCurrency = bd("50000")
         ),
@@ -472,6 +473,8 @@ class PreTradeRiskEvaluatorTest {
         )
         assertRejected(
             request(marketQuality = MarketQualitySnapshot(
+                sourceId = "exchange-feed",
+                observedAtEpochMillis = 9_900L,
                 spreadBps = bd("10"),
                 averageDailyTradedValueBaseCurrency = null,
                 duplicateOpenOrderExists = false
@@ -480,6 +483,8 @@ class PreTradeRiskEvaluatorTest {
         )
         assertRejected(
             request(marketQuality = MarketQualitySnapshot(
+                sourceId = "exchange-feed",
+                observedAtEpochMillis = 9_900L,
                 spreadBps = bd("10"),
                 averageDailyTradedValueBaseCurrency = bd("100000"),
                 duplicateOpenOrderExists = null
@@ -494,6 +499,7 @@ class PreTradeRiskEvaluatorTest {
             policyId = "market-quality-eu-v1",
             version = 1,
             sourceId = "risk-policy-registry",
+            expectedMarketDataSourceId = "exchange-feed",
             maxSpreadBps = bd("20"),
             minimumAverageDailyTradedValueBaseCurrency = bd("50000")
         )
@@ -515,6 +521,8 @@ class PreTradeRiskEvaluatorTest {
             request(
                 riskSnapshot = snapshot,
                 marketQuality = MarketQualitySnapshot(
+                    sourceId = "exchange-feed",
+                    observedAtEpochMillis = 9_900L,
                     spreadBps = bd("10"),
                     averageDailyTradedValueBaseCurrency = bd("49999.99"),
                     duplicateOpenOrderExists = false
@@ -526,6 +534,8 @@ class PreTradeRiskEvaluatorTest {
             request(
                 riskSnapshot = snapshot,
                 marketQuality = MarketQualitySnapshot(
+                    sourceId = "exchange-feed",
+                    observedAtEpochMillis = 9_900L,
                     spreadBps = bd("10"),
                     averageDailyTradedValueBaseCurrency = bd("100000"),
                     duplicateOpenOrderExists = true
@@ -542,6 +552,7 @@ class PreTradeRiskEvaluatorTest {
                 policyId = "market-quality-eu-v1",
                 version = 1,
                 sourceId = "risk-policy-registry",
+                expectedMarketDataSourceId = "exchange-feed",
                 maxSpreadBps = bd("20"),
                 minimumAverageDailyTradedValueBaseCurrency = bd("50000")
             )
@@ -550,6 +561,8 @@ class PreTradeRiskEvaluatorTest {
             request(
                 riskSnapshot = snapshot,
                 marketQuality = MarketQualitySnapshot(
+                    sourceId = "exchange-feed",
+                    observedAtEpochMillis = 9_900L,
                     spreadBps = bd("20"),
                     averageDailyTradedValueBaseCurrency = bd("50000"),
                     duplicateOpenOrderExists = false
