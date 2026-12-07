@@ -21,14 +21,16 @@ data class LedgerEvent(
     val brokerAccountId: String? = null,
     val accountAttribution: AccountAttribution = AccountAttribution.LEGACY_UNATTRIBUTED,
     val transferId: String? = null,
-    val reversesTransferId: String? = null
+    val reversesTransferId: String? = null,
+    val listingId: String? = null
 )
 
 data class Position(
     val instrumentId: String,
     val quantity: BigDecimal,
     val averageCost: BigDecimal,
-    val currency: String
+    val currency: String,
+    val listingId: String? = null
 )
 
 data class PortfolioSnapshot(
@@ -106,7 +108,8 @@ object LedgerProjector {
                 reversal.unitPrice.compareTo(original.unitPrice) != 0 ||
                 reversal.fee.compareTo(original.fee) != 0 ||
                 reversal.brokerAccountId != original.brokerAccountId ||
-                reversal.accountAttribution != original.accountAttribution
+                reversal.accountAttribution != original.accountAttribution ||
+                reversal.listingId != original.listingId
             ) {
                 throw LedgerException("A compensating event must preserve the original economic and attribution fields")
             }
@@ -172,6 +175,14 @@ object LedgerProjector {
                         throw LedgerException("LEGACY_UNATTRIBUTED events cannot reference a broker account")
                     }
                 }
+            }
+
+            val isTrade = event.type == LedgerType.BUY || event.type == LedgerType.SELL
+            if (event.listingId != null && !isTrade) {
+                throw LedgerException("Only BUY/SELL events can reference a listing")
+            }
+            if (event.listingId != null && event.listingId.isBlank()) {
+                throw LedgerException("Listing ID cannot be blank")
             }
 
             val isTransfer = event.type == LedgerType.TRANSFER_IN || event.type == LedgerType.TRANSFER_OUT
@@ -262,7 +273,7 @@ object LedgerProjector {
     }
 
     private fun validateTransferFields(event: LedgerEvent) {
-        if (event.instrumentId != null ||
+        if (event.instrumentId != null || event.listingId != null ||
             event.quantity.compareTo(BigDecimal.ZERO) != 0 ||
             event.unitPrice.compareTo(BigDecimal.ZERO) != 0 ||
             event.fee.compareTo(BigDecimal.ZERO) != 0
@@ -292,9 +303,18 @@ object LedgerProjector {
         }
     }
 
+    private fun positionKey(instrumentId: String, listingId: String?): String =
+        listingId?.let { "listing:$it" } ?: instrumentId
+
     private fun projectEffective(events: List<LedgerEvent>): PortfolioSnapshot {
         val cash = mutableMapOf<String, BigDecimal>()
-        data class MutablePosition(var quantity: BigDecimal, var cost: BigDecimal, val currency: String)
+        data class MutablePosition(
+            val instrumentId: String,
+            val listingId: String?,
+            var quantity: BigDecimal,
+            var cost: BigDecimal,
+            val currency: String
+        )
         val positions = mutableMapOf<String, MutablePosition>()
 
         events.sortedBy { it.occurredAtEpochMillis }.forEach { event ->
@@ -302,7 +322,7 @@ object LedgerProjector {
             require(event.fee >= BigDecimal.ZERO) { "Fee cannot be negative" }
             when (event.type) {
                 LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> {
-                    if (event.instrumentId != null ||
+                    if (event.instrumentId != null || event.listingId != null ||
                         event.quantity.compareTo(BigDecimal.ZERO) != 0 ||
                         event.unitPrice.compareTo(BigDecimal.ZERO) != 0 ||
                         event.fee.compareTo(BigDecimal.ZERO) != 0
@@ -323,8 +343,9 @@ object LedgerProjector {
                     cash[event.currency] = newCash
                 }
                 LedgerType.BUY -> {
-                    val id = event.instrumentId?.takeIf(String::isNotBlank)
+                    val instrumentId = event.instrumentId?.takeIf(String::isNotBlank)
                         ?: throw LedgerException("BUY requires instrument")
+                    val id = positionKey(instrumentId, event.listingId)
                     require(event.quantity > BigDecimal.ZERO && event.unitPrice > BigDecimal.ZERO) { "BUY quantity and price must be positive" }
                     val expected = event.quantity.multiply(event.unitPrice).add(event.fee).negate()
                     if (event.cashAmount.compareTo(expected) != 0) throw LedgerException("BUY cash movement does not match gross plus fee")
@@ -335,13 +356,20 @@ object LedgerProjector {
                     if (p != null && p.currency != event.currency) throw LedgerException("Mixed currencies for instrument position")
                     val oldQty = p?.quantity ?: BigDecimal.ZERO
                     val oldCost = p?.cost ?: BigDecimal.ZERO
-                    positions[id] = MutablePosition(oldQty.add(event.quantity), oldCost.add(event.quantity.multiply(event.unitPrice)).add(event.fee), event.currency)
+                    positions[id] = MutablePosition(
+                        instrumentId = instrumentId,
+                        listingId = event.listingId,
+                        quantity = oldQty.add(event.quantity),
+                        cost = oldCost.add(event.quantity.multiply(event.unitPrice)).add(event.fee),
+                        currency = event.currency
+                    )
                 }
                 LedgerType.SELL -> {
-                    val id = event.instrumentId?.takeIf(String::isNotBlank)
+                    val instrumentId = event.instrumentId?.takeIf(String::isNotBlank)
                         ?: throw LedgerException("SELL requires instrument")
+                    val id = positionKey(instrumentId, event.listingId)
                     require(event.quantity > BigDecimal.ZERO && event.unitPrice > BigDecimal.ZERO) { "SELL quantity and price must be positive" }
-                    val p = positions[id] ?: throw LedgerException("Cannot sell an unowned instrument")
+                    val p = positions[id] ?: throw LedgerException("Cannot sell an unowned instrument listing")
                     if (p.quantity < event.quantity) throw LedgerException("Insufficient position quantity")
                     if (p.currency != event.currency) throw LedgerException("Currency mismatch")
                     val expected = event.quantity.multiply(event.unitPrice).subtract(event.fee)
@@ -360,9 +388,16 @@ object LedgerProjector {
                 }
             }
         }
-        val immutablePositions = positions.mapValues { (id, p) ->
-            Position(id, p.quantity, p.cost.divide(p.quantity, AVERAGE_COST_SCALE, roundingMode), p.currency)
-        }
+        val immutablePositions = positions.mapValues { (_, p) ->
+            val key = positionKey(p.instrumentId, p.listingId)
+            key to Position(
+                p.instrumentId,
+                p.quantity,
+                p.cost.divide(p.quantity, AVERAGE_COST_SCALE, roundingMode),
+                p.currency,
+                p.listingId
+            )
+        }.values.associate { it }
         return PortfolioSnapshot(cash.toMap(), immutablePositions)
     }
 }
