@@ -257,6 +257,7 @@ class MarketPriceObservationSyncTest {
         observedAtEpochMillis = observedAt,
         source = source,
         basis = basis,
-        receivedAtEpochMillis = receivedAt
+        receivedAtEpochMillis = receivedAt,
+        listingId = "listing-a"
     )
 }
