@@ -20,6 +20,10 @@ Esto provocaba dos riesgos:
 - Ampliar la identidad persistida de precios con listingId. La migración Room 1→2 asigna el valor legacy vacío a filas existentes; no inventa listings.
 - Consultar revisiones point-in-time por listing, de modo que una revisión de un mercado no oculte la observación de otro listing.
 
+## Ajuste tras CI inicial
+
+El primer CI completo encontró un error de compilación Kotlin al validar el identificador nullable entre módulos. Se corrigió capturando la propiedad en una variable local antes de comprobarla. La siguiente ejecución debe validar el head actualizado.
+
 ## TDD y validación
 
 Los tests de valoración se añadieron antes de la implementación:
