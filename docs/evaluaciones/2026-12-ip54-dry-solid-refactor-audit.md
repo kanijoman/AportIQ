@@ -135,13 +135,13 @@ PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db566
 - Tres tests deterministas cubren cambios de cartera, limpieza de listing al cambiar instrumento y selección del filtro de cuenta sin alterar otras selecciones.
 - No se añaden tests Compose ni se cambia el modelo de persistencia o el comportamiento financiero.
 
-**Pendiente para completar IP-60:** separar la composición visual en componentes/pantallas Compose y revisar el tamaño/responsabilidades restantes de `MainActivity`. La cuarentena Compose (#159) sigue vigente; esta validación no acredita interacción visual instrumentada.
+La composición visual ya está separada de `MainActivity`; esta última queda como host Android. IP-60 completada conforme al alcance acordado. La cuarentena Compose (#159) sigue vigente y esta validación no acredita interacción visual instrumentada.
 
 
 ## IP-60 — R2, tercer lote: separación de pantalla y componentes Compose
 
 **Rama:** `refactor/ip60-compose-screen-components`  
-**Estado:** preparado para CI; cierre de IP-60 sujeto a compilación y tests fast.
+**Estado:** integrado mediante squash en `ce21e746b6096b5ca59522f6c53029f7a1702a7b`; CI fast del PR #162 (#682) verde. CI post-merge #683 en ejecución.
 
 - `MainActivity` queda reducida al host Android: obtiene el `PortfolioViewModel`, configura `setContent` y presenta `PortfolioScreen`.
 - Se traslada la composición de pantalla a `PortfolioScreen.kt`, separada del ciclo de vida de la Activity.
@@ -151,3 +151,11 @@ PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db566
 - La validación fast cubre tests unitarios deterministas y compilación Android; no acredita interacción visual instrumentada.
 
 **Criterio de cierre IP-60:** Activity sin lógica de presentación/datos, UI separada en un screen composable y secciones con responsabilidades acotadas, ViewModel como frontera de estado/comandos, tests y compilación fast verdes. La cuarentena Compose (#159) y la ausencia de pruebas instrumentadas siguen siendo riesgos documentados, no se presentan como cobertura.
+
+
+**Cierre IP-60 — 8 dic 2026**
+- PR #162 integrado mediante squash: `ce21e746b6096b5ca59522f6c53029f7a1702a7b`.
+- CI fast del PR #162 (#682): verde.
+- CI post-merge de main (#683): en ejecución al actualizar esta evaluación.
+- Resultado arquitectónico: `MainActivity` es un host del ViewModel y `PortfolioScreen`; estado/consultas/operaciones residen en `PortfolioViewModel`; los elementos visuales reutilizables están extraídos en composables.
+- Limitación aceptada: no hay cobertura automatizada de interacción Compose mientras #159 permanezca en cuarentena. No se afirma que la suite fast valide interacción visual.
