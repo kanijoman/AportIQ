@@ -606,6 +606,61 @@ class PreTradeRiskEvaluatorTest {
         )
     }
 
+
+    @Test
+    fun acceptsMarketAndValuationDataAtTheExactMaximumAgeBoundary() {
+        val result = PreTradeRiskEvaluator.evaluate(
+            request(
+                signal = signal().copy(priceObservedAtEpochMillis = 9_000L),
+                state = state(latestPriceAt = 9_000L, valuationAt = 9_000L)
+            )
+        )
+
+        assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
+    }
+
+    @Test
+    fun acceptsVerifiedClassificationAtTheExactMaximumAgeBoundary() {
+        val result = PreTradeRiskEvaluator.evaluate(
+            request(
+                instrumentClassification = verifiedClassification.copy(verifiedAtEpochMillis = 9_000L)
+            )
+        )
+
+        assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
+    }
+
+    @Test
+    fun enforcesPriceDeviationStrictlyAboveTheConfiguredBoundary() {
+        val atBoundary = PreTradeRiskEvaluator.evaluate(
+            request(
+                state = state(latestPrice = "100.25"),
+                proposal = proposal(limitPrice = "100.25")
+            )
+        )
+        assertEquals(PreTradeDecisionStatus.APPROVED, atBoundary.status)
+
+        assertRejected(
+            request(
+                state = state(latestPrice = "100.2501"),
+                proposal = proposal(limitPrice = "100.2501")
+            ),
+            PreTradeRejectionReason.PRICE_DEVIATION_EXCEEDED
+        )
+    }
+
+    @Test
+    fun acceptsDailyLossExactlyAtTheConfiguredLimit() {
+        val result = PreTradeRiskEvaluator.evaluate(
+            request(
+                state = state(dailyLoss = "150"),
+                proposal = proposal(estimatedLoss = "50")
+            )
+        )
+
+        assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
+    }
+
     private fun assertRejected(
         request: PreTradeEvaluationRequest,
         expectedReason: PreTradeRejectionReason
