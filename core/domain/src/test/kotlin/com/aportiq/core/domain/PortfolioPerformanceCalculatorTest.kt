@@ -190,7 +190,7 @@ class PortfolioPerformanceCalculatorTest {
     @Test
     fun rejectsMissingFxAndDoesNotTriangulate() {
         val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
-        val fx = listOf(FxObservation("USD", "GBP", d("0.8"), 1, "feed"))
+        val fx = listOf(FxObservation("USD", "GBP", d("0.8"), 1, "feed", receivedAtEpochMillis = 1))
         try {
             calculate(events, base = "EUR", fx = fx)
             fail("Expected missing direct/inverse FX rate")
@@ -333,8 +333,8 @@ class PortfolioPerformanceCalculatorTest {
     @Test
     fun acceptsDifferentFxRateTypesAndSelectsTheConfiguredValuationType() {
         val events = listOf(event(LedgerType.DEPOSIT, "100", 10, "deposit").copy(currency = "USD"))
-        val reference = FxObservation("USD", "EUR", d("0.90"), 10, "ecb", FxRateType.REFERENCE)
-        val mid = FxObservation("USD", "EUR", d("0.91"), 10, "market-feed", FxRateType.MID)
+        val reference = FxObservation("USD", "EUR", d("0.90"), 10, "ecb", FxRateType.REFERENCE, receivedAtEpochMillis = 10)
+        val mid = FxObservation("USD", "EUR", d("0.91"), 10, "market-feed", FxRateType.MID, receivedAtEpochMillis = 10)
 
         val first = calculate(events, fx = listOf(mid, reference), base = "EUR")
         val reversed = calculate(events, fx = listOf(reference, mid), base = "EUR")
@@ -348,8 +348,8 @@ class PortfolioPerformanceCalculatorTest {
     fun selectsConfiguredSourcePriorityForSamePairTimeAndRateType() {
         val events = listOf(event(LedgerType.DEPOSIT, "100", 10, "deposit").copy(currency = "USD"))
         val observations = listOf(
-            FxObservation("USD", "EUR", d("0.92"), 10, "secondary", FxRateType.REFERENCE),
-            FxObservation("USD", "EUR", d("0.90"), 10, "primary", FxRateType.REFERENCE)
+            FxObservation("USD", "EUR", d("0.92"), 10, "secondary", FxRateType.REFERENCE, receivedAtEpochMillis = 10),
+            FxObservation("USD", "EUR", d("0.90"), 10, "primary", FxRateType.REFERENCE, receivedAtEpochMillis = 10)
         )
         val policy = FxRateSelectionPolicy(
             version = "test-policy-v1",
@@ -373,10 +373,10 @@ class PortfolioPerformanceCalculatorTest {
             event(LedgerType.DEPOSIT, "100", 2, "deposit").copy(currency = "USD")
         )
         val fx = listOf(
-            FxObservation("USD", "EUR", d("0.80"), 2, "reference-at-event", FxRateType.REFERENCE),
-            FxObservation("USD", "EUR", d("0.75"), 2, "execution-at-event", FxRateType.EXECUTION),
-            FxObservation("USD", "EUR", d("0.90"), 10, "reference-at-valuation", FxRateType.REFERENCE),
-            FxObservation("USD", "EUR", d("0.95"), 10, "execution-at-valuation", FxRateType.EXECUTION)
+            FxObservation("USD", "EUR", d("0.80"), 2, "reference-at-event", FxRateType.REFERENCE, receivedAtEpochMillis = 2),
+            FxObservation("USD", "EUR", d("0.75"), 2, "execution-at-event", FxRateType.EXECUTION, receivedAtEpochMillis = 2),
+            FxObservation("USD", "EUR", d("0.90"), 10, "reference-at-valuation", FxRateType.REFERENCE, receivedAtEpochMillis = 10),
+            FxObservation("USD", "EUR", d("0.95"), 10, "execution-at-valuation", FxRateType.EXECUTION, receivedAtEpochMillis = 10)
         )
 
         val snapshot = calculate(events, fx = fx, base = "EUR")
@@ -393,9 +393,9 @@ class PortfolioPerformanceCalculatorTest {
     fun valuationPolicyFailsClosedWhenOnlyBidAskOrExecutionRatesExist() {
         val events = listOf(event(LedgerType.DEPOSIT, "100", 10, "deposit").copy(currency = "USD"))
         val fx = listOf(
-            FxObservation("USD", "EUR", d("0.89"), 10, "bid-feed", FxRateType.BID),
-            FxObservation("USD", "EUR", d("0.91"), 10, "ask-feed", FxRateType.ASK),
-            FxObservation("USD", "EUR", d("0.90"), 10, "execution-feed", FxRateType.EXECUTION)
+            FxObservation("USD", "EUR", d("0.89"), 10, "bid-feed", FxRateType.BID, receivedAtEpochMillis = 10),
+            FxObservation("USD", "EUR", d("0.91"), 10, "ask-feed", FxRateType.ASK, receivedAtEpochMillis = 10),
+            FxObservation("USD", "EUR", d("0.90"), 10, "execution-feed", FxRateType.EXECUTION, receivedAtEpochMillis = 10)
         )
 
         try {
@@ -409,8 +409,8 @@ class PortfolioPerformanceCalculatorTest {
     @Test
     fun acceptsSamePairAndObservationTimeAcrossSourcesAndTypesButRejectsSameIdentity() {
         val events = listOf(event(LedgerType.DEPOSIT, "100", 10, "deposit").copy(currency = "USD"))
-        val reference = FxObservation("USD", "EUR", d("0.90"), 10, "ecb", FxRateType.REFERENCE)
-        val mid = FxObservation("USD", "EUR", d("0.91"), 10, "market-feed", FxRateType.MID)
+        val reference = FxObservation("USD", "EUR", d("0.90"), 10, "ecb", FxRateType.REFERENCE, receivedAtEpochMillis = 10)
+        val mid = FxObservation("USD", "EUR", d("0.91"), 10, "market-feed", FxRateType.MID, receivedAtEpochMillis = 10)
 
         val snapshot = calculate(events, fx = listOf(reference, mid), base = "EUR")
         assertEquals(FxRateType.REFERENCE, snapshot.fxDataUsed.single().rateType)
@@ -445,8 +445,8 @@ class PortfolioPerformanceCalculatorTest {
     fun freshestEligibleObservationWinsBeforeRateTypePriority() {
         val events = listOf(event(LedgerType.DEPOSIT, "100", 10, "deposit").copy(currency = "USD"))
         val fx = listOf(
-            FxObservation("USD", "EUR", d("0.90"), 9, "ecb", FxRateType.REFERENCE),
-            FxObservation("USD", "EUR", d("0.92"), 10, "market-feed", FxRateType.MID)
+            FxObservation("USD", "EUR", d("0.90"), 9, "ecb", FxRateType.REFERENCE, receivedAtEpochMillis = 9),
+            FxObservation("USD", "EUR", d("0.92"), 10, "market-feed", FxRateType.MID, receivedAtEpochMillis = 10)
         )
 
         val snapshot = calculate(events, fx = fx, base = "EUR")
