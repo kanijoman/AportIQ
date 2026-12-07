@@ -5,7 +5,6 @@ import android.content.Context
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -265,7 +264,9 @@ class MainActivityUiFlowTest {
         // operation is running. Wait for the actual clickable portfolio row.
         val portfolioRow = hasText(name) and hasClickAction()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodes(portfolioRow).fetchSemanticsNodes().isNotEmpty()
+            runCatching {
+                composeRule.onNode(portfolioRow).fetchSemanticsNode()
+            }.isSuccess
         }
         composeRule.onNode(portfolioRow)
             .performScrollTo()
