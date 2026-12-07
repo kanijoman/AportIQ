@@ -9,6 +9,7 @@ import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -120,6 +121,51 @@ class MarketPriceObservationRepositoryTest {
         assertTrue(repository.observationsAsOf("feed-a", 110, 20).isEmpty())
     }
 
+
+
+    @Test
+    fun migrationPreservesLegacyPricesWithoutInventingAListing() = runBlocking {
+        database.close()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "legacy-market-prices.db"
+        context.deleteDatabase(name)
+        val legacy = context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null)
+        legacy.execSQL("""
+            CREATE TABLE market_price_observations (
+                instrumentId TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                price TEXT NOT NULL,
+                observedAtEpochMillis INTEGER NOT NULL,
+                source TEXT NOT NULL,
+                basis TEXT NOT NULL,
+                receivedAtEpochMillis INTEGER NOT NULL,
+                PRIMARY KEY(instrumentId, currency, observedAtEpochMillis, receivedAtEpochMillis, source, basis)
+            )
+        """.trimIndent())
+        legacy.execSQL("CREATE INDEX index_market_price_observations_source_instrumentId_observedAtEpochMillis ON market_price_observations(source, instrumentId, observedAtEpochMillis)")
+        legacy.execSQL("CREATE INDEX index_market_price_observations_receivedAtEpochMillis ON market_price_observations(receivedAtEpochMillis)")
+        legacy.execSQL("""
+            INSERT INTO market_price_observations VALUES ('ABC', 'EUR', '12.34', 100, 'feed-a', 'RAW', 105)
+        """.trimIndent())
+        legacy.execSQL("PRAGMA user_version = 1")
+        legacy.close()
+
+        val migrated = Room.databaseBuilder(
+            context,
+            MarketPriceObservationDatabase::class.java,
+            name
+        ).addMigrations(MARKET_PRICE_MIGRATION_1_2).allowMainThreadQueries().build()
+        try {
+            val migratedRepository = MarketPriceObservationRepository(migrated.marketPriceObservationDao())
+            val stored = migratedRepository.observationsAsOf("feed-a", 110, 20).single()
+            assertEquals("ABC", stored.instrumentId)
+            assertNull(stored.listingId)
+            assertEquals(BigDecimal("12.34"), stored.price)
+        } finally {
+            migrated.close()
+            context.deleteDatabase(name)
+        }
+    }
 
     @Test
     fun storesAndQueriesTheSameInstrumentAcrossDifferentListingsIndependently() = runBlocking {
