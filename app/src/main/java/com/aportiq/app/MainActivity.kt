@@ -215,6 +215,14 @@ class MainActivity : ComponentActivity() {
                             HorizontalDivider()
                             Text("Instrumentos y mercados", style = MaterialTheme.typography.titleMedium)
                             Text("Selecciona un instrumento económico y, después, su listing concreto. La moneda de la cartera no determina la moneda de negociación.")
+                            FilterChip(
+                                selected = selectedInstrumentId == null,
+                                onClick = {
+                                    selectedInstrumentId = null
+                                    selectedListingId = null
+                                },
+                                label = { Text("Nuevo instrumento") }
+                            )
                             instruments.forEach { instrument ->
                                 FilterChip(
                                     selected = selectedInstrumentId == instrument.id,
@@ -231,7 +239,9 @@ class MainActivity : ComponentActivity() {
                                     FilterChip(
                                         selected = selectedListingId == listing.id,
                                         onClick = { selectedListingId = listing.id },
-                                        enabled = listing.status == ListingStatus.ACTIVE.name,
+                                        enabled = listing.status == ListingStatus.ACTIVE.name &&
+                                            (listing.validFromEpochMillis == null || System.currentTimeMillis() >= listing.validFromEpochMillis) &&
+                                            (listing.validToEpochMillis == null || System.currentTimeMillis() <= listing.validToEpochMillis),
                                         label = { Text("${listing.localSymbol} · ${listing.mic} · ${listing.tradingCurrency} · ${listing.status}") }
                                     )
                                 }
