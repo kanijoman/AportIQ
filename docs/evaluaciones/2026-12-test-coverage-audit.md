@@ -191,3 +191,31 @@ La matriz es un inventario inicial, no una afirmación de que todos los cruces e
 - IP-64 define y añade un conjunto acotado de E2E de máximo valor, priorizando BUY/SELL, efectivo/transferencias, recuperación de cartera y reversión.
 - Todo este trabajo protege comportamiento ya existente. No introducir funcionalidades, proveedores, adaptadores, ejecución real de brokers ni rediseño.
 - IP-54 Fase 2 (IP-59–IP-61) no empieza hasta que IP-53 esté cerrada con evidencias y limitaciones explícitas.
+
+
+## Refuerzo de calidad de los tests — 7 dic 2026
+
+La revisión del flujo UI BUY/SELL en PR #149 ha descubierto dos defectos del propio escenario de prueba, sin defecto de producción:
+
+- El primer test intentaba comprar un listing USD desde una cartera EUR sin financiar efectivo USD. El ledger rechazó correctamente el BUY por efectivo insuficiente; el test no había satisfecho la precondición económica. Se corrigió ingresando 200 USD antes de la compra.
+- La siguiente ejecución completó BUY y SELL, pero falló al buscar exactamente `1 uds.`. La UI presenta la posición dentro de una línea contextual con instrumento, listing, moneda, cantidad y coste medio. La aserción exacta no reflejaba el contrato de presentación. Se reemplazó por una comprobación contextual: `USD: 1 uds. · coste medio 50.5`.
+
+Estos incidentes obligan a añadir los siguientes controles a la revisión de calidad:
+
+1. **Precondiciones explícitas:** cada test documenta y prepara estado inicial, fondos por moneda, cuenta, listing, permisos y cualquier otra condición necesaria. Una operación rechazada por otra precondición no valida la regla negativa que el test pretendía cubrir.
+2. **Resultado completo:** para operaciones financieras, comprobar el efecto observable en saldo, cantidad, coste medio, moneda, cuenta y listing, según aplique. Un mensaje de éxito no basta.
+3. **Aserciones ligadas al contrato real:** contrastar las cadenas y estructuras esperadas con el modelo/UI real. Evitar tanto coincidencias demasiado amplias (falsos positivos) como coincidencias exactas que ignoran contexto legítimo.
+4. **Pruebas negativas con causa:** verificar no solo que la operación falla, sino que falla por la razón esperada y que no deja persistencia ni efectos parciales.
+5. **Revisión de sensibilidad:** cuando sea práctico, aplicar mutaciones controladas a reglas críticas (por ejemplo, coste medio, efectivo o atribución por cuenta) y comprobar que la suite detecta el cambio. No se convierte en una meta de porcentaje ni bloquea el cierre si la infraestructura no lo soporta; se documentan alcance y evidencia.
+
+### Checklist mínimo antes de aceptar un test financiero
+
+- [ ] Estado inicial y precondiciones de negocio válidos y explícitos.
+- [ ] Cuenta, listing y moneda de negociación identificados sin inferencias implícitas.
+- [ ] Cantidades, importes, comisiones y resultados esperados calculados independientemente del código bajo prueba.
+- [ ] Se comprueban tanto el resultado observable como el estado persistido cuando el nivel de prueba lo permite.
+- [ ] Las aserciones no admiten prefijos/sufijos que oculten resultados incorrectos y tampoco contradicen el formato real del contrato.
+- [ ] En pruebas negativas, se comprueba la causa del rechazo y la ausencia de cambios parciales.
+- [ ] La prueba falla ante una regresión representativa, no solo ante una ausencia accidental de UI.
+
+Este checklist se aplica progresivamente al inventario IP-62 y a los nuevos tests IP-63/IP-64/IP-65. La revisión de mutaciones se usa de forma selectiva en reglas críticas, no como sustituto de la matriz escenario × nivel.
