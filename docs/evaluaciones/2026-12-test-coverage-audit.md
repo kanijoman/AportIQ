@@ -332,3 +332,9 @@ Al final se vuelven a consultar las filas Room y se reconstruye la proyección c
 - Se sustituyó `onFirst()` por el acceso indexado `[0]` a la colección Compose, conservando el selector y todas las aserciones financieras.
 - La ejecución CI fast #645 falló al compilar: `[0]` no es sintaxis válida para indexar la colección en esa posición de Kotlin. Se corrigió usando `.get(0)`, el acceso explícito de `SemanticsNodeInteractionCollection`.
 - Nueva ejecución PR CI #647 sobre el commit `ebb982f9a64992e91f944df7d40a5cb08082f48e`; pendiente de resultado. No se considera validado el lote hasta que compile y pase.
+
+
+- CI fast #647 y #648 alcanzó a ejecutar el nuevo escenario, pero ambos fallaron antes de sus aserciones financieras: `createPortfolio()` esperaba texto genérico del nombre, que podía seguir presente en el campo de entrada mientras la creación asíncrona seguía en curso; después buscaba inmediatamente una fila clicable que aún no estaba en el árbol semántico.
+- Run #648 (ID `47928303156`, job `147009518102`) confirmó el punto exacto: `performScrollTo()` no encontró el nodo `hasText(name) and hasClickAction()`. Es un defecto de sincronización del helper de test, no un fallo productivo ni de infraestructura.
+- Corrección: `createPortfolio()` ahora espera explícitamente con `waitUntil` a que exista la fila que satisface simultáneamente `hasText(name)` y `hasClickAction()`, y solo entonces la desplaza y pulsa. No se amplían timeouts ni se relajan aserciones financieras.
+- Commit de corrección: `8f4787f9987678b018a8560a820a008ccccf047e`. CI de validación pendiente.
