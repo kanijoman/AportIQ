@@ -90,14 +90,14 @@ class InstrumentListingContractTest {
         assertFalse(
             InstrumentReferenceValidator.isProviderMappingUsable(
                 mapping.copy(status = ProviderMappingStatus.UNVERIFIED),
-                "listing-1",
+                listing(),
                 1_500L
             )
         )
         assertFalse(
             InstrumentReferenceValidator.isProviderMappingUsable(
                 mapping.copy(status = ProviderMappingStatus.REVOKED),
-                "listing-1",
+                listing(),
                 1_500L
             )
         )
@@ -117,7 +117,7 @@ class InstrumentListingContractTest {
         assertFalse(
             InstrumentReferenceValidator.isProviderMappingUsable(
                 mapping.copy(verifiedAtEpochMillis = 1_600L),
-                "listing-1",
+                listing(),
                 1_500L
             )
         )
