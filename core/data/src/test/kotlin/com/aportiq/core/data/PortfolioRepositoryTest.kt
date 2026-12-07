@@ -392,4 +392,18 @@ class PortfolioRepositoryTest {
         assertEquals(listOf("second-deposit"), repository.ledgerEventsForAccount(second.id, "shared-account").map { it.id })
     }
 
+
+    @Test fun accountLedgerQueryRejectsAnAccountNotLinkedToTheRequestedPortfolio() = runBlocking {
+        repository.createPortfolio("Cuenta sin vínculo", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+        database.portfolioDao().insertBrokerAccount(BrokerAccountEntity("unlinked-account", "TEST", "Unlinked"))
+
+        try {
+            repository.ledgerEventsForAccount(portfolio.id, "unlinked-account")
+            fail("Expected account outside the portfolio relationship to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: account-level reads must honor the portfolio-account relation.
+        }
+    }
+
 }
