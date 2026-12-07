@@ -130,6 +130,52 @@ class InstrumentListingContractTest {
         assertRejected { InstrumentReferenceValidator.validateProviderMapping(invalid) }
     }
 
+
+    @Test
+    fun rejectsInstrumentWithMalformedStableIdentityOrMissingMetadata() {
+        listOf(
+            instrument.copy(id = "instrument with spaces"),
+            instrument.copy(name = " "),
+            instrument.copy(instrumentType = " "),
+            instrument.copy(isin = " "),
+            instrument.copy(issuer = " ")
+        ).forEach { invalid ->
+            assertRejected { InstrumentReferenceValidator.validateInstrument(invalid) }
+        }
+    }
+
+    @Test
+    fun rejectsListingWithMalformedIdentityOrMissingTradingMetadata() {
+        listOf(
+            listing().copy(id = "listing with spaces"),
+            listing().copy(instrumentId = " "),
+            listing().copy(localSymbol = " "),
+            listing().copy(timezone = " "),
+            listing().copy(calendarId = " "),
+            listing().copy(validFromEpochMillis = -1L),
+            listing().copy(validToEpochMillis = -1L)
+        ).forEach { invalid ->
+            assertRejected { InstrumentReferenceValidator.validateListing(invalid) }
+        }
+    }
+
+    @Test
+    fun rejectsProviderMappingWithMalformedIdentityOrValidityMetadata() {
+        listOf(
+            verifiedMapping().copy(id = " "),
+            verifiedMapping().copy(providerId = " "),
+            verifiedMapping().copy(listingId = " "),
+            verifiedMapping().copy(providerSymbol = " "),
+            verifiedMapping().copy(providerExchange = " "),
+            verifiedMapping().copy(validFromEpochMillis = -1L),
+            verifiedMapping().copy(validToEpochMillis = -1L),
+            verifiedMapping().copy(verifiedAtEpochMillis = -1L),
+            verifiedMapping().copy(validFromEpochMillis = 2_000L, validToEpochMillis = 1_000L)
+        ).forEach { invalid ->
+            assertRejected { InstrumentReferenceValidator.validateProviderMapping(invalid) }
+        }
+    }
+
     private fun listing() = Listing(
         id = "listing-1",
         instrumentId = instrument.id,
