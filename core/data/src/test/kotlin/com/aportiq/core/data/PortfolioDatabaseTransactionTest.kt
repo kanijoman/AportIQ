@@ -42,7 +42,7 @@ class PortfolioDatabaseTransactionTest {
                 )
             )
 
-            fun assertConstraint(block: () -> Unit) {
+            suspend fun assertConstraint(block: suspend () -> Unit) {
                 try {
                     block()
                     fail("Expected SQLite foreign-key constraint to reject the operation")
