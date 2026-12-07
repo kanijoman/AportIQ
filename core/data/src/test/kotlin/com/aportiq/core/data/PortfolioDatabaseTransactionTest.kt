@@ -227,4 +227,236 @@ class PortfolioDatabaseTransactionTest {
             context.deleteDatabase(name)
         }
     }
+
+    @Test
+    fun accountCreationRollsBackWhenPortfolioLinkInsertionFails() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "aportiq-account-rollback-${UUID.randomUUID()}.db"
+        context.deleteDatabase(name)
+        val database = Room.databaseBuilder(context, PortfolioDatabase::class.java, name)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val dao = database.portfolioDao()
+            dao.insertPortfolio(PortfolioEntity("portfolio", "Account rollback", "EUR", 1))
+            database.openHelper.writableDatabase.execSQL(
+                """
+                CREATE TRIGGER reject_account_link
+                BEFORE INSERT ON portfolio_broker_accounts
+                WHEN NEW.brokerAccountId = 'account-fails'
+                BEGIN
+                    SELECT RAISE(ABORT, 'forced account link failure');
+                END
+                """.trimIndent()
+            )
+
+            try {
+                dao.createBrokerAccountForPortfolio(
+                    "portfolio",
+                    BrokerAccountEntity("account-fails", "TEST", "Account")
+                )
+                fail("Expected the portfolio link insertion to fail")
+            } catch (exception: SQLiteConstraintException) {
+                assertTrue(exception.message.orEmpty().contains("forced account link failure"))
+            }
+
+            val db = database.openHelper.writableDatabase
+            assertEquals(0L, db.compileStatement(
+                "SELECT COUNT(*) FROM broker_accounts WHERE id = 'account-fails'"
+            ).simpleQueryForLong())
+            assertEquals(0L, db.compileStatement(
+                "SELECT COUNT(*) FROM portfolio_broker_accounts WHERE brokerAccountId = 'account-fails'"
+            ).simpleQueryForLong())
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun instrumentCreationRollsBackWhenListingInsertionFails() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "aportiq-instrument-listing-rollback-${UUID.randomUUID()}.db"
+        context.deleteDatabase(name)
+        val database = Room.databaseBuilder(context, PortfolioDatabase::class.java, name)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val dao = database.portfolioDao()
+            database.openHelper.writableDatabase.execSQL(
+                """
+                CREATE TRIGGER reject_listing_insert
+                BEFORE INSERT ON listings
+                WHEN NEW.id = 'listing-fails'
+                BEGIN
+                    SELECT RAISE(ABORT, 'forced listing insert failure');
+                END
+                """.trimIndent()
+            )
+
+            try {
+                dao.insertInstrumentWithListing(
+                    InstrumentEntity("instrument-fails", "ABC", "ABC Inc.", "EUR", "EQUITY"),
+                    ListingEntity(
+                        id = "listing-fails",
+                        instrumentId = "instrument-fails",
+                        mic = "XNAS",
+                        localSymbol = "ABC",
+                        tradingCurrency = "USD",
+                        timezone = "America/New_York",
+                        calendarId = "XNAS",
+                        status = "ACTIVE"
+                    )
+                )
+                fail("Expected the listing insertion to fail")
+            } catch (exception: SQLiteConstraintException) {
+                assertTrue(exception.message.orEmpty().contains("forced listing insert failure"))
+            }
+
+            assertEquals(null, dao.getInstrument("instrument-fails"))
+            assertTrue(dao.getListingsForInstrument("instrument-fails").isEmpty())
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun transferCorrectionRollsBackFirstLegWhenSecondInsertFails() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "aportiq-transfer-correction-rollback-${UUID.randomUUID()}.db"
+        context.deleteDatabase(name)
+        val database = Room.databaseBuilder(context, PortfolioDatabase::class.java, name)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val dao = database.portfolioDao()
+            val portfolioId = "portfolio"
+            dao.insertPortfolio(PortfolioEntity(portfolioId, "Correction rollback", "EUR", 1))
+            dao.createBrokerAccountForPortfolio(
+                portfolioId,
+                BrokerAccountEntity("account-a", "TEST", "Account A")
+            )
+            dao.createBrokerAccountForPortfolio(
+                portfolioId,
+                BrokerAccountEntity("account-b", "TEST", "Account B")
+            )
+            dao.appendValidatedLedgerEvent(
+                LedgerEventEntity(
+                    id = "deposit",
+                    portfolioId = portfolioId,
+                    instrumentId = null,
+                    type = "DEPOSIT",
+                    currency = "EUR",
+                    quantity = "0",
+                    unitPrice = "0",
+                    fee = "0",
+                    cashAmount = "20",
+                    occurredAtEpochMillis = 1,
+                    brokerAccountId = "account-a",
+                    accountAttribution = "ACCOUNT"
+                )
+            )
+            dao.appendValidatedTransfer(
+                outgoing = LedgerEventEntity(
+                    id = "original-out",
+                    portfolioId = portfolioId,
+                    instrumentId = null,
+                    type = "TRANSFER_OUT",
+                    currency = "EUR",
+                    quantity = "0",
+                    unitPrice = "0",
+                    fee = "0",
+                    cashAmount = "-10",
+                    occurredAtEpochMillis = 2,
+                    brokerAccountId = "account-a",
+                    accountAttribution = "ACCOUNT",
+                    transferId = "original-transfer"
+                ),
+                incoming = LedgerEventEntity(
+                    id = "original-in",
+                    portfolioId = portfolioId,
+                    instrumentId = null,
+                    type = "TRANSFER_IN",
+                    currency = "EUR",
+                    quantity = "0",
+                    unitPrice = "0",
+                    fee = "0",
+                    cashAmount = "10",
+                    occurredAtEpochMillis = 2,
+                    brokerAccountId = "account-b",
+                    accountAttribution = "ACCOUNT",
+                    transferId = "original-transfer"
+                )
+            )
+
+            database.openHelper.writableDatabase.execSQL(
+                """
+                CREATE TRIGGER reject_correction_in
+                BEFORE INSERT ON ledger_events
+                WHEN NEW.id = 'correction-in'
+                BEGIN
+                    SELECT RAISE(ABORT, 'forced correction insert failure');
+                END
+                """.trimIndent()
+            )
+
+            try {
+                dao.appendValidatedTransferCorrection(
+                    originalTransferId = "original-transfer",
+                    outgoing = LedgerEventEntity(
+                        id = "correction-out",
+                        portfolioId = portfolioId,
+                        instrumentId = null,
+                        type = "TRANSFER_OUT",
+                        currency = "EUR",
+                        quantity = "0",
+                        unitPrice = "0",
+                        fee = "0",
+                        cashAmount = "-10",
+                        occurredAtEpochMillis = 3,
+                        brokerAccountId = "account-b",
+                        accountAttribution = "ACCOUNT",
+                        transferId = "correction-transfer",
+                        reversesTransferId = "original-transfer"
+                    ),
+                    incoming = LedgerEventEntity(
+                        id = "correction-in",
+                        portfolioId = portfolioId,
+                        instrumentId = null,
+                        type = "TRANSFER_IN",
+                        currency = "EUR",
+                        quantity = "0",
+                        unitPrice = "0",
+                        fee = "0",
+                        cashAmount = "10",
+                        occurredAtEpochMillis = 3,
+                        brokerAccountId = "account-a",
+                        accountAttribution = "ACCOUNT",
+                        transferId = "correction-transfer",
+                        reversesTransferId = "original-transfer"
+                    )
+                )
+                fail("Expected the incoming correction leg to fail")
+            } catch (exception: SQLiteConstraintException) {
+                assertTrue(exception.message.orEmpty().contains("forced correction insert failure"))
+            }
+
+            assertEquals(
+                listOf("deposit", "original-out", "original-in"),
+                dao.getLedgerEvents(portfolioId).map { it.id }
+            )
+            assertEquals(
+                emptyList<LedgerEventEntity>(),
+                dao.getLedgerEvents(portfolioId).filter { it.transferId == "correction-transfer" }
+            )
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
 }
