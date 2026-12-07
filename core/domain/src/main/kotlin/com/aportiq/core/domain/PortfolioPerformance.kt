@@ -16,8 +16,8 @@ data class MarketPriceObservation(
     val observedAtEpochMillis: Long,
     val source: String,
     val basis: MarketPriceBasis = MarketPriceBasis.RAW,
-    /** When this observation became available to AportIQ; must be supplied by the adapter. */
-    val receivedAtEpochMillis: Long
+    /** When this observation became available to AportIQ; defaults for legacy callers. */
+    val receivedAtEpochMillis: Long = observedAtEpochMillis
 )
 
 /**
@@ -88,8 +88,8 @@ data class FxObservation(
     /** Stable provider/source identifier, not a display label. */
     val source: String,
     val rateType: FxRateType = FxRateType.REFERENCE,
-    /** When this observation became available to AportIQ; defaults for legacy callers. */
-    val receivedAtEpochMillis: Long = observedAtEpochMillis
+    /** When this observation became available to AportIQ; must be supplied by the adapter. */
+    val receivedAtEpochMillis: Long
 )
 
 data class PortfolioPerformanceSnapshot(
