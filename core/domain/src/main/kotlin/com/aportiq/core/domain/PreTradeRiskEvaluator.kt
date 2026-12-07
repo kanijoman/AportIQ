@@ -42,6 +42,9 @@ enum class PreTradeRejectionReason {
     INSUFFICIENT_MARKET_LIQUIDITY,
     DUPLICATE_ORDER,
     INVALID_MARKET_QUALITY_DATA,
+    INVALID_MARKET_QUALITY_POLICY,
+    STALE_MARKET_QUALITY_DATA,
+    MARKET_QUALITY_SOURCE_MISMATCH,
     CURRENCY_EXPOSURE_POLICY_MISSING,
     CURRENCY_EXPOSURE_DATA_MISSING,
     CURRENCY_EXPOSURE_LIMIT_EXCEEDED,
@@ -59,14 +62,23 @@ data class ExposureGuardrails(
     val maxQuoteCurrencyExposurePct: BigDecimal
 )
 
-/** Immutable, versioned limits for spread and minimum average daily traded value. */
+/** Immutable market-quality policy with explicit identity, version and provenance. */
 data class MarketQualityGuardrails(
+    val policyId: String,
+    val version: Int,
+    /** Publisher/registry that supplied this policy definition. */
+    val sourceId: String,
+    /** Market-data source authorized to supply observations evaluated by this policy. */
+    val expectedMarketDataSourceId: String,
     val maxSpreadBps: BigDecimal,
     val minimumAverageDailyTradedValueBaseCurrency: BigDecimal
 )
 
 /** Point-in-time market-quality observations; null means the provider could not establish the value. */
 data class MarketQualitySnapshot(
+    /** Actual provider/source that supplied these measurements. */
+    val sourceId: String,
+    val observedAtEpochMillis: Long,
     val spreadBps: BigDecimal?,
     val averageDailyTradedValueBaseCurrency: BigDecimal?,
     val duplicateOpenOrderExists: Boolean?
@@ -248,10 +260,14 @@ object PreTradeRiskEvaluator {
         val marketPolicy = snapshot.marketQualityGuardrails
         if (marketPolicy == null) {
             reasons += PreTradeRejectionReason.MARKET_QUALITY_POLICY_MISSING
-        } else if (marketPolicy.maxSpreadBps < zero ||
+        } else if (marketPolicy.policyId.isBlank() ||
+            marketPolicy.version <= 0 ||
+            marketPolicy.sourceId.isBlank() ||
+            marketPolicy.expectedMarketDataSourceId.isBlank() ||
+            marketPolicy.maxSpreadBps < zero ||
             marketPolicy.minimumAverageDailyTradedValueBaseCurrency <= zero
         ) {
-            reasons += PreTradeRejectionReason.INVALID_MARKET_QUALITY_DATA
+            reasons += PreTradeRejectionReason.INVALID_MARKET_QUALITY_POLICY
         }
 
         val quality = request.marketQuality
@@ -261,6 +277,18 @@ object PreTradeRiskEvaluator {
         } else {
             val spread = quality.spreadBps
             val tradedValue = quality.averageDailyTradedValueBaseCurrency
+            if (quality.sourceId.isBlank() || quality.observedAtEpochMillis < 0L ||
+                quality.observedAtEpochMillis > now
+            ) {
+                reasons += PreTradeRejectionReason.INVALID_MARKET_QUALITY_DATA
+            } else if (now - quality.observedAtEpochMillis > maxOf(0L, minOf(profile.maxDataAgeMillis, snapshot.guardrails.maxDataAgeMillis))) {
+                reasons += PreTradeRejectionReason.STALE_MARKET_QUALITY_DATA
+            }
+            if (marketPolicy != null && marketPolicy.expectedMarketDataSourceId.isNotBlank() &&
+                quality.sourceId != marketPolicy.expectedMarketDataSourceId
+            ) {
+                reasons += PreTradeRejectionReason.MARKET_QUALITY_SOURCE_MISMATCH
+            }
             if (spread == null || tradedValue == null || spread < zero || tradedValue < zero) {
                 reasons += PreTradeRejectionReason.MARKET_LIQUIDITY_DATA_MISSING
                 if ((spread != null && spread < zero) || (tradedValue != null && tradedValue < zero)) {
