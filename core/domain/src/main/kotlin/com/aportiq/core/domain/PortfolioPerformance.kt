@@ -17,7 +17,9 @@ data class MarketPriceObservation(
     val source: String,
     val basis: MarketPriceBasis = MarketPriceBasis.RAW,
     /** When this observation became available to AportIQ; defaults for legacy callers. */
-    val receivedAtEpochMillis: Long = observedAtEpochMillis
+    val receivedAtEpochMillis: Long = observedAtEpochMillis,
+    /** Explicit market listing; null is reserved for legacy observations. */
+    val listingId: String? = null
 )
 
 /**
@@ -153,6 +155,13 @@ object PortfolioPerformanceCalculator {
         val directionRank: Int
     )
 
+    private data class PositionIdentity(
+        val attribution: AccountAttribution,
+        val brokerAccountId: String?,
+        val instrumentId: String,
+        val listingId: String?
+    )
+
     private data class FxObservationIdentity(
         val baseCurrency: String,
         val quoteCurrency: String,
@@ -206,8 +215,8 @@ object PortfolioPerformanceCalculator {
         // Position basis is tracked per account, not pooled across accounts:
         // selling from one broker must not consume another broker's cost basis.
         // Legacy trades share an explicit unattributed bucket.
-        val positionCostBaseByAccount = mutableMapOf<Triple<AccountAttribution, String?, String>, BigDecimal>()
-        val quantityByAccount = mutableMapOf<Triple<AccountAttribution, String?, String>, BigDecimal>()
+        val positionCostBaseByAccount = mutableMapOf<PositionIdentity, BigDecimal>()
+        val quantityByAccount = mutableMapOf<PositionIdentity, BigDecimal>()
         var realizedPnlBase = BigDecimal.ZERO
         var feesBase = BigDecimal.ZERO
         var externalFlowsBase = BigDecimal.ZERO
@@ -216,7 +225,7 @@ object PortfolioPerformanceCalculator {
             when (event.type) {
                 LedgerType.BUY -> {
                     val instrumentId = requireNotNull(event.instrumentId)
-                    val key = Triple(event.accountAttribution, event.brokerAccountId, instrumentId)
+                    val key = PositionIdentity(event.accountAttribution, event.brokerAccountId, instrumentId, event.listingId)
                     val costLocal = event.quantity.multiply(event.unitPrice).add(event.fee)
                     val costBase = convert(
                         costLocal,
@@ -234,7 +243,7 @@ object PortfolioPerformanceCalculator {
                 }
                 LedgerType.SELL -> {
                     val instrumentId = requireNotNull(event.instrumentId)
-                    val key = Triple(event.accountAttribution, event.brokerAccountId, instrumentId)
+                    val key = PositionIdentity(event.accountAttribution, event.brokerAccountId, instrumentId, event.listingId)
                     val oldQuantity = quantityByAccount[key]
                         ?: throw LedgerException("Cannot calculate realized P&L for an unowned instrument in this account")
                     val oldCostBase = positionCostBaseByAccount.getValue(key)
@@ -268,12 +277,7 @@ object PortfolioPerformanceCalculator {
             }
         }
 
-        val openCostBaseByInstrument = mutableMapOf<String, BigDecimal>()
-        positionCostBaseByAccount.forEach { (key, cost) ->
-            openCostBaseByInstrument[key.third] =
-                (openCostBaseByInstrument[key.third] ?: BigDecimal.ZERO).add(cost)
-        }
-        val openCostBasisBase = openCostBaseByInstrument.values.fold(BigDecimal.ZERO, BigDecimal::add)
+        val openCostBasisBase = positionCostBaseByAccount.values.fold(BigDecimal.ZERO, BigDecimal::add)
 
         var cashValueBase = BigDecimal.ZERO
         projection.consolidated.cashByCurrency.forEach { (currency, amount) ->
@@ -283,21 +287,22 @@ object PortfolioPerformanceCalculator {
         }
 
         var marketValueBase = BigDecimal.ZERO
-        projection.consolidated.positions.forEach { (instrumentId, position) ->
+        projection.consolidated.positions.values.forEach { position ->
             val price = marketPrices.asSequence()
                 .filter {
-                    it.instrumentId == instrumentId &&
+                    it.instrumentId == position.instrumentId &&
+                        it.listingId == position.listingId &&
                         it.currency == position.currency &&
                         it.observedAtEpochMillis <= valuationAtEpochMillis &&
                         it.receivedAtEpochMillis <= valuationAtEpochMillis
                 }
                 .maxByOrNull { it.observedAtEpochMillis }
-                ?: throw LedgerException("Missing market price for $instrumentId at valuation time")
+                ?: throw LedgerException("Missing market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} at valuation time")
             if (valuationAtEpochMillis - price.observedAtEpochMillis > maxDataAgeMillis) {
-                throw LedgerException("Market price for $instrumentId is stale")
+                throw LedgerException("Market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} is stale")
             }
             if (price.basis != MarketPriceBasis.RAW) {
-                throw LedgerException("RAW market price required for held instrument $instrumentId")
+                throw LedgerException("RAW market price required for held instrument ${position.instrumentId} listing ${position.listingId ?: "legacy"}")
             }
             usedPrices += price
             val marketValue = position.quantity.multiply(price.price)
@@ -321,7 +326,7 @@ object PortfolioPerformanceCalculator {
             unrealizedPnlBase = unrealizedPnlBase,
             feesBase = feesBase,
             externalFlowsBase = externalFlowsBase,
-            marketDataUsed = usedPrices.distinctBy { it.instrumentId },
+            marketDataUsed = usedPrices.distinctBy { Triple(it.instrumentId, it.listingId, it.currency) },
             fxDataUsed = usedFx.toList()
         )
     }
@@ -376,7 +381,7 @@ object PortfolioPerformanceCalculator {
             require(it.price.signum() > 0) { "Market price must be positive" }
             require(it.source.isNotBlank()) { "Market price source is required" }
         }
-        val keys = observations.map { Triple(it.instrumentId, it.currency, it.observedAtEpochMillis) }
+        val keys = observations.map { listOf(it.instrumentId, it.listingId, it.currency, it.observedAtEpochMillis) }
         require(keys.size == keys.toSet().size) { "Duplicate market price observation at the same instrument/time" }
     }
 

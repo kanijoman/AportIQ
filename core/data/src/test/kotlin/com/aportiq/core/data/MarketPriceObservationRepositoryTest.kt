@@ -9,6 +9,7 @@ import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -48,6 +49,7 @@ class MarketPriceObservationRepositoryTest {
         val actual = repository.observationsAsOf("feed-a", 105, 10).single()
         assertEquals(0, actual.price.compareTo(BigDecimal("123.4567890123456789")))
         assertEquals(expected.instrumentId, actual.instrumentId)
+        assertEquals(expected.listingId, actual.listingId)
         assertEquals(expected.currency, actual.currency)
         assertEquals(expected.observedAtEpochMillis, actual.observedAtEpochMillis)
         assertEquals(expected.receivedAtEpochMillis, actual.receivedAtEpochMillis)
@@ -119,8 +121,76 @@ class MarketPriceObservationRepositoryTest {
         assertTrue(repository.observationsAsOf("feed-a", 110, 20).isEmpty())
     }
 
+
+
+    @Test
+    fun migrationPreservesLegacyPricesWithoutInventingAListing() = runBlocking {
+        database.close()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "legacy-market-prices.db"
+        context.deleteDatabase(name)
+        val legacy = context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null)
+        legacy.execSQL("""
+            CREATE TABLE market_price_observations (
+                instrumentId TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                price TEXT NOT NULL,
+                observedAtEpochMillis INTEGER NOT NULL,
+                source TEXT NOT NULL,
+                basis TEXT NOT NULL,
+                receivedAtEpochMillis INTEGER NOT NULL,
+                PRIMARY KEY(instrumentId, currency, observedAtEpochMillis, receivedAtEpochMillis, source, basis)
+            )
+        """.trimIndent())
+        legacy.execSQL("CREATE INDEX index_market_price_observations_source_instrumentId_observedAtEpochMillis ON market_price_observations(source, instrumentId, observedAtEpochMillis)")
+        legacy.execSQL("CREATE INDEX index_market_price_observations_receivedAtEpochMillis ON market_price_observations(receivedAtEpochMillis)")
+        legacy.execSQL("""
+            INSERT INTO market_price_observations VALUES ('ABC', 'EUR', '12.34', 100, 'feed-a', 'RAW', 105)
+        """.trimIndent())
+        legacy.execSQL("PRAGMA user_version = 1")
+        legacy.close()
+
+        val migrated = Room.databaseBuilder(
+            context,
+            MarketPriceObservationDatabase::class.java,
+            name
+        ).addMigrations(MARKET_PRICE_MIGRATION_1_2).allowMainThreadQueries().build()
+        try {
+            val migratedRepository = MarketPriceObservationRepository(migrated.marketPriceObservationDao())
+            val stored = migratedRepository.observationsAsOf("feed-a", 110, 20).single()
+            assertEquals("ABC", stored.instrumentId)
+            assertNull(stored.listingId)
+            assertEquals(BigDecimal("12.34"), stored.price)
+        } finally {
+            migrated.close()
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun storesAndQueriesTheSameInstrumentAcrossDifferentListingsIndependently() = runBlocking {
+        val xnas = observation(
+            instrumentId = "ABC", listingId = "listing-xnas",
+            price = "110", observedAt = 100, receivedAt = 105
+        )
+        val xetr = observation(
+            instrumentId = "ABC", listingId = "listing-xetr",
+            price = "120", observedAt = 100, receivedAt = 105
+        )
+
+        repository.save(listOf(xnas, xetr))
+
+        val result = repository.observationsAsOf("feed-a", 110, 20)
+        assertEquals(2, result.size)
+        assertEquals(
+            mapOf("listing-xnas" to BigDecimal("110"), "listing-xetr" to BigDecimal("120")),
+            result.associate { requireNotNull(it.listingId) to it.price }
+        )
+    }
+
     private fun observation(
         instrumentId: String = "ABC",
+        listingId: String? = null,
         currency: String = "EUR",
         price: String = "12.34",
         observedAt: Long,
@@ -129,6 +199,7 @@ class MarketPriceObservationRepositoryTest {
         basis: MarketPriceBasis = MarketPriceBasis.RAW
     ) = MarketPriceObservation(
         instrumentId = instrumentId,
+        listingId = listingId,
         currency = currency,
         price = BigDecimal(price),
         observedAtEpochMillis = observedAt,
