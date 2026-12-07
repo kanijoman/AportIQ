@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
                 var price by remember { mutableStateOf("") }
                 var fee by remember { mutableStateOf("0") }
                 var cashFlow by remember { mutableStateOf("") }
+                var cashFlowCurrency by remember { mutableStateOf("EUR") }
                 var accountName by remember { mutableStateOf("") }
                 var operationAccountId by remember { mutableStateOf<String?>(null) }
                 var cashFlowAttribution by remember { mutableStateOf("ACCOUNT") }
@@ -85,6 +86,7 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(selected?.id) {
                     val portfolio = selected
                     if (portfolio != null) {
+                        cashFlowCurrency = portfolio.baseCurrency
                         val manualId = repository.ensureManualBrokerAccount(portfolio.id)
                         selectedAccountId = null
                         brokerAccounts = repository.brokerAccounts(portfolio.id)
@@ -359,7 +361,8 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
                                     }
-                                    OutlinedTextField(cashFlow, { cashFlow = it }, label = { Text("Importe en ${selected!!.baseCurrency}") }, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(cashFlowCurrency, { cashFlowCurrency = it.uppercase().take(3) }, label = { Text("Divisa del efectivo (ISO 4217)") }, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(cashFlow, { cashFlow = it }, label = { Text("Importe en $cashFlowCurrency") }, modifier = Modifier.fillMaxWidth())
                                 }
                             }
                             Button(onClick = {
@@ -422,7 +425,9 @@ class MainActivity : ComponentActivity() {
                                             repository.appendEvent(LedgerEventEntity(
                                                 id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
                                                 instrumentId = instrument?.id, type = eventType,
-                                                currency = chosenListing?.tradingCurrency ?: portfolio.baseCurrency,
+                                                currency = chosenListing?.tradingCurrency
+                                                    ?: if (eventType == "DEPOSIT" || eventType == "WITHDRAWAL") cashFlowCurrency
+                                                    else portfolio.baseCurrency,
                                                 quantity = q.toPlainString(), unitPrice = p.toPlainString(),
                                                 fee = f.toPlainString(), cashAmount = cash.toPlainString(),
                                                 occurredAtEpochMillis = System.currentTimeMillis(),
