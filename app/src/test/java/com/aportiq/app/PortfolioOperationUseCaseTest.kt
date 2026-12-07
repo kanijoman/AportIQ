@@ -90,6 +90,7 @@ class PortfolioOperationUseCaseTest {
         assertEquals(source.id, outgoing.brokerAccountId)
         assertEquals(target.id, incoming.brokerAccountId)
         assertEquals(outgoing.transferId, incoming.transferId)
+        org.junit.Assert.assertNotEquals(outgoing.id, incoming.id)
         assertEquals(outgoing.occurredAtEpochMillis, incoming.occurredAtEpochMillis)
     }
 
@@ -126,11 +127,14 @@ class PortfolioOperationUseCaseTest {
         assertNull(event.brokerAccountId)
     }
 
-    private fun useCase(gateway: RecordingGateway) = PortfolioOperationUseCase(
-        gateway = gateway,
-        nowMillis = { 1234L },
-        newId = { "generated-id" }
-    )
+    private fun useCase(gateway: RecordingGateway): PortfolioOperationUseCase {
+        var nextId = 0
+        return PortfolioOperationUseCase(
+            gateway = gateway,
+            nowMillis = { 1234L },
+            newId = { "generated-id-" + (++nextId) }
+        )
+    }
 
     private fun request(
         eventType: String,
