@@ -379,3 +379,14 @@ Al final se vuelven a consultar las filas Room y se reconstruye la proyección c
 - Commit `387185b3258aae5e8c514ce75d37197b3c8762a2`: el helper `awaitText()` ahora serializa recursivamente el árbol Compose no fusionado (`config` y límites) y lo incorpora al mensaje de `AssertionError`. Así la evidencia viaja dentro del informe XML que ya se publica como artefacto `unit-test-reports`.
 - Este commit es exclusivamente diagnóstico; no cambia sincronización, selectores, producción ni asserts financieros. Se espera a CI para confirmar que compila y que el siguiente fallo deja evidencia útil.
 - Próximo paso tras el resultado: usar el árbol para identificar el nodo realmente clicado y el estado de selección; después separar la preparación de cartera/cuentas del recorrido UI financiero, manteniendo UI solo donde sea parte del comportamiento bajo prueba.
+
+
+### Separación de responsabilidades del lote negativo IP-63
+
+- La ejecución #660 (run ID `47934361002`) confirmó que el intento de recorrer `SemanticsNode` directamente no compila con la API Compose expuesta por la versión fijada. No se repite ese enfoque.
+- Se elimina el escenario financiero negativo del test Compose `MainActivityUiFlowTest`: preparar cartera, cuentas y listing mediante UI no es el comportamiento que ese escenario pretende validar.
+- Los tres rechazos se trasladan a `PortfolioRepositoryTest`, con Room en memoria bajo Robolectric y repositorio real: retirada superior al saldo EUR, BUY desde una cuenta sin efectivo aunque otra tenga USD, y SELL desde una cuenta sin posición.
+- Cada rechazo verifica el motivo exacto y que el ledger conserva los mismos IDs; al final se reconstruyen saldos por cuenta y consolidados y se comprueba que no hay posiciones. El nuevo test no usa mensajes UI ni espera visual como sincronización.
+- Se mantiene el test Compose para flujos donde la interacción UI sí es el objeto de prueba. Esto reduce acoplamiento, no reduce cobertura financiera.
+- El helper UI mantiene una captura diagnóstica más acotada: nodos coincidentes con etiquetas relevantes se serializan en el mensaje JUnit; no se afirma que sea un volcado completo del árbol.
+- Validación del nuevo diseño pendiente del CI más reciente. PR #158 permanece abierto y no se integra hasta que pase.
