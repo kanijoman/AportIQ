@@ -2,13 +2,14 @@ package com.aportiq.app
 
 import android.app.Application
 import android.content.Context
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.aportiq.core.data.PortfolioDatabase
 import org.junit.Before
@@ -45,12 +46,14 @@ class MainActivityUiFlowTest {
 
         enter("Importe en EUR", "100")
         click("Registrar operación")
-        awaitText("EUR: 100")
+        awaitText("Operación registrada")
+        awaitLedgerBalance("EUR: 100")
 
         click("WITHDRAWAL")
         enter("Importe en EUR", "10")
         click("Registrar operación")
-        awaitText("EUR: 90")
+        awaitText("Operación registrada")
+        awaitLedgerBalance("EUR: 90")
 
         enter("Nueva cuenta manual", "Second account")
         click("Añadir cuenta")
@@ -64,17 +67,24 @@ class MainActivityUiFlowTest {
         awaitText("TRANSFER_IN")
         click("Corregir")
         awaitText("Corregir transferencia")
-        click("Cancelar")
+        clickWithoutScroll("Cancelar")
         awaitText("TRANSFER_IN")
 
         click("Corregir")
-        click("Confirmar corrección")
+        clickWithoutScroll("Confirmar corrección")
         awaitText("Corrección de transferencia registrada")
     }
 
     @Test
     fun listingAwareBuyAndSellUseTheTradingCurrencyAndKeepThePosition() {
         createPortfolio("UI trading portfolio")
+
+        // Fund the execution account in the listing currency before buying.
+        enter("Divisa del efectivo (ISO 4217)", "USD")
+        enter("Importe en USD", "200")
+        click("Registrar operación")
+        awaitText("Operación registrada")
+        awaitLedgerBalance("USD: 200")
 
         enter("Nombre del instrumento", "Example equity")
         enter("Tipo (EQUITY, ETC...)", "EQUITY")
@@ -91,15 +101,17 @@ class MainActivityUiFlowTest {
         enter("Precio unitario", "50")
         enter("Comisión", "1")
         click("Registrar operación")
-        awaitText("USD: -101")
+        awaitText("Operación registrada")
+        awaitLedgerBalance("USD: 99")
 
         click("SELL")
         enter("Cantidad", "1")
         enter("Precio unitario", "60")
         enter("Comisión", "1")
         click("Registrar operación")
-        awaitText("USD: -42")
-        composeRule.onNodeWithText("1 uds.", substring = true).assertExists()
+        awaitText("Operación registrada")
+        awaitLedgerBalance("USD: 158")
+        composeRule.onNodeWithText("USD: 1 uds. · coste medio 50.5", substring = true).assertExists()
     }
 
     private fun createPortfolio(name: String) {
@@ -113,7 +125,7 @@ class MainActivityUiFlowTest {
     private fun enter(label: String, value: String) {
         composeRule.onNodeWithText(label)
             .performScrollTo()
-            .performTextInput(value)
+            .performTextReplacement(value)
     }
 
     private fun click(label: String) {
@@ -122,10 +134,31 @@ class MainActivityUiFlowTest {
             .performClick()
     }
 
-    private fun awaitText(value: String) {
+    private fun clickWithoutScroll(label: String) {
+        composeRule.onNodeWithText(label).performClick()
+    }
+
+    private fun awaitLedgerBalance(balance: String) {
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText(value, substring = true)
-                .fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText(
+                "Efectivo consolidado — $balance",
+                substring = true
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    private fun awaitText(value: String) {
+        try {
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithText(value, substring = true)
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (failure: Throwable) {
+            composeRule.onRoot(useUnmergedTree = true).printToLog("MainActivityUiFlowTest")
+            throw AssertionError(
+                "Timed out waiting for text <$value>. Full Compose semantics tree was printed to the test log.",
+                failure
+            )
         }
     }
 }

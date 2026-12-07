@@ -88,3 +88,134 @@ Son pruebas de caracterización del contrato integrado en PR #113; no se afirma 
 - La ejecución real de brokers permanece fuera de alcance: PR #113 solo introduce el puerto y el fake de pruebas.
 
 No se declara cobertura completa del repositorio ni se usa porcentaje global como criterio de calidad.
+
+
+## Actualización de cierre IP-53 — 7 dic 2026
+
+**Base:** `main` tras PR #148; PR #149 sigue abierto y pendiente de CI fast.
+
+### T1 — Ledger, cuentas y motor financiero: revisión completada
+
+La revisión adicional de `LedgerProjectorTest`, `AccountLedgerProjectorTest`, `ListingLedgerProjectionTest`, `PortfolioRepositoryTest` y de `LedgerProjector` confirma cobertura explícita de:
+
+- Orden estable de eventos con el mismo timestamp, coste medio ponderado, ventas parciales y liquidación total.
+- Rechazo de efectivo insuficiente, ventas sin posición/cantidad suficiente, fees negativos y movimientos BUY/SELL que no cuadran con el efectivo.
+- IDs duplicados, reversión desconocida/duplicada/retroactiva o con economía/atribución/listing alterados.
+- Transferencias incompletas, duplicadas, mal orientadas, entre la misma cuenta, con moneda/importe/fecha no coincidentes, y correcciones inválidas o no financiables.
+- Conciliación de efectivo por moneda, separación entre cuentas, cartera y legacy, aislamiento de posiciones por cuenta y listing, y agregación consolidada posterior a la proyección por cuenta.
+- Contratos de repositorio para pertenencia de cuentas a cartera, persistencia, atomicidad y reversión/corrección.
+
+PR #143 añadió un caso de regresión real para ventas de una cuenta sin redistribuir el coste de las demás. No se ha identificado otro hueco crítico de T1 que justifique añadir tests redundantes en este cierre. Esto no equivale a cobertura combinatoria exhaustiva ni a una certificación formal del motor financiero.
+
+### T2 — Room: completado
+
+PRs #144–#147 cubren la migración directa v2→v3 y la ruta histórica v1→v3, conservación de datos legacy, claves foráneas/restricciones, rollback real de transacciones, idempotencia de cuenta manual y atomicidad de reversión/transferencias. Los tests son Room/Robolectric ejecutables en el CI unitario; no sustituyen la ejecución instrumentada en dispositivo/emulador, que sigue pospuesta junto con nightly (#48).
+
+### T3 — Aplicación y transporte: pendiente de validación
+
+- PR #148 añadió pruebas Compose/Robolectric de flujos de cartera, efectivo, cuentas, transferencias/correcciones y operaciones BUY/SELL con listing, además de la frontera HTTP real y cancelación durante lectura bloqueante. Se integró por decisión explícita, pero no tuvo CI fast: GitHub Actions falló antes de crear jobs.
+- PR #149 corrige los hallazgos de revisión (import Compose, reemplazo de campos, aserciones exactas, acciones de AlertDialog y dispatcher IO para el test HTTP). Su código está pendiente de ejecución real; no se considera T3 cerrado hasta que compile y pase.
+- La prueba de cancelación caracteriza que el test no bloquea el dispatcher de la coroutine; no demuestra que `HttpURLConnection` sea interrumpible en producción.
+
+### Matriz de estado y evidencia
+
+| Bloque | Comportamiento protegido | Evidencia integrada | Estado |
+|---|---|---|---|
+| T1 | Ledger, cuentas, posiciones, listings, efectivo, reversión y transferencias | PRs #81–#93, #100, #125–#143; CI fast verde en #143 | Revisado; sin gap crítico adicional identificado |
+| T2 | Migraciones, FK, restricciones, atomicidad, rollback e idempotencia Room | PRs #144–#147; CI fast verde en #144–#147 | Completado |
+| T3 | Flujos Compose y cancelación en transporte HTTP | PR #148 sin CI; reparaciones en PR #149 sin CI por incidencia de Actions | Pendiente de CI fast |
+| T4 | Matriz comportamiento→test→evidencia y limitaciones | Este documento | Actualizado; cierre condicionado a T3 |
+
+### Limitaciones que permanecen
+
+- El CI fast ejecuta `./gradlew test :app:assembleDebug`; no ejecuta `connectedDebugAndroidTest` ni sustituye device/emulator tests.
+- Nightly/emulador (#48) sigue pospuesto.
+- La cancelación de una llamada HTTP bloqueante real no se declara garantizada.
+- Los tests autenticados de EODHD/Twelve Data y la ejecución real de brokers siguen fuera de este alcance.
+- Los fallos de arranque de GitHub Actions (#591–#593) son fallos de infraestructura sin jobs; no constituyen resultados de compilación o tests.
+
+**Criterio de cierre IP-53:** T1 revisado, T2 completado, T3 pendiente de validación de PR #149 y T4 documentado. No iniciar los refactors DRY/SOLID hasta validar T3 cuando Actions se recupere.
+
+
+## Estrategia de testing por niveles y cobertura entre capas — IP-53/IP-54
+
+**Decisión acordada: 7 dic 2026.** La cobertura se evalúa por niveles complementarios; una capa aislada no demuestra que el recorrido completo funcione.
+
+### Niveles de prueba
+
+1. **Unit tests:** reglas de dominio, cálculos, validadores, políticas y transformaciones puras.
+2. **Component/integration tests:** colaboración de componentes concretos, especialmente repositorios, DAOs, Room, transacciones, migraciones y proyecciones.
+3. **Contract tests:** compatibilidad de interfaces y contratos entre módulos: identidad de instrumentos/listings, divisas, errores, idempotencia, ventanas temporales, cancelación y formatos.
+4. **Cross-layer integration tests:** recorrido de datos y control entre capas, por ejemplo UI/ViewModel → caso de uso/repositorio → Room/ledger → proyección/estado observable.
+5. **UI integration tests:** interacción Compose real con formularios, selección de cartera/cuenta/listing, acciones, navegación y feedback. Deben comprobar efectos de negocio, no solo presencia de controles o mensajes.
+6. **End-to-end tests:** journeys críticos desde la acción del usuario hasta el resultado persistido y recuperado, incluyendo reinicio/recreación de la Activity o reapertura de la aplicación cuando sea relevante.
+
+No se exige que todos los escenarios tengan E2E. La estrategia es una pirámide equilibrada: muchos unit tests, integración suficiente para las fronteras entre componentes/capas y un conjunto pequeño de journeys E2E de alto valor.
+
+### Reglas de cobertura
+
+- Ninguna operación financiera crítica se considera protegida únicamente por unit tests: requiere al menos una prueba de integración entre capas que valide el efecto contable y su persistencia.
+- Los journeys críticos deben comprobar resultado observable y estado persistido; cuando aplique, también la recuperación posterior.
+- No basta con comprobar que se invocó una función o apareció un snackbar genérico. Se verifican cantidad, coste, efectivo, divisa, cuenta, listing y estado resultante según corresponda.
+- La matriz cruza escenario funcional × nivel de prueba y registra test/clase, capa, resultado esperado, evidencia CI y limitaciones.
+- La ausencia de una prueba en un nivel se declara explícitamente; no se infiere cobertura por tener pruebas en niveles adyacentes.
+- No se persiguen porcentajes globales como objetivo aislado ni se duplican tests sin valor adicional.
+- Los tests E2E no sustituyen los tests unitarios/contractuales; cada nivel localiza fallos con distinta precisión y coste.
+- El CI fast actual ejecuta tests unitarios/Robolectric y assembleDebug; no equivale a instrumented tests en dispositivo/emulador. Mantener esta limitación visible mientras nightly/emulador (#48) siga pospuesto.
+
+### Matriz funcional inicial obligatoria
+
+| Escenario | Unit | Component / contract | Cross-layer / UI | E2E |
+|---|---|---|---|---|
+| Crear cartera/cuenta | Validaciones e invariantes | Repositorio, Room, FK y atomicidad | Formulario → repositorio → estado | Crear, reabrir y recuperar cartera/cuenta |
+| Crear instrumento/listing | Identidad, moneda y normalización | Repositorio/Room y constraints | Selección y alta desde UI | Recuperar listing y usarlo en una operación |
+| BUY | Cantidad, coste, comisión, divisa y límites | Ledger/repositorio/Room | Selección listing/cuenta → BUY → saldo y posición | Registrar BUY, recrear app y comprobar saldo/posición |
+| SELL | Cantidad, coste realizado y comisión | Ledger/repositorio/Room | SELL → saldo, cantidad y coste restante | BUY + SELL y recuperación de resultado |
+| Efectivo/transferencia | Signos, moneda y límites | Atomicidad y conciliación entre cuentas | Formulario → ambas cuentas y consolidado | Transferir, reabrir y comprobar ambos saldos |
+| Corrección/reversión | Reglas de reversión | Idempotencia, referencias y rollback | Confirmación UI → ledger actualizado | Corregir/revertir y comprobar persistencia |
+| Errores y cancelación | Clasificación y propagación | Contratos de transporte/repositorio | Estado UI recuperable y sin éxito falso | Journey solo donde el entorno sea determinista |
+
+La matriz es un inventario inicial, no una afirmación de que todos los cruces estén ya cubiertos. Cada celda debe enlazar a evidencia real o marcarse como gap/no aplicable con justificación.
+
+### Issues de seguimiento
+
+- IP-62: estrategia, inventario y matriz por niveles.
+- IP-63: integración entre capas para operaciones financieras críticas.
+- IP-64: journeys E2E críticos y persistencia/recuperación.
+- IP-65: auditoría y cobertura de contratos en fronteras entre módulos.
+
+### Orden y alcance
+
+- Mantener T3 (#80) como trabajo inmediato: reparar y validar los tests Compose/HTTP ya incorporados; diagnosticar el BUY con el árbol semántico y no cambiar producción sin identificar el fallo.
+- IP-62 formaliza la matriz y evidencia; IP-63 e IP-65 completan los gaps de integración/contrato existentes dentro del alcance IP-53.
+- IP-64 define y añade un conjunto acotado de E2E de máximo valor, priorizando BUY/SELL, efectivo/transferencias, recuperación de cartera y reversión.
+- Todo este trabajo protege comportamiento ya existente. No introducir funcionalidades, proveedores, adaptadores, ejecución real de brokers ni rediseño.
+- IP-54 Fase 2 (IP-59–IP-61) no empieza hasta que IP-53 esté cerrada con evidencias y limitaciones explícitas.
+
+
+## Refuerzo de calidad de los tests — 7 dic 2026
+
+La revisión del flujo UI BUY/SELL en PR #149 ha descubierto dos defectos del propio escenario de prueba, sin defecto de producción:
+
+- El primer test intentaba comprar un listing USD desde una cartera EUR sin financiar efectivo USD. El ledger rechazó correctamente el BUY por efectivo insuficiente; el test no había satisfecho la precondición económica. Se corrigió ingresando 200 USD antes de la compra.
+- La siguiente ejecución completó BUY y SELL, pero falló al buscar exactamente `1 uds.`. La UI presenta la posición dentro de una línea contextual con instrumento, listing, moneda, cantidad y coste medio. La aserción exacta no reflejaba el contrato de presentación. Se reemplazó por una comprobación contextual: `USD: 1 uds. · coste medio 50.5`.
+
+Estos incidentes obligan a añadir los siguientes controles a la revisión de calidad:
+
+1. **Precondiciones explícitas:** cada test documenta y prepara estado inicial, fondos por moneda, cuenta, listing, permisos y cualquier otra condición necesaria. Una operación rechazada por otra precondición no valida la regla negativa que el test pretendía cubrir.
+2. **Resultado completo:** para operaciones financieras, comprobar el efecto observable en saldo, cantidad, coste medio, moneda, cuenta y listing, según aplique. Un mensaje de éxito no basta.
+3. **Aserciones ligadas al contrato real:** contrastar las cadenas y estructuras esperadas con el modelo/UI real. Evitar tanto coincidencias demasiado amplias (falsos positivos) como coincidencias exactas que ignoran contexto legítimo.
+4. **Pruebas negativas con causa:** verificar no solo que la operación falla, sino que falla por la razón esperada y que no deja persistencia ni efectos parciales.
+5. **Revisión de sensibilidad:** cuando sea práctico, aplicar mutaciones controladas a reglas críticas (por ejemplo, coste medio, efectivo o atribución por cuenta) y comprobar que la suite detecta el cambio. No se convierte en una meta de porcentaje ni bloquea el cierre si la infraestructura no lo soporta; se documentan alcance y evidencia.
+
+### Checklist mínimo antes de aceptar un test financiero
+
+- [ ] Estado inicial y precondiciones de negocio válidos y explícitos.
+- [ ] Cuenta, listing y moneda de negociación identificados sin inferencias implícitas.
+- [ ] Cantidades, importes, comisiones y resultados esperados calculados independientemente del código bajo prueba.
+- [ ] Se comprueban tanto el resultado observable como el estado persistido cuando el nivel de prueba lo permite.
+- [ ] Las aserciones no admiten prefijos/sufijos que oculten resultados incorrectos y tampoco contradicen el formato real del contrato.
+- [ ] En pruebas negativas, se comprueba la causa del rechazo y la ausencia de cambios parciales.
+- [ ] La prueba falla ante una regresión representativa, no solo ante una ausencia accidental de UI.
+
+Este checklist se aplica progresivamente al inventario IP-62 y a los nuevos tests IP-63/IP-64/IP-65. La revisión de mutaciones se usa de forma selectiva en reglas críticas, no como sustituto de la matriz escenario × nivel.
