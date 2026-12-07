@@ -148,3 +148,14 @@ La instantánea `PreTradePortfolioState` incluye un `portfolioId` obligatorio. E
 `VerifiedAssetClassification` incluye un `instrumentId` obligatorio. La clasificación solo puede respaldar la propuesta del mismo instrumento; una discrepancia produce `INSTRUMENT_CLASSIFICATION_SCOPE_MISMATCH`, mientras que identificadores vacíos o metadatos de verificación inválidos producen `INVALID_ASSET_CLASS_CLASSIFICATION`. No se infiere identidad desde ticker o nombre.
 
 La caracterización TDD de estas dos discrepancias está en PR #130. Esta etapa no conecta el evaluador a órdenes ni a brokers. La política de calidad de mercado versionada y con procedencia se trata en una etapa posterior de IP-57.
+
+
+## IP-57 — Política explícita de calidad de mercado
+
+La resolución de riesgo no crea límites implícitos de spread o liquidez. `RiskProfileSnapshot.marketQualityGuardrails` es nulo salvo que el llamador suministre una política aprobada. La evaluación rechaza si falta esa política.
+
+Cada `MarketQualityGuardrails` conserva `policyId`, versión positiva, `sourceId` del registro/editor de política, `expectedMarketDataSourceId`, spread máximo y volumen medio mínimo. Una política sin identidad, versión, procedencia o umbrales válidos se rechaza.
+
+Cada `MarketQualitySnapshot` declara el proveedor real y `observedAtEpochMillis`. El evaluador rechaza observaciones futuras, sin procedencia, más antiguas que el menor límite de frescura del perfil y de las guardrails globales, y proveedores distintos del permitido por la política. Los valores ausentes, spread negativo, volumen negativo o estado de orden duplicada desconocido siguen bloqueando la evaluación.
+
+La política y las observaciones son entradas inertes de dominio: no hay llamadas a proveedores, broker ni ejecución desde el evaluador. Las capas de aplicación deben resolver y entregar estos datos explícitamente.
