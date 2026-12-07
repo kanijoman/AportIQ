@@ -109,7 +109,7 @@ class PortfolioDatabaseTransactionTest {
                 cashAmount = "-10", occurredAtEpochMillis = 2,
                 brokerAccountId = accountId, accountAttribution = "ACCOUNT", listingId = listingId
             )
-            fun assertConstraint(block: () -> Unit) {
+            suspend fun assertConstraint(block: suspend () -> Unit) {
                 try {
                     block()
                     fail("Expected SQLite foreign-key constraint to reject the ledger row")
