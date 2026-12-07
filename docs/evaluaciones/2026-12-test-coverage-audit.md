@@ -310,3 +310,93 @@ IP-62 queda documentado con inventario y matriz basada en evidencia concreta; IP
 ### Evidencia y límites
 
 Estas pruebas atraviesan Compose → lógica de aplicación/repositorio → Room → eventos persistidos → proyección de dominio. Son cross-layer/UI integration ejecutadas en Robolectric; no se etiquetan como E2E porque no recrean la aplicación para probar recuperación tras cierre/reapertura. La ejecución CI fast y el resultado real de los asserts quedan pendientes hasta completar el PR.
+
+### IP-63 — lote 2: rechazos financieros y aislamiento entre cuentas
+
+**PR de trabajo:** `test/ip63-negative-financial-flows`.
+
+Se añade un único flujo Compose/Robolectric que verifica tres rechazos de negocio desde la UI hasta Room y la proyección del ledger:
+
+- **Retirada superior al efectivo disponible:** con 10 EUR persistidos, se intenta retirar 11 EUR; se exige el motivo específico `Insufficient cash for withdrawal` y que no aparezca ningún evento adicional.
+- **BUY en una cuenta sin efectivo propio:** la cuenta `Manual` dispone de 200 USD, pero la compra se intenta desde una segunda cuenta sin fondos. Se exige `Insufficient cash`, sin permitir que el efectivo de otra cuenta financie la operación ni persistir el BUY.
+- **SELL sin posición en la cuenta operadora:** se intenta vender una listing sin posición atribuida a esa cuenta; se exige `Cannot sell an unowned instrument listing` y ausencia de efectos parciales.
+
+Al final se vuelven a consultar las filas Room y se reconstruye la proyección completa: permanecen 200 USD y 10 EUR, no existe posición y el efectivo USD sigue atribuido exclusivamente a la cuenta financiada. El test no se limita al texto de error: compara los IDs del ledger antes y después de cada rechazo y comprueba el estado financiero final.
+
+**Límites:** sigue siendo integración UI/cross-layer en Robolectric; no acredita cierre/reapertura de Activity ni device instrumentation. No cambia producción ni amplía funcionalidades.
+
+**Ajustes del propio test y evidencia CI:**
+
+- La ejecución #641 detectó que `Manual` aparece dos veces en el árbol Compose (selector de cuenta de operación y filtro de movimientos). Se intentó seleccionar la primera coincidencia.
+- La ejecución #643 no llegó a ejecutar el escenario: falló la compilación del test porque `SemanticsNodeInteractionCollection` no expone `onFirst()`. Es un error del helper de test, no una regresión productiva ni un fallo de infraestructura.
+- Se sustituyó `onFirst()` por el acceso indexado `[0]` a la colección Compose, conservando el selector y todas las aserciones financieras.
+- La ejecución CI fast #645 falló al compilar: `[0]` no es sintaxis válida para indexar la colección en esa posición de Kotlin. Se corrigió usando `.get(0)`, el acceso explícito de `SemanticsNodeInteractionCollection`.
+- Nueva ejecución PR CI #647 sobre el commit `ebb982f9a64992e91f944df7d40a5cb08082f48e`; pendiente de resultado. No se considera validado el lote hasta que compile y pase.
+
+
+- CI fast #647 y #648 alcanzó a ejecutar el nuevo escenario, pero ambos fallaron antes de sus aserciones financieras: `createPortfolio()` esperaba texto genérico del nombre, que podía seguir presente en el campo de entrada mientras la creación asíncrona seguía en curso; después buscaba inmediatamente una fila clicable que aún no estaba en el árbol semántico.
+- Run #648 (ID `47928303156`, job `147009518102`) confirmó el punto exacto: `performScrollTo()` no encontró el nodo `hasText(name) and hasClickAction()`. Es un defecto de sincronización del helper de test, no un fallo productivo ni de infraestructura.
+- Corrección: `createPortfolio()` ahora espera explícitamente con `waitUntil` a que exista la fila que satisface simultáneamente `hasText(name)` y `hasClickAction()`, y solo entonces la desplaza y pulsa. No se amplían timeouts ni se relajan aserciones financieras.
+- Commit de corrección: `8f4787f9987678b018a8560a820a008ccccf047e`. CI de validación pendiente.
+
+
+- CI fast #650 falló en compilación por importar `androidx.compose.ui.test.onAllNodes`, API que no está disponible en la versión Compose del proyecto. Este error se introdujo en la corrección anterior; no llegó a ejecutar el escenario.
+- Corrección: eliminar esa dependencia y esperar al nodo mediante `onNode(matcher).fetchSemanticsNode()` dentro de `waitUntil`, usando APIs que ya utiliza el test. Commit `3b94253451596c3a0ef1f405adc0d543e632a3f4`.
+- Cambio de proceso: no introducir nuevas APIs de Compose en helpers sin comprobar su disponibilidad en la versión fijada; revisar el helper completo y su secuencia asíncrona antes de relanzar CI. Validación pendiente.
+
+
+- CI fast #651 (run ID `47929889821`) ya compiló y ejecutó la suite, pero falló en `createPortfolio()` esperando el texto `Seleccionada`. El mismo fallo apareció en dos tests que comparten el helper, incluido el flujo previo de efectivo; por tanto, el bloqueo es la expectativa semántica común, no los nuevos rechazos financieros.
+- La fuente de UI muestra que `Cuentas de la cartera` solo se compone cuando `selected != null`; ese encabezado es el estado observable que necesitan los pasos siguientes. Se elimina la espera redundante de `Seleccionada` (texto interno del `ListItem`, sujeto a merge semántico) y se espera directamente el encabezado condicional. Se mantienen la selección de la fila y todas las aserciones contables. Commit `921c631b92896463db8b754531e1684abf93dfd3`; CI de validación pendiente.
+- No se hará otro ajuste ciego de APIs Compose: si este cambio no resuelve el helper, se separará la preparación de datos del recorrido UI y se mantendrá UI solo donde aporte evidencia de interacción.
+
+
+- CI fast #653 (run ID `47930726982`) volvió a fallar en `createPortfolio()`: el matcher con `waitUntil` encontró inicialmente el nodo, pero `performScrollTo()` ya no pudo resolverlo; otro test tampoco observó el estado seleccionado. El problema fue introducido por la modificación del helper en este PR.
+- Se comparó con `main`, donde permanece la implementación exacta que pasó los CI #639 y #640 de PR #157: esperar el nombre, localizar la fila con `hasText(name) and hasClickAction()`, pulsarla y esperar `Seleccionada` y `Cuentas de la cartera`. Se restaura esa implementación probada en commit `4c41a1e9085a324881cc266478c69f9b562be351`.
+- Esta reversión evita seguir experimentando con APIs y sincronización Compose. El fallo #653 no demuestra un defecto del flujo financiero nuevo: el test se detuvo en la preparación de cartera. CI de validación del commit restaurado pendiente.
+
+
+### CI #655 — diagnóstico y endurecimiento de sincronización
+
+- CI fast #655 (run ID `47931630737`, job `147021301891`) compiló correctamente y ejecutó los tres tests UI. Fallaron dos: el nuevo escenario observó solo un `DEPOSIT` donde esperaba dos; el flujo de efectivo anterior volvió a expirar esperando `Seleccionada` en `createPortfolio()`.
+- El primer fallo evidencia que esperar el texto genérico `Operación registrada` no garantiza que la segunda operación haya terminado: el mensaje de éxito de la primera podía seguir visible. Se reemplaza esa sincronización por una espera sobre el número real de filas persistidas en Room antes de comprobar el estado inicial de dos depósitos.
+- Para la selección de cartera, se elimina el scroll entre la consulta del nodo y el clic. El helper espera a la fila realmente clicable y la pulsa directamente; después espera el encabezado condicional `Cuentas de la cartera`, no el texto interno `Seleccionada`.
+- Commit `dec5f470e83701e3e9914008c58cd244be61bd14`. La nueva ejecución CI debe demostrar que la preparación completa y los tres rechazos pasan. No se modificó producción ni se redujeron las aserciones financieras.
+
+
+### CI #657/#658 — inestabilidad reproducible del helper de selección
+
+- CI #657 (run ID `47932731999`) pasó con commit `dec5f470e83701e3e9914008c58cd244be61bd14`.
+- CI #658 (run ID `47932811800`) falló con commit `70eb0a13526684fe2eb33fd702d4da5eb649d010`. La comparación entre ambos commits confirma que el único cambio intermedio fue documentación; el código de test era idéntico.
+- En #658 se completaron 17 tests y falló exclusivamente `rejectsCrossAccountBuyUnfundedSellAndOverdrawnWithdrawalWithoutPartialPersistence`: `createPortfolio()` expiró esperando `Cuentas de la cartera` después de pulsar la fila. Los otros dos tests de `MainActivityUiFlowTest` pasaron.
+- La ejecución no llegó a ninguna de las aserciones financieras del escenario nuevo. El fallo demuestra que el helper de selección no es determinista; el log de CI no incluye el árbol semántico que el test intenta imprimir, por lo que la causa exacta de que el clic no cambie `selected` sigue sin estar establecida.
+- Interpretación: #657 verde no certifica estabilidad. Mismo código de prueba pasa una ejecución y falla la siguiente; no se clasifica como defecto de producción ni como fallo de infraestructura.
+- Decisión: no aplicar otro parche especulativo al selector ni integrar PR #158. Primero recuperar diagnóstico suficiente del estado Compose en el fallo y rediseñar la preparación UI/datos para reducir dependencia del helper compartido. Las aserciones financieras permanecen intactas.
+
+
+### Diagnóstico CI — captura de árbol Compose en el propio informe JUnit
+
+- En #658 se comprobó que `printToLog()` no bastaba: el workflow solo publica XML JUnit y los logs de Gradle no contenían el árbol semántico completo.
+- Commit `387185b3258aae5e8c514ce75d37197b3c8762a2`: el helper `awaitText()` ahora serializa recursivamente el árbol Compose no fusionado (`config` y límites) y lo incorpora al mensaje de `AssertionError`. Así la evidencia viaja dentro del informe XML que ya se publica como artefacto `unit-test-reports`.
+- Este commit es exclusivamente diagnóstico; no cambia sincronización, selectores, producción ni asserts financieros. Se espera a CI para confirmar que compila y que el siguiente fallo deja evidencia útil.
+- Próximo paso tras el resultado: usar el árbol para identificar el nodo realmente clicado y el estado de selección; después separar la preparación de cartera/cuentas del recorrido UI financiero, manteniendo UI solo donde sea parte del comportamiento bajo prueba.
+
+
+### Separación de responsabilidades del lote negativo IP-63
+
+- La ejecución #660 (run ID `47934361002`) confirmó que el intento de recorrer `SemanticsNode` directamente no compila con la API Compose expuesta por la versión fijada. No se repite ese enfoque.
+- Se elimina el escenario financiero negativo del test Compose `MainActivityUiFlowTest`: preparar cartera, cuentas y listing mediante UI no es el comportamiento que ese escenario pretende validar.
+- Los tres rechazos se trasladan a `PortfolioRepositoryTest`, con Room en memoria bajo Robolectric y repositorio real: retirada superior al saldo EUR, BUY desde una cuenta sin efectivo aunque otra tenga USD, y SELL desde una cuenta sin posición.
+- Cada rechazo verifica el motivo exacto y que el ledger conserva los mismos IDs; al final se reconstruyen saldos por cuenta y consolidados y se comprueba que no hay posiciones. El nuevo test no usa mensajes UI ni espera visual como sincronización.
+- Se mantiene el test Compose para flujos donde la interacción UI sí es el objeto de prueba. Esto reduce acoplamiento, no reduce cobertura financiera.
+- El helper UI mantiene una captura diagnóstica más acotada: nodos coincidentes con etiquetas relevantes se serializan en el mensaje JUnit; no se afirma que sea un volcado completo del árbol.
+- Validación del nuevo diseño pendiente del CI más reciente. PR #158 permanece abierto y no se integra hasta que pase.
+
+
+### CI #666/#667 — resultado del test financiero y flakiness restante
+
+- #666 (run ID `47934920263`, SHA `ee11e1eef1b2d964638d69687ade3df7870677c4`) pasó `verify`.
+- El HEAD actual del PR es `ccfc60d3040d594504a0ebc988c9ae39bb832ef5`. La comparación con el SHA de #666 muestra un único commit intermedio que solo modifica esta documentación.
+- #667 (run ID `47935074907`) falló en `app:testReleaseUnitTest`: `cashOperationsAndTransferCorrectionRemainAvailableThroughTheUi` expiró esperando `Cuentas de la cartera` dentro de `createPortfolio()`.
+- El nuevo test `rejectsOverdrawnWithdrawalCrossAccountBuyAndUnownedSellWithoutPartialPersistence` pasó en Debug y Release. También pasaron los dos tests Compose en Debug; el fallo Compose apareció en Release, lo que apunta a inestabilidad del helper/entorno Robolectric por variante, no a un fallo de la regla financiera recién cubierta.
+- El diagnóstico JUnit de #667 muestra cero nodos para `Cuentas de la cartera` y `Seleccionada`, y sí nodos para el formulario de creación de cartera. La causa inmediata es que la selección no se refleja en el estado Compose; no hay evidencia de un defecto contable.
+- Se ha relanzado el job fallido de #667 sin cambios de código para comprobar si el mismo SHA reproduce el fallo o si es intermitente. No integrar hasta tener resultado.

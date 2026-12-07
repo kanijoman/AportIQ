@@ -190,12 +190,14 @@ class MainActivityUiFlowTest {
     private fun createPortfolio(name: String) {
         enter("Nombre de cartera", name)
         click("Crear cartera")
-        awaitText(name)
-        // Select the clickable portfolio row, not just its headline text node.
-        composeRule.onNode(hasText(name) and hasClickAction())
-            .performScrollTo()
-            .performClick()
-        awaitText("Seleccionada")
+        // The name can still be present in the input while creation is in flight.
+        // Wait for the actual clickable row, then click it directly: scrolling a
+        // LazyColumn item between lookup and click made the semantics node unstable.
+        val portfolioRow = hasText(name) and hasClickAction()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching { composeRule.onNode(portfolioRow).fetchSemanticsNode() }.isSuccess
+        }
+        composeRule.onNode(portfolioRow).performClick()
         awaitText("Cuentas de la cartera")
     }
 
@@ -264,9 +266,24 @@ class MainActivityUiFlowTest {
                     .fetchSemanticsNodes().isNotEmpty()
             }
         } catch (failure: Throwable) {
-            composeRule.onRoot(useUnmergedTree = true).printToLog("MainActivityUiFlowTest")
+            // Keep diagnostics in the JUnit failure itself: GitHub Actions uploads
+            // XML reports, but Robolectric Logcat output is not included there.
+            val diagnostics = listOf(
+                value,
+                "Seleccionada",
+                "Carteras",
+                "Nombre de cartera",
+                "Crear cartera"
+            ).distinct().joinToString("\n") { label ->
+                val nodes = composeRule.onAllNodesWithText(
+                    label,
+                    substring = true,
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes()
+                "$label -> ${nodes.size} node(s): ${nodes.joinToString()}"
+            }
             throw AssertionError(
-                "Timed out waiting for text <$value>. Full Compose semantics tree was printed to the test log.",
+                "Timed out waiting for text <$value>. Relevant Compose nodes:\n$diagnostics",
                 failure
             )
         }
