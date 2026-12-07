@@ -462,6 +462,7 @@ class PreTradeRiskEvaluatorTest {
                 policyId = " ",
                 version = 0,
                 sourceId = " ",
+                expectedMarketDataSourceId = " ",
                 maxSpreadBps = bd("20"),
                 minimumAverageDailyTradedValueBaseCurrency = bd("50000")
             )
