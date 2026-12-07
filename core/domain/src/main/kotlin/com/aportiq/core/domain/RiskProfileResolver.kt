@@ -1,7 +1,5 @@
 package com.aportiq.core.domain
 
-import java.math.BigDecimal
-
 /**
  * Immutable record of the policy inputs used for one risk evaluation.
  *
