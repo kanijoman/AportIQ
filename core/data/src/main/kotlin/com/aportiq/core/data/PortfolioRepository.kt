@@ -44,18 +44,7 @@ class PortfolioRepository(private val dao: PortfolioDao) {
             currency = listing.tradingCurrency,
             assetType = instrument.instrumentType.trim().uppercase()
         )
-        val listingEntity = ListingEntity(
-            id = listing.id,
-            instrumentId = listing.instrumentId,
-            mic = listing.mic,
-            localSymbol = listing.localSymbol.trim().uppercase(),
-            tradingCurrency = listing.tradingCurrency,
-            timezone = listing.timezone,
-            calendarId = listing.calendarId,
-            status = listing.status.name,
-            validFromEpochMillis = listing.validFromEpochMillis,
-            validToEpochMillis = listing.validToEpochMillis
-        )
+        val listingEntity = listing.toEntity()
         dao.insertInstrumentWithListing(instrumentEntity, listingEntity)
         return instrumentEntity to listingEntity
     }
@@ -63,18 +52,7 @@ class PortfolioRepository(private val dao: PortfolioDao) {
     suspend fun instruments(): List<InstrumentEntity> = dao.getInstruments()
 
     suspend fun registerListing(listing: Listing): ListingEntity {
-        val entity = ListingEntity(
-            id = listing.id,
-            instrumentId = listing.instrumentId,
-            mic = listing.mic,
-            localSymbol = listing.localSymbol,
-            tradingCurrency = listing.tradingCurrency,
-            timezone = listing.timezone,
-            calendarId = listing.calendarId,
-            status = listing.status.name,
-            validFromEpochMillis = listing.validFromEpochMillis,
-            validToEpochMillis = listing.validToEpochMillis
-        )
+        val entity = listing.toEntity()
         dao.registerListing(entity)
         return entity
     }
@@ -86,18 +64,7 @@ class PortfolioRepository(private val dao: PortfolioDao) {
     }
 
     suspend fun registerProviderMapping(mapping: ProviderInstrumentMapping): ProviderInstrumentMappingEntity {
-        val entity = ProviderInstrumentMappingEntity(
-            id = mapping.id,
-            providerId = mapping.providerId,
-            listingId = mapping.listingId,
-            providerSymbol = mapping.providerSymbol,
-            providerExchange = mapping.providerExchange,
-            validFromEpochMillis = mapping.validFromEpochMillis,
-            validToEpochMillis = mapping.validToEpochMillis,
-            verifiedAtEpochMillis = mapping.verifiedAtEpochMillis,
-            verificationMethod = mapping.verificationMethod,
-            status = mapping.status.name
-        )
+        val entity = mapping.toEntity()
         dao.registerProviderMapping(entity)
         return entity
     }

@@ -64,3 +64,42 @@ Se agruparán tareas dentro de cada lote siempre que compartan contratos y fixtu
 - IP-59 — [Persistencia y ledger](https://github.com/kanijoman/AportIQ/issues/120)
 - IP-60 — [Separación de aplicación](https://github.com/kanijoman/AportIQ/issues/121)
 - IP-61 — [Proveedores y contrato broker](https://github.com/kanijoman/AportIQ/issues/122)
+## IP-59 — Lote R1: mappers de dominio y persistencia
+
+**Estado:** implementación abierta en PR #151; pendiente de CI fast. Rama de validación: `feature/ip59-domain-persistence-mappers`.
+
+### Hallazgo confirmado
+
+La conversión de Listing a ListingEntity estaba duplicada en PortfolioRepository.createInstrumentWithListing y registerListing. Las rutas almacenaban localSymbol de forma distinta: la primera aplicaba trim().uppercase() y la segunda persistía el texto original. La conversión inversa de listings, mappings de proveedor y eventos del ledger vivía como extensiones privadas en PortfolioDatabase.kt, separada de las conversiones de entrada del repositorio.
+
+### Cambio del lote
+
+- Centralizar conversiones Listing ↔ ListingEntity y ProviderInstrumentMapping ↔ ProviderInstrumentMappingEntity en PortfolioDataMappers.kt.
+- Centralizar LedgerEventEntity → LedgerEvent y usarla en todas las proyecciones ejecutadas desde el DAO.
+- Aplicar una única representación persistida para Listing.localSymbol (trim().uppercase()) en ambas rutas de alta.
+- Mantener la validación de dominio en el repositorio y la validación de integridad dentro de las transacciones Room. No se elimina validación repetida entre capas: son límites distintos y el DAO debe seguir siendo seguro ante llamadas directas.
+- No modificar entidades, esquema Room, migraciones, reglas contables, conciliación, ni la semántica de FX append-only.
+
+### Evidencia TDD prevista
+
+Los tests de PortfolioDataMappersTest se añadieron en el primer commit de la rama, antes de la implementación, para cubrir normalización y round-trip de Listing, round-trip de ProviderMapping y preservación de atribución/campos de LedgerEvent. PortfolioRepositoryTest añade una prueba de integración para demostrar que ambas rutas de alta de listing persisten el mismo símbolo canónico.
+
+La fase RED se ha establecido por orden de commits, pero no se ha podido ejecutar localmente ni en GitHub Actions durante la incidencia de inicialización. No se declara RED observado ni GREEN hasta que el CI fast compile y ejecute la suite.
+
+### Fuera de alcance preservado
+
+No se extraen reglas de negocio del DAO que forman parte de sus transacciones, no se cambian constraints/foreign keys, no se crean backfills legacy ni se añaden capacidades de cartera o proveedores.
+
+## Política de validación revisada — 7 dic 2026
+
+La suite Compose UI Testing ha mostrado flakiness repetida en la selección de cartera, especialmente en `app:testReleaseUnitTest` (CI #667). Se adopta una política de validación por capas y riesgo:
+
+- No añadir nuevos tests basados en `ComposeTestRule` por defecto ni seguir iterando sobre helpers UI inestables.
+- Las reglas financieras y de persistencia se validan preferentemente en dominio, repositorios, Room y contratos; ViewModels/estado se prueban sin sincronización visual cuando sea posible.
+- Los tests Compose existentes se mantienen como evidencia limitada, pero un fallo intermitente no relacionado no bloquea refactors de persistencia. El fallo debe quedar registrado y no se presenta la suite como garantía de ausencia de regresiones.
+- No se declara IP-53 cerrada. La incertidumbre de UI y la ausencia de device/nightly tests siguen explícitas.
+- Para R1, la evidencia relevante es el mapper round-trip y el test de integración de ambas rutas de alta de Listing. Debe ejecutarse el CI fast completo sobre el HEAD actualizado; el resultado antiguo #602 no es evidencia válida tras integrar las correcciones HTTP de PR #149 y la cobertura financiera de #158.
+
+## Estado de R1 tras PR #158
+
+PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db5668335d`, con CI fast #668 verde. PR #151 sigue abierto; su run #602 es anterior a los cambios recientes de main. Esta actualización documental provoca una nueva validación de la rama para revisar R1 sobre la base actual. No integrar R1 hasta comprobar el resultado del nuevo CI y revisar cualquier fallo real en las capas afectadas.
