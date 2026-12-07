@@ -131,7 +131,7 @@ class PreTradeRiskEvaluatorTest {
         availableCashBaseCurrency = bd(cash),
         availableInstrumentQuantity = bd(availableQuantity),
         projectedExposureByQuoteCurrencyBaseCurrency = mapOf("EUR" to bd("2500")),
-        projectedExposureByAssetClassBaseCurrency = mapOf(AssetClass.EQUITY to bd("2500")),
+        projectedExposureByAssetClassBaseCurrency = AssetClass.values().associateWith { bd("2500") },
         projectedInstrumentExposureBaseCurrency = bd(projectedInstrumentExposure),
         projectedPortfolioExposureBaseCurrency = bd(projectedPortfolioExposure),
         dailyLossBaseCurrency = bd(dailyLoss),
@@ -548,7 +548,7 @@ class PreTradeRiskEvaluatorTest {
         assertRejected(
             request(
                 state = state().copy(
-                    projectedExposureByAssetClassBaseCurrency = mapOf(AssetClass.EQUITY to bd("6001"))
+                    projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("6001")) }
                 )
             ),
             PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_LIMIT_EXCEEDED
@@ -556,7 +556,7 @@ class PreTradeRiskEvaluatorTest {
         assertRejected(
             request(
                 state = state().copy(
-                    projectedExposureByAssetClassBaseCurrency = mapOf(AssetClass.EQUITY to bd("-1"))
+                    projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("-1")) }
                 )
             ),
             PreTradeRejectionReason.INVALID_ASSET_CLASS_EXPOSURE_DATA
@@ -579,11 +579,31 @@ class PreTradeRiskEvaluatorTest {
         val result = PreTradeRiskEvaluator.evaluate(
             request(
                 state = state().copy(
-                    projectedExposureByAssetClassBaseCurrency = mapOf(AssetClass.EQUITY to bd("6000"))
+                    projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("6000")) }
                 )
             )
         )
         assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
+    }
+
+
+    @Test
+    fun rejectsIncompleteAssetClassBreakdownAndExposureAboveLimitInAnotherClass() {
+        val complete = state().projectedExposureByAssetClassBaseCurrency!!
+        assertRejected(
+            request(state = state().copy(
+                projectedExposureByAssetClassBaseCurrency = complete - AssetClass.COMMODITY
+            )),
+            PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_DATA_MISSING
+        )
+        assertRejected(
+            request(state = state().copy(
+                projectedExposureByAssetClassBaseCurrency = complete.toMutableMap().apply {
+                    put(AssetClass.FIXED_INCOME, bd("6001"))
+                }
+            )),
+            PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_LIMIT_EXCEEDED
+        )
     }
 
     private fun assertRejected(
