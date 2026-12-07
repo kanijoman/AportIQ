@@ -1,0 +1,387 @@
+package com.aportiq.app
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.aportiq.core.data.BrokerAccountEntity
+import com.aportiq.core.data.LedgerEventEntity
+import com.aportiq.core.data.PortfolioEntity
+import com.aportiq.core.domain.ListingStatus
+import java.math.BigDecimal
+
+@Composable
+fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
+            val commandState by portfolioViewModel.commandState.collectAsState()
+            val screenState by portfolioViewModel.screenState.collectAsState()
+            MaterialTheme {
+                var name by remember { mutableStateOf("") }
+                var currency by remember { mutableStateOf("EUR") }
+                val portfolios = screenState.portfolios
+                val selected = screenState.selectedPortfolio
+                val brokerAccounts = screenState.brokerAccounts
+                val instruments = screenState.instruments
+                val listings = screenState.listings
+                val correctableTransfers = screenState.correctableTransfers
+                val ledgerSummary = screenState.ledgerSummary
+                val accountLedgerSummary = screenState.accountLedgerSummary
+                var eventType by remember { mutableStateOf("DEPOSIT") }
+                var instrumentName by remember { mutableStateOf("") }
+                var instrumentType by remember { mutableStateOf("EQUITY") }
+                var listingMic by remember { mutableStateOf("") }
+                var listingSymbol by remember { mutableStateOf("") }
+                var listingCurrency by remember { mutableStateOf("USD") }
+                var listingTimezone by remember { mutableStateOf("America/New_York") }
+                var listingCalendar by remember { mutableStateOf("XNAS") }
+                var quantity by remember { mutableStateOf("") }
+                var price by remember { mutableStateOf("") }
+                var fee by remember { mutableStateOf("0") }
+                var cashFlow by remember { mutableStateOf("") }
+                var cashFlowCurrency by remember { mutableStateOf("EUR") }
+                var accountName by remember { mutableStateOf("") }
+                var cashFlowAttribution by remember { mutableStateOf("ACCOUNT") }
+                var transferAmount by remember { mutableStateOf("") }
+                var transferPendingCorrection by remember { mutableStateOf<Pair<LedgerEventEntity, LedgerEventEntity>?>(null) }
+                var showCorrectionConfirmation by remember { mutableStateOf(false) }
+
+                val selectedInstrumentId = screenState.selectedInstrumentId
+                val selectedListingId = screenState.selectedListingId
+                val operationAccountId = screenState.operationAccountId
+                val transferSourceAccountId = screenState.transferSourceAccountId
+                val transferTargetAccountId = screenState.transferTargetAccountId
+
+                Scaffold { padding ->
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PortfolioHeader()
+
+                        OutlinedTextField(name, { name = it }, label = { Text("Nombre de cartera") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { Text("Moneda base (ISO 4217)") }, modifier = Modifier.fillMaxWidth())
+                        Button(onClick = {
+                            portfolioViewModel.createPortfolio(name, currency)
+                            name = ""
+                        }, enabled = name.isNotBlank() && currency.matches(Regex("[A-Z]{3}"))) { Text("Crear cartera") }
+
+                        PortfolioListSection(
+                            portfolios = portfolios,
+                            selectedPortfolio = selected,
+                            onSelect = { portfolio ->
+                                cashFlowCurrency = portfolio.baseCurrency
+                                portfolioViewModel.selectPortfolio(portfolio)
+                            }
+                        )
+
+                        if (selected != null) {
+                            HorizontalDivider()
+                            Text("Cuentas de la cartera", style = MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(accountName, { accountName = it }, label = { Text("Nueva cuenta manual") }, modifier = Modifier.fillMaxWidth())
+                            Button(onClick = {
+                                portfolioViewModel.createBrokerAccount(accountName)
+                                accountName = ""
+                            }, enabled = accountName.isNotBlank()) { Text("Añadir cuenta") }
+
+                            HorizontalDivider()
+                            Text("Instrumentos y mercados", style = MaterialTheme.typography.titleMedium)
+                            Text("Selecciona un instrumento económico y, después, su listing concreto. La moneda de la cartera no determina la moneda de negociación.")
+                            FilterChip(
+                                selected = selectedInstrumentId == null,
+                                onClick = {
+                                    portfolioViewModel.selectInstrument(null)
+                                },
+                                label = { Text("Nuevo instrumento") }
+                            )
+                            instruments.forEach { instrument ->
+                                FilterChip(
+                                    selected = selectedInstrumentId == instrument.id,
+                                    onClick = {
+                                        portfolioViewModel.selectInstrument(instrument.id)
+                                    },
+                                    label = { Text("${instrument.name} · ${instrument.symbol}") }
+                                )
+                            }
+                            if (selectedInstrumentId != null) {
+                                Text("Listings disponibles")
+                                listings.forEach { listing ->
+                                    val validFrom = listing.validFromEpochMillis
+                                    val validTo = listing.validToEpochMillis
+                                    val now = System.currentTimeMillis()
+                                    val isSelectable = listing.status == ListingStatus.ACTIVE.name &&
+                                        (validFrom == null || now >= validFrom) &&
+                                        (validTo == null || now <= validTo)
+                                    FilterChip(
+                                        selected = selectedListingId == listing.id,
+                                        onClick = { portfolioViewModel.selectListing(listing.id) },
+                                        enabled = isSelectable,
+                                        label = { Text("${listing.localSymbol} · ${listing.mic} · ${listing.tradingCurrency} · ${listing.status}") }
+                                    )
+                                }
+                            }
+                            Text(if (selectedInstrumentId == null) "Crear instrumento y primer listing" else "Añadir otro listing")
+                            if (selectedInstrumentId == null) {
+                                OutlinedTextField(instrumentName, { instrumentName = it }, label = { Text("Nombre del instrumento") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(instrumentType, { instrumentType = it.uppercase() }, label = { Text("Tipo (EQUITY, ETC...)") }, modifier = Modifier.fillMaxWidth())
+                            }
+                            OutlinedTextField(listingSymbol, { listingSymbol = it.uppercase() }, label = { Text("Símbolo local") }, modifier = Modifier.fillMaxWidth())
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(listingMic, { listingMic = it.uppercase().take(4) }, label = { Text("MIC") }, modifier = Modifier.weight(1f))
+                                OutlinedTextField(listingCurrency, { listingCurrency = it.uppercase().take(3) }, label = { Text("Divisa") }, modifier = Modifier.weight(1f))
+                            }
+                            OutlinedTextField(listingTimezone, { listingTimezone = it }, label = { Text("Zona horaria IANA") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(listingCalendar, { listingCalendar = it.uppercase() }, label = { Text("Calendario de mercado") }, modifier = Modifier.fillMaxWidth())
+                            Button(
+                                onClick = {
+                                    portfolioViewModel.registerListing(
+                                        RegisterListingRequest(
+                                            instrumentName = instrumentName,
+                                            instrumentType = instrumentType,
+                                            mic = listingMic,
+                                            localSymbol = listingSymbol,
+                                            tradingCurrency = listingCurrency,
+                                            timezone = listingTimezone,
+                                            calendarId = listingCalendar
+                                        )
+                                    )
+                                    instrumentName = ""
+                                    listingSymbol = ""
+                                },
+                                enabled = listingSymbol.isNotBlank() &&
+                                    listingMic.matches(Regex("[A-Z0-9]{4}")) &&
+                                    listingCurrency.matches(Regex("[A-Z]{3}")) &&
+                                    listingTimezone.isNotBlank() && listingCalendar.isNotBlank() &&
+                                    (selectedInstrumentId != null || instrumentName.isNotBlank() && instrumentType.isNotBlank())
+                            ) { Text(if (selectedInstrumentId == null) "Crear instrumento y listing" else "Añadir listing") }
+
+                            Text("Registrar operación · ${selected!!.name}", style = MaterialTheme.typography.titleMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("DEPOSIT", "WITHDRAWAL", "BUY", "SELL", "TRANSFER").forEach { type ->
+                                    FilterChip(selected = eventType == type, onClick = { eventType = type }, label = { Text(type) })
+                                }
+                            }
+                            if (eventType == "TRANSFER") {
+                                Text("Cuenta de origen")
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    brokerAccounts.forEach { account ->
+                                        FilterChip(
+                                            selected = transferSourceAccountId == account.id,
+                                            onClick = {
+                                                portfolioViewModel.selectTransferSource(account.id)
+                                            },
+                                            label = { Text(account.displayName) }
+                                        )
+                                    }
+                                }
+                                Text("Cuenta de destino")
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    brokerAccounts.filter { it.id != transferSourceAccountId }.forEach { account ->
+                                        FilterChip(
+                                            selected = transferTargetAccountId == account.id,
+                                            onClick = { portfolioViewModel.selectTransferTarget(account.id) },
+                                            label = { Text(account.displayName) }
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(cashFlowCurrency, { cashFlowCurrency = it.uppercase().take(3) }, label = { Text("Divisa de la transferencia (ISO 4217)") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(transferAmount, { transferAmount = it }, label = { Text("Importe en $cashFlowCurrency") }, modifier = Modifier.fillMaxWidth())
+                            } else {
+                                if (eventType == "BUY" || eventType == "SELL") {
+                                    Text("Cuenta de ejecución")
+                                    AccountSelectionChips(
+                                        accounts = brokerAccounts,
+                                        selectedAccountId = operationAccountId,
+                                        onSelect = portfolioViewModel::selectOperationAccount
+                                    )
+                                    val chosenListing = listings.firstOrNull { it.id == selectedListingId }
+                                    Text(
+                                        chosenListing?.let { "${it.localSymbol} · ${it.mic} · ${it.tradingCurrency}" }
+                                            ?: "Selecciona un listing para registrar la operación"
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(quantity, { quantity = it }, label = { Text("Cantidad") }, modifier = Modifier.weight(1f))
+                                        OutlinedTextField(price, { price = it }, label = { Text("Precio unitario") }, modifier = Modifier.weight(1f))
+                                    }
+                                    OutlinedTextField(fee, { fee = it }, label = { Text("Comisión") }, modifier = Modifier.fillMaxWidth())
+                                } else {
+                                    Text("Atribución del movimiento")
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterChip(selected = cashFlowAttribution == "ACCOUNT", onClick = { cashFlowAttribution = "ACCOUNT" }, label = { Text("Cuenta") })
+                                        FilterChip(selected = cashFlowAttribution == "PORTFOLIO", onClick = { cashFlowAttribution = "PORTFOLIO" }, label = { Text("Cartera") })
+                                    }
+                                    if (cashFlowAttribution == "ACCOUNT") {
+                                    AccountSelectionChips(
+                                        accounts = brokerAccounts,
+                                        selectedAccountId = operationAccountId,
+                                        onSelect = portfolioViewModel::selectOperationAccount
+                                    )
+                                    }
+                                    OutlinedTextField(cashFlowCurrency, { cashFlowCurrency = it.uppercase().take(3) }, label = { Text("Divisa del efectivo (ISO 4217)") }, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(cashFlow, { cashFlow = it }, label = { Text("Importe en $cashFlowCurrency") }, modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                            Button(onClick = {
+                                selected?.let { portfolio ->
+                                    portfolioViewModel.recordOperation(
+                                        RecordPortfolioOperationRequest(
+                                            portfolio = portfolio,
+                                            eventType = eventType,
+                                            cashFlowCurrency = cashFlowCurrency,
+                                            cashFlow = cashFlow,
+                                            quantity = quantity,
+                                            unitPrice = price,
+                                            fee = fee,
+                                            cashFlowAttribution = cashFlowAttribution,
+                                            operationAccountId = operationAccountId,
+                                            brokerAccounts = brokerAccounts,
+                                            selectedInstrument = instruments.firstOrNull { it.id == selectedInstrumentId },
+                                            selectedListing = listings.firstOrNull { it.id == selectedListingId },
+                                            transferSourceAccountId = transferSourceAccountId,
+                                            transferTargetAccountId = transferTargetAccountId,
+                                            transferAmount = transferAmount
+                                        )
+                                    )
+                                }
+                            }, enabled = selected != null &&
+                                (eventType != "TRANSFER" || brokerAccounts.size >= 2) &&
+                                ((eventType != "BUY" && eventType != "SELL") || selectedListingId != null)) {
+                                Text(if (eventType == "TRANSFER") "Transferir entre cuentas" else "Registrar operación")
+                            }
+                            PortfolioLedgerSummarySection(
+                                ledgerSummary = ledgerSummary,
+                                accountLedgerSummary = accountLedgerSummary,
+                                accounts = brokerAccounts,
+                                selectedAccountId = screenState.selectedAccountId,
+                                onSelectAccount = portfolioViewModel::selectAccountFilter
+                            )
+                            correctableTransfers.forEach { (originalOut, originalIn) ->
+                                val sourceName = brokerAccounts.firstOrNull { it.id == originalOut.brokerAccountId }?.displayName ?: "origen"
+                                val targetName = brokerAccounts.firstOrNull { it.id == originalIn.brokerAccountId }?.displayName ?: "destino"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Transferencia ${originalOut.transferId?.take(8)}: $sourceName → $targetName · ${originalOut.currency} ${BigDecimal(originalOut.cashAmount).abs()}")
+                                    TextButton(onClick = {
+                                        transferPendingCorrection = Pair(originalOut, originalIn)
+                                        showCorrectionConfirmation = true
+                                    }) { Text("Corregir") }
+                                }
+                            }
+                            if (showCorrectionConfirmation) {
+                                AlertDialog(
+                                    onDismissRequest = { showCorrectionConfirmation = false },
+                                    title = { Text("Corregir transferencia") },
+                                    text = {
+                                        Text("Se registrará una nueva transferencia inversa y vinculada a la original. La corrección solo se aceptará si la cuenta receptora conserva efectivo suficiente. El historial original no se borrará.")
+                                    },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            val portfolio = selected
+                                            val transferId = transferPendingCorrection?.first?.transferId
+                                            showCorrectionConfirmation = false
+                                            transferPendingCorrection = null
+                                            if (portfolio != null && transferId != null) {
+                                                portfolioViewModel.correctTransfer(portfolio.id, transferId)
+                                            }
+                                        }) { Text("Confirmar corrección") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = { showCorrectionConfirmation = false }) { Text("Cancelar") }
+                                    }
+                                )
+                            }
+                        }
+                        screenState.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                        commandState.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                        LaunchedEffect(commandState.ledgerRevision) {
+                            if (commandState.message == "Operación registrada" ||
+                                commandState.message == "Transferencia registrada") {
+                                quantity = ""
+                                price = ""
+                                fee = "0"
+                                cashFlow = ""
+                                transferAmount = ""
+                            }
+                        }
+                    }
+                }
+            }
+}
+
+@Composable
+private fun PortfolioHeader() {
+    Text("AportIQ", style = MaterialTheme.typography.headlineMedium)
+    Text("Foundation 0.1 · Libro contable local")
+}
+
+@Composable
+private fun PortfolioListSection(
+    portfolios: List<PortfolioEntity>,
+    selectedPortfolio: PortfolioEntity?,
+    onSelect: (PortfolioEntity) -> Unit
+) {
+    Text("Carteras", style = MaterialTheme.typography.titleMedium)
+    LazyColumn(
+        Modifier.heightIn(max = 160.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        items(portfolios, key = { it.id }) { portfolio ->
+            ListItem(
+                modifier = Modifier.clickable { onSelect(portfolio) },
+                headlineContent = { Text(portfolio.name) },
+                supportingContent = { Text("Moneda: ${portfolio.baseCurrency}") },
+                trailingContent = {
+                    if (selectedPortfolio?.id == portfolio.id) Text("Seleccionada")
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccountSelectionChips(
+    accounts: List<BrokerAccountEntity>,
+    selectedAccountId: String?,
+    onSelect: (String) -> Unit
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        accounts.forEach { account ->
+            FilterChip(
+                selected = selectedAccountId == account.id,
+                onClick = { onSelect(account.id) },
+                label = { Text(account.displayName) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PortfolioLedgerSummarySection(
+    ledgerSummary: String,
+    accountLedgerSummary: String,
+    accounts: List<BrokerAccountEntity>,
+    selectedAccountId: String?,
+    onSelectAccount: (String?) -> Unit
+) {
+    Text("Estado contable", style = MaterialTheme.typography.titleSmall)
+    Text(ledgerSummary, style = MaterialTheme.typography.bodyMedium)
+    Text("Movimientos por cuenta", style = MaterialTheme.typography.titleSmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(
+            selected = selectedAccountId == null,
+            onClick = { onSelectAccount(null) },
+            label = { Text("Todas") }
+        )
+        accounts.forEach { account ->
+            FilterChip(
+                selected = selectedAccountId == account.id,
+                onClick = { onSelectAccount(account.id) },
+                label = { Text(account.displayName) }
+            )
+        }
+    }
+    Text(accountLedgerSummary, style = MaterialTheme.typography.bodySmall)
+}
