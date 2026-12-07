@@ -192,7 +192,8 @@ object PortfolioPerformanceCalculator {
                 .filter {
                     it.instrumentId == instrumentId &&
                         it.currency == position.currency &&
-                        it.observedAtEpochMillis <= valuationAtEpochMillis
+                        it.observedAtEpochMillis <= valuationAtEpochMillis &&
+                        it.receivedAtEpochMillis <= valuationAtEpochMillis
                 }
                 .maxByOrNull { it.observedAtEpochMillis }
                 ?: throw LedgerException("Missing market price for $instrumentId at valuation time")

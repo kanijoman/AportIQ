@@ -1,0 +1,66 @@
+# IP-54 — Auditoría DRY/SOLID y plan de refactorización
+
+**Fecha:** 2026-12-07  
+**Base revisada:** `75544f9efd2ecc8232943f1769400b310b65b3bf`  
+**Épica:** [IP-54](https://github.com/kanijoman/AportIQ/issues/115)  
+**Plan de cobertura previo:** [IP-55](https://github.com/kanijoman/AportIQ/issues/116)
+
+## Objetivo y método
+
+La revisión contrasta los contratos de dominio, persistencia, aplicación y sus tests existentes. No propone reescribir el proyecto ni añadir capas genéricas sin necesidad. La prioridad es preservar invariantes financieros y temporales, reducir duplicación real y mejorar la separación de responsabilidades.
+
+Se revisaron las implementaciones y tests de valoración/rentabilidad, FX y precios de mercado, evaluación/resolución de riesgo, clasificación de activos, ledger/Room, contrato de broker y la entrada Android. La auditoría inicial cubrió 19 archivos Kotlin de producción y 30 archivos de tests, además de documentación de arquitectura, contabilidad, riesgo, proveedores y ejecución.
+
+## Matriz de cobertura previa al refactor
+
+| Área | Cobertura ya existente | Gap o riesgo que debe cerrarse |
+|---|---|---|
+| Rendimiento | P&L, flujos, comisiones, FX histórico/inverso, frescura; test directo de FX recibido después de valoración | El calculador filtra precio por observedAt, pero no por receivedAt. El test de repositorio cubre el query as-of, no protege todos los caminos que reciben listas raw. |
+| FX | Persistencia de revisiones, fuente/tipo, ventanas temporales y recepción futura; selección as-of | La clave admite revisiones, pero DAO usa REPLACE para colisiones exactas. Falta contrato para payload contradictorio con misma clave y política explícita de selección por tipo/fuente en el cálculo. |
+| Riesgo | Límites por orden/instrumento/cartera, pérdida/drawdown, liquidez, spread, duplicados, moneda y clase | Estado no incluye portfolioId; clasificación verificada no identifica instrumento; defaults de market quality se crean en RiskProfileSnapshot y resolver no recibe política explícita. |
+| Clasificación | Taxonomía versionada, fuente, timestamp, compatibilidad y frescura | No se puede verificar que la clasificación corresponda al instrumento propuesto. |
+| Instrumentos/mercados | Contrato documental de Instrument/Listing/ProviderMapping y pruebas del ledger con monedas | Persistencia no modela Listing ni ProviderInstrumentMapping; UI usa moneda base de cartera al crear instrumento; no protege varios listings/monedas por activo. |
+| Ledger/Room | Migración v1→v2, atomicidad, rollback, atribución por cuenta, aislamiento de efectivo/posiciones y transferencias | Falta bucket explícito de posiciones legacy no atribuidas y conciliación visible de cantidad/coste por cuenta + legacy. |
+| Broker | Puerto neutral, idempotencia, resultado Unknown, aislamiento y validación de solicitudes | Respuestas de broker no tienen validación de invariantes reusable. |
+| Aplicación | Pruebas de workers/policies y repositorios | MainActivity concentra UI, estado, operaciones, validación y mapping; revisar captura de CancellationException y ampliar tests de estado/UI. |
+| Proveedores | Tests de parsers, errores, fallback, reintentos y workers | Transporte HTTP duplicado; fallback acoplado a proveedores concretos; retry no-op por defecto; cancelación real de HTTP bloqueante no demostrada. |
+
+## Decisiones de secuencia
+
+1. **Primero cobertura (IP-55).** Completar matriz producción → tests → gap → prueba, priorizando contratos que pueden romperse en los lotes A y B de la auditoría. Las pruebas sobre comportamiento ya integrado se etiquetarán como caracterización retrospectiva. No se afirmará RED histórico sin evidencia.
+2. **Lote de integridad temporal y riesgo (IP-56 + IP-57).** Mantener separado el cambio de semántica FX del scope de riesgo, aunque ambos pueden compartir un ciclo funcional amplio si los tests permiten aislar los contratos.
+3. **Modelo de instrumentos/listings (IP-58).** Tratarlo como migración funcional de dominio y persistencia. No inferir mercado, listing, moneda de cotización ni clase a partir de ticker, moneda base o assetType libre.
+4. **Persistencia/ledger (IP-59).** Consolidar validadores y mappers solo cuando exista duplicación demostrada; preservar atomicidad en Room.
+5. **Aplicación (IP-60).** Extraer responsabilidades incrementalmente, no reescribir la UI.
+6. **Proveedores/broker (IP-61).** Extraer transporte común cuando exista una interfaz real útil; no sobrediseñar el BrokerPort antes del primer adapter.
+
+## Lotes amplios previstos
+
+- **T0 — Cobertura de regresión:** pruebas de point-in-time, FX, scope de riesgo, conflictos append-only, múltiples listings/monedas, respuestas broker y cancelación. Criterio: CI fast verde antes de modificar producción.
+- **T1 — Integridad financiera y riesgo:** selección temporal y FX explícita, identificación de cartera/instrumento y market quality policy versionada.
+- **T2 — Instrumentos y mercados:** Instrument, Listing y ProviderInstrumentMapping con migración Room conservadora, operaciones multi-moneda y mapping de proveedores.
+- **T3 — Ledger/persistencia:** FX append-only, conciliación legacy y extracción de validadores/mappers duplicados.
+- **T4 — Aplicación:** ViewModel/StateFlow, Compose screens, casos de uso y cancelación estructurada.
+- **T5 — Adaptadores:** transporte HTTP común/cancelable, retry/fallback desacoplado y validadores de respuestas broker.
+
+Se agruparán tareas dentro de cada lote siempre que compartan contratos y fixtures; se mantendrán PRs separados cuando el cambio de esquema, semántica temporal o UI haga difícil revisar y aislar regresiones.
+
+## Riesgos y límites explícitos
+
+- La moneda de cotización no equivale a exposición económica del emisor.
+- La clasificación de activo requiere catálogo verificado; el campo histórico assetType es texto libre.
+- La ausencia de FX, listing, política o clasificación necesaria debe fallar de forma cerrada cuando afecte a valoración o riesgo.
+- No se activa ejecución real ni se inicia Paper Broker como consecuencia de estos refactors.
+- Las pruebas instrumentadas siguen dependiendo de recuperar el entorno de emulador (IP-48); el CI fast y Robolectric son la puerta disponible, sin presentarlos como sustituto de device tests.
+- IP-52 sigue condicionada a credenciales de proveedores para validar cobertura autenticada; no bloquea estos lotes.
+
+## Épicas/issues
+
+- IP-54 — [Refactorización DRY/SOLID](https://github.com/kanijoman/AportIQ/issues/115)
+- IP-55 — [Cobertura previa](https://github.com/kanijoman/AportIQ/issues/116)
+- IP-56 — [Point-in-time y FX](https://github.com/kanijoman/AportIQ/issues/117)
+- IP-57 — [Scope de riesgo y políticas explícitas](https://github.com/kanijoman/AportIQ/issues/118)
+- IP-58 — [Instrument/Listing/Provider mapping](https://github.com/kanijoman/AportIQ/issues/119)
+- IP-59 — [Persistencia y ledger](https://github.com/kanijoman/AportIQ/issues/120)
+- IP-60 — [Separación de aplicación](https://github.com/kanijoman/AportIQ/issues/121)
+- IP-61 — [Proveedores y contrato broker](https://github.com/kanijoman/AportIQ/issues/122)
