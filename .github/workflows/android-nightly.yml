@@ -55,7 +55,7 @@ jobs:
       - name: Build release Android App Bundle
         run: ./gradlew :app:bundleRelease
       - name: Upload release Android App Bundle
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: aportiq-release-aab-${{ github.run_number }}
           path: app/build/outputs/bundle/release/*.aab
@@ -63,7 +63,7 @@ jobs:
           retention-days: 30
       - name: Upload exported Room schema
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: room-schema
           path: core/data/schemas/

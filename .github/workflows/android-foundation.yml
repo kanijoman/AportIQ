@@ -34,7 +34,7 @@ jobs:
       - name: Run unit tests and assemble Android app
         run: ./gradlew test :app:assembleDebug
       - name: Upload Room schema
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: room-schema-${{ github.run_number }}
           path: core/data/schemas/
