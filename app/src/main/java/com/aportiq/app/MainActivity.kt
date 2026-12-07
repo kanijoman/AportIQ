@@ -14,42 +14,29 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.lifecycleScope
-import com.aportiq.core.data.BrokerAccountEntity
 import com.aportiq.core.data.LedgerEventEntity
-import com.aportiq.core.data.PortfolioDatabase
-import com.aportiq.core.data.PortfolioEntity
-import com.aportiq.core.data.PortfolioRepository
 import java.math.BigDecimal
-import com.aportiq.core.domain.LedgerEvent
-import com.aportiq.core.domain.LedgerProjector
-import com.aportiq.core.domain.InstrumentReference
-import com.aportiq.core.domain.Listing
 import com.aportiq.core.domain.ListingStatus
-import com.aportiq.core.domain.LedgerType
-import java.util.UUID
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val repository = PortfolioRepository(PortfolioDatabase.get(this).portfolioDao())
         val portfolioViewModel = ViewModelProvider(this)[PortfolioViewModel::class.java]
         setContent {
             val commandState by portfolioViewModel.commandState.collectAsState()
+            val screenState by portfolioViewModel.screenState.collectAsState()
             MaterialTheme {
                 var name by remember { mutableStateOf("") }
                 var currency by remember { mutableStateOf("EUR") }
-                var portfolios by remember { mutableStateOf(emptyList<PortfolioEntity>()) }
-                var selected by remember { mutableStateOf<PortfolioEntity?>(null) }
-                var brokerAccounts by remember { mutableStateOf(emptyList<BrokerAccountEntity>()) }
-                var selectedAccountId by remember { mutableStateOf<String?>(null) }
-                var accountLedgerSummary by remember { mutableStateOf("Selecciona una cuenta para consultar sus movimientos.") }
+                val portfolios = screenState.portfolios
+                val selected = screenState.selectedPortfolio
+                val brokerAccounts = screenState.brokerAccounts
+                val instruments = screenState.instruments
+                val listings = screenState.listings
+                val correctableTransfers = screenState.correctableTransfers
+                val ledgerSummary = screenState.ledgerSummary
+                val accountLedgerSummary = screenState.accountLedgerSummary
                 var eventType by remember { mutableStateOf("DEPOSIT") }
-                var instruments by remember { mutableStateOf(emptyList<com.aportiq.core.data.InstrumentEntity>()) }
-                var selectedInstrumentId by remember { mutableStateOf<String?>(null) }
-                var listings by remember { mutableStateOf(emptyList<com.aportiq.core.data.ListingEntity>()) }
-                var selectedListingId by remember { mutableStateOf<String?>(null) }
                 var instrumentName by remember { mutableStateOf("") }
                 var instrumentType by remember { mutableStateOf("EQUITY") }
                 var listingMic by remember { mutableStateOf("") }
@@ -63,111 +50,17 @@ class MainActivity : ComponentActivity() {
                 var cashFlow by remember { mutableStateOf("") }
                 var cashFlowCurrency by remember { mutableStateOf("EUR") }
                 var accountName by remember { mutableStateOf("") }
-                var operationAccountId by remember { mutableStateOf<String?>(null) }
                 var cashFlowAttribution by remember { mutableStateOf("ACCOUNT") }
-                var transferSourceAccountId by remember { mutableStateOf<String?>(null) }
-                var transferTargetAccountId by remember { mutableStateOf<String?>(null) }
                 var transferAmount by remember { mutableStateOf("") }
-                var correctableTransfers by remember { mutableStateOf(emptyList<Pair<LedgerEventEntity, LedgerEventEntity>>()) }
                 var transferPendingCorrection by remember { mutableStateOf<Pair<LedgerEventEntity, LedgerEventEntity>?>(null) }
                 var showCorrectionConfirmation by remember { mutableStateOf(false) }
-                var message by remember { mutableStateOf<String?>(null) }
-                var ledgerSummary by remember { mutableStateOf("Selecciona una cartera para consultar su libro.") }
 
-                LaunchedEffect(Unit) {
-                    repository.observePortfolios().collect { portfolios = it }
-                }
-                LaunchedEffect(Unit) {
-                    instruments = repository.instruments()
-                }
-                LaunchedEffect(selectedInstrumentId) {
-                    val instrumentId = selectedInstrumentId
-                    listings = if (instrumentId == null) emptyList() else repository.listingsForInstrument(instrumentId)
-                    selectedListingId = selectedListingId?.takeIf { id -> listings.any { it.id == id } }
-                }
-                LaunchedEffect(selected?.id) {
-                    val portfolio = selected
-                    if (portfolio != null) {
-                        cashFlowCurrency = portfolio.baseCurrency
-                        val manualId = repository.ensureManualBrokerAccount(portfolio.id)
-                        selectedAccountId = null
-                        brokerAccounts = repository.brokerAccounts(portfolio.id)
-                        operationAccountId = operationAccountId?.takeIf { id -> brokerAccounts.any { it.id == id } } ?: manualId
-                        transferSourceAccountId = operationAccountId
-                        transferTargetAccountId = brokerAccounts.firstOrNull { it.id != operationAccountId }?.id
-                    } else {
-                        brokerAccounts = emptyList()
-                        operationAccountId = null
-                        transferSourceAccountId = null
-                        transferTargetAccountId = null
-                    }
-                }
-                LaunchedEffect(selected?.id, commandState.ledgerRevision, brokerAccounts) {
-                    val portfolio = selected
-                    if (portfolio != null) {
-                        val events = repository.ledgerEvents(portfolio.id).map { row ->
-                            LedgerEvent(
-                                type = LedgerType.valueOf(row.type), currency = row.currency,
-                                cashAmount = BigDecimal(row.cashAmount), instrumentId = row.instrumentId,
-                                quantity = BigDecimal(row.quantity), unitPrice = BigDecimal(row.unitPrice),
-                                fee = BigDecimal(row.fee), occurredAtEpochMillis = row.occurredAtEpochMillis,
-                                id = row.id, reversesEventId = row.reversesEventId,
-                                brokerAccountId = row.brokerAccountId,
-                                accountAttribution = com.aportiq.core.domain.AccountAttribution.valueOf(row.accountAttribution),
-                                transferId = row.transferId, reversesTransferId = row.reversesTransferId,
-                                listingId = row.listingId
-                            )
-                        }
-                        val projection = LedgerProjector.projectDetailed(events)
-                        val snapshot = projection.consolidated
-                        val cash = snapshot.cashByCurrency.entries.joinToString { "${it.key}: ${it.value.toPlainString()}" }.ifBlank { "0" }
-                        val positions = snapshot.positions.values.joinToString { position ->
-                            "${position.instrumentId} · ${position.listingId ?: "histórico sin listing"} · ${position.currency}: ${position.quantity.toPlainString()} uds. · coste medio ${position.averageCost.toPlainString()}"
-                        }.ifBlank { "Sin posiciones" }
-                        val accountCash = projection.accounts.entries.joinToString("; ") { (id, accountSnapshot) ->
-                            val label = brokerAccounts.firstOrNull { it.id == id }?.displayName ?: id
-                            "$label: " + accountSnapshot.cashByCurrency.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }
-                        }.ifBlank { "Sin efectivo atribuido a cuentas" }
-                        val portfolioCash = projection.cashByCurrencyAtPortfolioLevel.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }
-                        val legacyCash = projection.cashByCurrencyLegacyUnattributed.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }
-                        ledgerSummary = "Efectivo consolidado — $cash\nPor cuenta — $accountCash\nNivel cartera — $portfolioCash\nHistórico sin atribución — $legacyCash\nPosiciones — $positions"
-                    }
-                }
-                LaunchedEffect(selected?.id, commandState.ledgerRevision, selectedAccountId, brokerAccounts) {
-                    val portfolio = selected
-                    if (portfolio != null) {
-                        val allRows = repository.ledgerEvents(portfolio.id)
-                        val correctedTransferIds = allRows.mapNotNull { it.reversesTransferId }.toSet()
-                        correctableTransfers = allRows.asSequence()
-                            .filter {
-                                (it.type == "TRANSFER_OUT" || it.type == "TRANSFER_IN") &&
-                                    it.reversesTransferId == null
-                            }
-                            .groupBy { it.transferId }
-                            .values
-                            .filter { legs -> legs.size == 2 && legs.any { it.type == "TRANSFER_IN" } }
-                            .mapNotNull { legs ->
-                                val transferId = legs.first().transferId ?: return@mapNotNull null
-                                if (transferId in correctedTransferIds) null
-                                else Pair(legs.single { it.type == "TRANSFER_OUT" }, legs.single { it.type == "TRANSFER_IN" })
-                            }
-                            .sortedByDescending { maxOf(it.first.occurredAtEpochMillis, it.second.occurredAtEpochMillis) }
-                            .toList()
-                        val rows = selectedAccountId?.let { repository.ledgerEventsForAccount(portfolio.id, it) } ?: allRows
-                        accountLedgerSummary = rows.takeLast(12).asReversed().joinToString("\n") { row ->
-                            val accountLabel = row.brokerAccountId?.let { id ->
-                                brokerAccounts.firstOrNull { it.id == id }?.displayName ?: id
-                            } ?: if (row.accountAttribution == "PORTFOLIO") "Cartera" else "Histórico"
-                            val transferLabel = row.transferId?.let { " · transferencia ${it.take(8)}" } ?: ""
-                            val correctionLabel = row.reversesTransferId?.let { " · corrige ${it.take(8)}" } ?: ""
-                            val correctionStatus = if (row.transferId != null && allRows.any { it.reversesTransferId == row.transferId }) " · corregida" else ""
-                            "${row.type} · $accountLabel · ${row.currency} ${row.cashAmount}$transferLabel$correctionLabel$correctionStatus · ${row.occurredAtEpochMillis}"
-                        }.ifBlank { "No hay movimientos para este filtro." }
-                    } else {
-                        brokerAccounts = emptyList()
-                        selectedAccountId = null
-                    }
-                }
+                val selectedInstrumentId = screenState.selectedInstrumentId
+                val selectedListingId = screenState.selectedListingId
+                val operationAccountId = screenState.operationAccountId
+                val transferSourceAccountId = screenState.transferSourceAccountId
+                val transferTargetAccountId = screenState.transferTargetAccountId
+
                 Scaffold { padding ->
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("AportIQ", style = MaterialTheme.typography.headlineMedium)
@@ -176,18 +69,15 @@ class MainActivity : ComponentActivity() {
                         OutlinedTextField(name, { name = it }, label = { Text("Nombre de cartera") }, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { Text("Moneda base (ISO 4217)") }, modifier = Modifier.fillMaxWidth())
                         Button(onClick = {
-                            lifecycleScope.launch {
-                                runCatching { repository.createPortfolio(name, currency) }
-                                    .onSuccess { name = ""; message = "Cartera creada" }
-                                    .onFailure { message = it.message ?: "No se pudo crear la cartera" }
-                            }
+                            portfolioViewModel.createPortfolio(name, currency)
+                            name = ""
                         }, enabled = name.isNotBlank() && currency.matches(Regex("[A-Z]{3}"))) { Text("Crear cartera") }
 
                         Text("Carteras", style = MaterialTheme.typography.titleMedium)
                         LazyColumn(Modifier.heightIn(max = 160.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             items(portfolios, key = { it.id }) { portfolio ->
                                 ListItem(
-                                    modifier = Modifier.clickable { selectedAccountId = null; selected = portfolio },
+                                    modifier = Modifier.clickable { cashFlowCurrency = portfolio.baseCurrency; portfolioViewModel.selectPortfolio(portfolio) },
                                     headlineContent = { Text(portfolio.name) },
                                     supportingContent = { Text("Moneda: ${portfolio.baseCurrency}") },
                                     trailingContent = { if (selected?.id == portfolio.id) Text("Seleccionada") }
@@ -200,18 +90,8 @@ class MainActivity : ComponentActivity() {
                             Text("Cuentas de la cartera", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(accountName, { accountName = it }, label = { Text("Nueva cuenta manual") }, modifier = Modifier.fillMaxWidth())
                             Button(onClick = {
-                                lifecycleScope.launch {
-                                    runCatching { repository.createManualBrokerAccount(selected!!.id, accountName) }
-                                        .onSuccess { account ->
-                                            accountName = ""
-                                            brokerAccounts = repository.brokerAccounts(selected!!.id)
-                                            operationAccountId = account.id
-                                            transferTargetAccountId = transferTargetAccountId?.takeIf { id -> id != account.id && brokerAccounts.any { it.id == id } }
-                                                ?: brokerAccounts.firstOrNull { it.id != transferSourceAccountId }?.id
-                                            message = "Cuenta ${account.displayName} creada"
-                                        }
-                                        .onFailure { message = it.message ?: "No se pudo crear la cuenta" }
-                                }
+                                portfolioViewModel.createBrokerAccount(accountName)
+                                accountName = ""
                             }, enabled = accountName.isNotBlank()) { Text("Añadir cuenta") }
 
                             HorizontalDivider()
@@ -220,8 +100,7 @@ class MainActivity : ComponentActivity() {
                             FilterChip(
                                 selected = selectedInstrumentId == null,
                                 onClick = {
-                                    selectedInstrumentId = null
-                                    selectedListingId = null
+                                    portfolioViewModel.selectInstrument(null)
                                 },
                                 label = { Text("Nuevo instrumento") }
                             )
@@ -229,8 +108,7 @@ class MainActivity : ComponentActivity() {
                                 FilterChip(
                                     selected = selectedInstrumentId == instrument.id,
                                     onClick = {
-                                        selectedInstrumentId = instrument.id
-                                        selectedListingId = null
+                                        portfolioViewModel.selectInstrument(instrument.id)
                                     },
                                     label = { Text("${instrument.name} · ${instrument.symbol}") }
                                 )
@@ -246,7 +124,7 @@ class MainActivity : ComponentActivity() {
                                         (validTo == null || now <= validTo)
                                     FilterChip(
                                         selected = selectedListingId == listing.id,
-                                        onClick = { selectedListingId = listing.id },
+                                        onClick = { portfolioViewModel.selectListing(listing.id) },
                                         enabled = isSelectable,
                                         label = { Text("${listing.localSymbol} · ${listing.mic} · ${listing.tradingCurrency} · ${listing.status}") }
                                     )
@@ -266,47 +144,19 @@ class MainActivity : ComponentActivity() {
                             OutlinedTextField(listingCalendar, { listingCalendar = it.uppercase() }, label = { Text("Calendario de mercado") }, modifier = Modifier.fillMaxWidth())
                             Button(
                                 onClick = {
-                                    lifecycleScope.launch {
-                                        runCatching {
-                                            val currentInstruments = repository.instruments()
-                                            val instrumentEntity = selectedInstrumentId?.let { id ->
-                                                currentInstruments.firstOrNull { it.id == id } ?: error("Instrumento no encontrado")
-                                            }
-                                            val instrument = if (instrumentEntity == null) {
-                                                InstrumentReference(
-                                                    id = UUID.randomUUID().toString(),
-                                                    name = instrumentName.trim(),
-                                                    instrumentType = instrumentType.trim()
-                                                )
-                                            } else {
-                                                InstrumentReference(
-                                                    id = instrumentEntity.id,
-                                                    name = instrumentEntity.name,
-                                                    instrumentType = instrumentEntity.assetType
-                                                )
-                                            }
-                                            val listing = Listing(
-                                                id = UUID.randomUUID().toString(),
-                                                instrumentId = instrument.id,
-                                                mic = listingMic.trim().uppercase(),
-                                                localSymbol = listingSymbol.trim().uppercase(),
-                                                tradingCurrency = listingCurrency.trim().uppercase(),
-                                                timezone = listingTimezone.trim(),
-                                                calendarId = listingCalendar.trim().uppercase(),
-                                                status = ListingStatus.ACTIVE
-                                            )
-                                            if (instrumentEntity == null) {
-                                                repository.createInstrumentWithListing(instrument, listing)
-                                            } else {
-                                                repository.registerListing(listing)
-                                            }
-                                            instruments = repository.instruments()
-                                            listings = repository.listingsForInstrument(instrument.id)
-                                            selectedInstrumentId = instrument.id
-                                            selectedListingId = listing.id
-                                            message = "Listing ${listing.localSymbol} registrado"
-                                        }.onFailure { message = it.message ?: "No se pudo registrar el listing" }
-                                    }
+                                    portfolioViewModel.registerListing(
+                                        RegisterListingRequest(
+                                            instrumentName = instrumentName,
+                                            instrumentType = instrumentType,
+                                            mic = listingMic,
+                                            localSymbol = listingSymbol,
+                                            tradingCurrency = listingCurrency,
+                                            timezone = listingTimezone,
+                                            calendarId = listingCalendar
+                                        )
+                                    )
+                                    instrumentName = ""
+                                    listingSymbol = ""
                                 },
                                 enabled = listingSymbol.isNotBlank() &&
                                     listingMic.matches(Regex("[A-Z0-9]{4}")) &&
@@ -328,10 +178,7 @@ class MainActivity : ComponentActivity() {
                                         FilterChip(
                                             selected = transferSourceAccountId == account.id,
                                             onClick = {
-                                                transferSourceAccountId = account.id
-                                                if (transferTargetAccountId == account.id) {
-                                                    transferTargetAccountId = brokerAccounts.firstOrNull { it.id != account.id }?.id
-                                                }
+                                                portfolioViewModel.selectTransferSource(account.id)
                                             },
                                             label = { Text(account.displayName) }
                                         )
@@ -342,7 +189,7 @@ class MainActivity : ComponentActivity() {
                                     brokerAccounts.filter { it.id != transferSourceAccountId }.forEach { account ->
                                         FilterChip(
                                             selected = transferTargetAccountId == account.id,
-                                            onClick = { transferTargetAccountId = account.id },
+                                            onClick = { portfolioViewModel.selectTransferTarget(account.id) },
                                             label = { Text(account.displayName) }
                                         )
                                     }
@@ -354,7 +201,7 @@ class MainActivity : ComponentActivity() {
                                     Text("Cuenta de ejecución")
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         brokerAccounts.forEach { account ->
-                                            FilterChip(selected = operationAccountId == account.id, onClick = { operationAccountId = account.id }, label = { Text(account.displayName) })
+                                            FilterChip(selected = operationAccountId == account.id, onClick = { portfolioViewModel.selectOperationAccount(account.id) }, label = { Text(account.displayName) })
                                         }
                                     }
                                     val chosenListing = listings.firstOrNull { it.id == selectedListingId }
@@ -376,7 +223,7 @@ class MainActivity : ComponentActivity() {
                                     if (cashFlowAttribution == "ACCOUNT") {
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             brokerAccounts.forEach { account ->
-                                                FilterChip(selected = operationAccountId == account.id, onClick = { operationAccountId = account.id }, label = { Text(account.displayName) })
+                                                FilterChip(selected = operationAccountId == account.id, onClick = { portfolioViewModel.selectOperationAccount(account.id) }, label = { Text(account.displayName) })
                                             }
                                         }
                                     }
@@ -416,9 +263,9 @@ class MainActivity : ComponentActivity() {
 
                             Text("Movimientos por cuenta", style = MaterialTheme.typography.titleSmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(selected = selectedAccountId == null, onClick = { selectedAccountId = null }, label = { Text("Todas") })
+                                FilterChip(selected = screenState.selectedAccountId == null, onClick = { portfolioViewModel.selectAccountFilter(null) }, label = { Text("Todas") })
                                 brokerAccounts.forEach { account ->
-                                    FilterChip(selected = selectedAccountId == account.id, onClick = { selectedAccountId = account.id }, label = { Text(account.displayName) })
+                                    FilterChip(selected = screenState.selectedAccountId == account.id, onClick = { portfolioViewModel.selectAccountFilter(account.id) }, label = { Text(account.displayName) })
                                 }
                             }
                             Text(accountLedgerSummary, style = MaterialTheme.typography.bodySmall)
@@ -460,7 +307,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         }
-                        message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                        screenState.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                         commandState.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                         LaunchedEffect(commandState.ledgerRevision) {
                             if (commandState.message == "Operación registrada" ||

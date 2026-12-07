@@ -108,7 +108,7 @@ PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db566
 ## IP-60 — R2, primer corte vertical de comandos financieros
 
 **Rama:** `refactor/ip60-portfolio-operation-viewmodel`  
-**Estado:** implementación preparada para revisión y CI; no integrada.
+**Estado:** integrado en main mediante squash `a4c50d745c5a740929e8d8d0f7a2351a2c372504`; CI PR #678 y post-merge #679 verdes.
 
 - Se extrae `PortfolioOperationUseCase` de `MainActivity`. La composición de eventos DEPOSIT/WITHDRAWAL/BUY/SELL y las dos patas de TRANSFER deja de estar dentro del callback Compose.
 - El caso de uso valida la selección de cuenta, atribución, instrumento/listing y calcula importes en un único punto. Conserva la divisa de trading del listing para BUY/SELL y el efectivo en la divisa seleccionada para depósitos, retiradas y transferencias.
@@ -118,4 +118,21 @@ PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db566
 - Tests puros del caso de uso cubren BUY multi-divisa y su identidad, SELL neto de comisión, transferencia balanceada con cuentas de origen/destino, rechazo previo a persistencia y depósito atribuido a cartera.
 - No se añaden tests Compose ni se cambia el comportamiento de producto.
 
-**Siguiente corte R2:** mover a ViewModel/StateFlow la carga/selección de cartera, cuentas, instrumentos/listings y el resumen/filtrado del ledger; después separar la composición visual en componentes Compose. Mantener el ViewModel testeable sin sincronización visual y preservar los mensajes/errores observables.
+**Siguiente corte R2:** completado en la rama `refactor/ip60-portfolio-screen-state`; véase la sección siguiente. Resta separar la composición visual en componentes Compose.
+
+
+## IP-60 — R2, segundo lote: estado de pantalla y consultas fuera de Compose
+
+**Rama:** `refactor/ip60-portfolio-screen-state`  
+**Estado:** preparado para revisión y CI; continúa el trabajo de IP-60.
+
+- `PortfolioScreenState` agrupa carteras, selección, cuentas, selección de cuenta, instrumentos/listings y selección, resúmenes contables, movimientos filtrados y transferencias corregibles.
+- `PortfolioViewModel` observa carteras, carga instrumentos/cuentas/listings, gestiona selecciones, crea carteras/cuentas/listings y recalcula proyecciones y movimientos. Los accesos al repositorio y las operaciones suspendidas dejan de ejecutarse desde callbacks o efectos Compose.
+- La selección de cartera limpia las selecciones dependientes de cuenta y el resumen anterior; la selección de instrumento limpia el listing anterior. Los resultados asíncronos de cartera/instrumento se aplican solo si la selección sigue vigente.
+- El refresco del ledger usa un token de generación y verifica cartera/filtro antes de publicar, evitando que una consulta lenta sobrescriba el estado de una selección más reciente.
+- La corrección/registro de operaciones refresca la proyección sin presentar un fallo de persistencia si lo que falla es únicamente la actualización del resumen.
+- `MainActivity` conserva como estado local únicamente los campos efímeros de formulario y el estado del diálogo de confirmación. Renderiza datos desde StateFlow y delega las acciones al ViewModel.
+- Tres tests deterministas cubren cambios de cartera, limpieza de listing al cambiar instrumento y selección del filtro de cuenta sin alterar otras selecciones.
+- No se añaden tests Compose ni se cambia el modelo de persistencia o el comportamiento financiero.
+
+**Pendiente para completar IP-60:** separar la composición visual en componentes/pantallas Compose y revisar el tamaño/responsabilidades restantes de `MainActivity`. La cuarentena Compose (#159) sigue vigente; esta validación no acredita interacción visual instrumentada.

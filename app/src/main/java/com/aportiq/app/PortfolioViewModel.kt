@@ -3,9 +3,22 @@ package com.aportiq.app
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.aportiq.core.data.BrokerAccountEntity
+import com.aportiq.core.data.InstrumentEntity
 import com.aportiq.core.data.LedgerEventEntity
+import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PortfolioDatabase
+import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.domain.AccountAttribution
+import com.aportiq.core.domain.InstrumentReference
+import com.aportiq.core.domain.LedgerEvent
+import com.aportiq.core.domain.LedgerProjector
+import com.aportiq.core.domain.LedgerType
+import com.aportiq.core.domain.Listing
+import com.aportiq.core.domain.ListingStatus
+import java.math.BigDecimal
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,6 +28,54 @@ import kotlinx.coroutines.launch
 data class PortfolioCommandState(
     val message: String? = null,
     val ledgerRevision: Int = 0
+)
+
+data class PortfolioScreenState(
+    val portfolios: List<PortfolioEntity> = emptyList(),
+    val selectedPortfolio: PortfolioEntity? = null,
+    val brokerAccounts: List<BrokerAccountEntity> = emptyList(),
+    val selectedAccountId: String? = null,
+    val operationAccountId: String? = null,
+    val transferSourceAccountId: String? = null,
+    val transferTargetAccountId: String? = null,
+    val instruments: List<InstrumentEntity> = emptyList(),
+    val selectedInstrumentId: String? = null,
+    val listings: List<ListingEntity> = emptyList(),
+    val selectedListingId: String? = null,
+    val ledgerSummary: String = "Selecciona una cartera para consultar su libro.",
+    val accountLedgerSummary: String = "Selecciona una cuenta para consultar sus movimientos.",
+    val correctableTransfers: List<Pair<LedgerEventEntity, LedgerEventEntity>> = emptyList(),
+    val message: String? = null
+) {
+    fun selectingPortfolio(portfolio: PortfolioEntity?): PortfolioScreenState = copy(
+        selectedPortfolio = portfolio,
+        selectedAccountId = null,
+        brokerAccounts = emptyList(),
+        operationAccountId = null,
+        transferSourceAccountId = null,
+        transferTargetAccountId = null,
+        ledgerSummary = if (portfolio == null) "Selecciona una cartera para consultar su libro." else "Cargando libro contable…",
+        accountLedgerSummary = "Selecciona una cuenta para consultar sus movimientos.",
+        correctableTransfers = emptyList()
+    )
+
+    fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
+        selectedInstrumentId = instrumentId,
+        selectedListingId = null,
+        listings = emptyList()
+    )
+
+    fun selectingAccount(accountId: String?): PortfolioScreenState = copy(selectedAccountId = accountId)
+}
+
+data class RegisterListingRequest(
+    val instrumentName: String,
+    val instrumentType: String,
+    val mic: String,
+    val localSymbol: String,
+    val tradingCurrency: String,
+    val timezone: String,
+    val calendarId: String
 )
 
 class PortfolioViewModel(application: Application) : AndroidViewModel(application) {
@@ -29,19 +90,220 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val mutableCommandState = MutableStateFlow(PortfolioCommandState())
     val commandState: StateFlow<PortfolioCommandState> = mutableCommandState.asStateFlow()
+    private val mutableScreenState = MutableStateFlow(PortfolioScreenState())
+    val screenState: StateFlow<PortfolioScreenState> = mutableScreenState.asStateFlow()
+    private var ledgerRefreshToken = 0L
+
+    init {
+        viewModelScope.launch {
+            repository.observePortfolios().collect { portfolios ->
+                mutableScreenState.value = mutableScreenState.value.copy(portfolios = portfolios)
+            }
+        }
+        viewModelScope.launch {
+            try {
+                val instruments = repository.instruments()
+                mutableScreenState.value = mutableScreenState.value.copy(instruments = instruments)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudieron cargar los instrumentos")
+            }
+        }
+    }
+
+    fun selectPortfolio(portfolio: PortfolioEntity?) {
+        mutableScreenState.value = mutableScreenState.value.selectingPortfolio(portfolio)
+        if (portfolio == null) return
+        viewModelScope.launch {
+            try {
+                val manualId = repository.ensureManualBrokerAccount(portfolio.id)
+                val accounts = repository.brokerAccounts(portfolio.id)
+                if (mutableScreenState.value.selectedPortfolio?.id != portfolio.id) return@launch
+                val currentOperationId = mutableScreenState.value.operationAccountId
+                val operationId = currentOperationId?.takeIf { id -> accounts.any { it.id == id } } ?: manualId
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    brokerAccounts = accounts,
+                    operationAccountId = operationId,
+                    transferSourceAccountId = operationId,
+                    transferTargetAccountId = accounts.firstOrNull { it.id != operationId }?.id
+                )
+                refreshLedger(portfolio.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudieron cargar las cuentas de la cartera")
+            }
+        }
+    }
+
+    fun selectAccountFilter(accountId: String?) {
+        mutableScreenState.value = mutableScreenState.value.selectingAccount(accountId)
+        mutableScreenState.value.selectedPortfolio?.let { portfolio ->
+            viewModelScope.launch {
+                try {
+                    refreshLedger(portfolio.id)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    publishScreenError(failure, "No se pudieron cargar los movimientos")
+                }
+            }
+        }
+    }
+
+    fun selectOperationAccount(accountId: String?) {
+        val state = mutableScreenState.value
+        if (accountId != null && state.brokerAccounts.none { it.id == accountId }) return
+        mutableScreenState.value = state.copy(operationAccountId = accountId)
+    }
+
+    fun selectTransferSource(accountId: String?) {
+        val state = mutableScreenState.value
+        if (accountId != null && state.brokerAccounts.none { it.id == accountId }) return
+        val target = if (state.transferTargetAccountId == accountId) {
+            state.brokerAccounts.firstOrNull { it.id != accountId }?.id
+        } else state.transferTargetAccountId
+        mutableScreenState.value = state.copy(transferSourceAccountId = accountId, transferTargetAccountId = target)
+    }
+
+    fun selectTransferTarget(accountId: String?) {
+        val state = mutableScreenState.value
+        if (accountId != null && (state.brokerAccounts.none { it.id == accountId } || accountId == state.transferSourceAccountId)) return
+        mutableScreenState.value = state.copy(transferTargetAccountId = accountId)
+    }
+
+    fun selectInstrument(instrumentId: String?) {
+        mutableScreenState.value = mutableScreenState.value.selectingInstrument(instrumentId)
+        if (instrumentId == null) return
+        viewModelScope.launch {
+            try {
+                val listings = repository.listingsForInstrument(instrumentId)
+                if (mutableScreenState.value.selectedInstrumentId == instrumentId) {
+                    mutableScreenState.value = mutableScreenState.value.copy(listings = listings)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudieron cargar los listings")
+            }
+        }
+    }
+
+    fun selectListing(listingId: String?) {
+        val state = mutableScreenState.value
+        if (listingId != null && state.listings.none { it.id == listingId && it.status == ListingStatus.ACTIVE.name }) return
+        mutableScreenState.value = state.copy(selectedListingId = listingId)
+    }
+
+    fun createPortfolio(name: String, currency: String) {
+        viewModelScope.launch {
+            try {
+                repository.createPortfolio(name, currency)
+                publishMessage("Cartera creada")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo crear la cartera")
+            }
+        }
+    }
+
+    fun createBrokerAccount(displayName: String) {
+        val portfolio = mutableScreenState.value.selectedPortfolio ?: run {
+            publishScreenError(IllegalStateException("Selecciona una cartera"), "Selecciona una cartera")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val account = repository.createManualBrokerAccount(portfolio.id, displayName)
+                val accounts = repository.brokerAccounts(portfolio.id)
+                if (mutableScreenState.value.selectedPortfolio?.id == portfolio.id) {
+                    mutableScreenState.value = mutableScreenState.value.copy(
+                        brokerAccounts = accounts,
+                        operationAccountId = account.id,
+                        transferSourceAccountId = account.id,
+                        transferTargetAccountId = accounts.firstOrNull { it.id != account.id }?.id
+                    )
+                }
+                publishMessage("Cuenta ${account.displayName} creada")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo crear la cuenta")
+            }
+        }
+    }
+
+    fun registerListing(request: RegisterListingRequest) {
+        val state = mutableScreenState.value
+        val portfolio = state.selectedPortfolio ?: return
+        val selectedInstrumentId = state.selectedInstrumentId
+        val selectedInstrument = state.instruments.firstOrNull { it.id == selectedInstrumentId }
+        viewModelScope.launch {
+            try {
+                val instrument = if (selectedInstrument == null) {
+                    InstrumentReference(
+                        id = UUID.randomUUID().toString(),
+                        name = request.instrumentName.trim(),
+                        instrumentType = request.instrumentType.trim()
+                    )
+                } else {
+                    InstrumentReference(
+                        id = selectedInstrument.id,
+                        name = selectedInstrument.name,
+                        instrumentType = selectedInstrument.assetType
+                    )
+                }
+                val listing = Listing(
+                    id = UUID.randomUUID().toString(),
+                    instrumentId = instrument.id,
+                    mic = request.mic.trim().uppercase(),
+                    localSymbol = request.localSymbol.trim().uppercase(),
+                    tradingCurrency = request.tradingCurrency.trim().uppercase(),
+                    timezone = request.timezone.trim(),
+                    calendarId = request.calendarId.trim().uppercase(),
+                    status = ListingStatus.ACTIVE
+                )
+                if (selectedInstrument == null) repository.createInstrumentWithListing(instrument, listing)
+                else repository.registerListing(listing)
+                val instruments = repository.instruments()
+                val listings = repository.listingsForInstrument(instrument.id)
+                val current = mutableScreenState.value
+                if (current.selectedPortfolio?.id == portfolio.id && current.selectedInstrumentId == selectedInstrumentId) {
+                    mutableScreenState.value = current.copy(
+                        instruments = instruments,
+                        selectedInstrumentId = instrument.id,
+                        listings = listings,
+                        selectedListingId = listing.id
+                    )
+                }
+                publishMessage("Listing ${listing.localSymbol} registrado")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo registrar el listing")
+            }
+        }
+    }
 
     fun recordOperation(request: RecordPortfolioOperationRequest) {
         viewModelScope.launch {
             try {
                 operationUseCase.execute(request)
                 mutableCommandState.value = mutableCommandState.value.copy(
-                    message = if (request.eventType == "TRANSFER") {
-                        "Transferencia registrada"
-                    } else {
-                        "Operación registrada"
-                    },
+                    message = if (request.eventType == "TRANSFER") "Transferencia registrada" else "Operación registrada",
                     ledgerRevision = mutableCommandState.value.ledgerRevision + 1
                 )
+                if (mutableScreenState.value.selectedPortfolio?.id == request.portfolio.id) {
+                    try {
+                        refreshLedger(request.portfolio.id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (refreshFailure: Exception) {
+                        publishScreenError(refreshFailure, "Operación registrada, pero no se pudo actualizar el resumen")
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -60,6 +322,15 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     message = "Corrección de transferencia registrada",
                     ledgerRevision = mutableCommandState.value.ledgerRevision + 1
                 )
+                if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) {
+                    try {
+                        refreshLedger(portfolioId)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (refreshFailure: Exception) {
+                        publishScreenError(refreshFailure, "Corrección registrada, pero no se pudo actualizar el resumen")
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -72,5 +343,81 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearMessage() {
         mutableCommandState.value = mutableCommandState.value.copy(message = null)
+        mutableScreenState.value = mutableScreenState.value.copy(message = null)
+    }
+
+    private suspend fun refreshLedger(portfolioId: String) {
+        val refreshToken = ++ledgerRefreshToken
+        val allRows = repository.ledgerEvents(portfolioId)
+        val state = mutableScreenState.value
+        if (state.selectedPortfolio?.id != portfolioId) return
+        val events = allRows.map { row ->
+            LedgerEvent(
+                type = LedgerType.valueOf(row.type), currency = row.currency,
+                cashAmount = BigDecimal(row.cashAmount), instrumentId = row.instrumentId,
+                quantity = BigDecimal(row.quantity), unitPrice = BigDecimal(row.unitPrice),
+                fee = BigDecimal(row.fee), occurredAtEpochMillis = row.occurredAtEpochMillis,
+                id = row.id, reversesEventId = row.reversesEventId,
+                brokerAccountId = row.brokerAccountId,
+                accountAttribution = AccountAttribution.valueOf(row.accountAttribution),
+                transferId = row.transferId, reversesTransferId = row.reversesTransferId,
+                listingId = row.listingId
+            )
+        }
+        val projection = LedgerProjector.projectDetailed(events)
+        val snapshot = projection.consolidated
+        val cash = snapshot.cashByCurrency.entries.joinToString { "${it.key}: ${it.value.toPlainString()}" }.ifBlank { "0" }
+        val positions = snapshot.positions.values.joinToString { position ->
+            "${position.instrumentId} · ${position.listingId ?: "histórico sin listing"} · ${position.currency}: ${position.quantity.toPlainString()} uds. · coste medio ${position.averageCost.toPlainString()}"
+        }.ifBlank { "Sin posiciones" }
+        val accountCash = projection.accounts.entries.joinToString("; ") { (id, accountSnapshot) ->
+            val label = state.brokerAccounts.firstOrNull { it.id == id }?.displayName ?: id
+            "$label: " + accountSnapshot.cashByCurrency.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }
+        }.ifBlank { "Sin efectivo atribuido a cuentas" }
+        val portfolioCash = projection.cashByCurrencyAtPortfolioLevel.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }
+        val legacyCash = projection.cashByCurrencyLegacyUnattributed.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }
+        val ledgerSummary = "Efectivo consolidado — $cash\nPor cuenta — $accountCash\nNivel cartera — $portfolioCash\nHistórico sin atribución — $legacyCash\nPosiciones — $positions"
+        val correctedTransferIds = allRows.mapNotNull { it.reversesTransferId }.toSet()
+        val correctable = allRows.asSequence()
+            .filter { (it.type == "TRANSFER_OUT" || it.type == "TRANSFER_IN") && it.reversesTransferId == null }
+            .groupBy { it.transferId }
+            .values
+            .filter { legs -> legs.size == 2 && legs.any { it.type == "TRANSFER_IN" } }
+            .mapNotNull { legs ->
+                val transferId = legs.first().transferId ?: return@mapNotNull null
+                if (transferId in correctedTransferIds) null
+                else Pair(legs.single { it.type == "TRANSFER_OUT" }, legs.single { it.type == "TRANSFER_IN" })
+            }
+            .sortedByDescending { maxOf(it.first.occurredAtEpochMillis, it.second.occurredAtEpochMillis) }
+            .toList()
+        val filteredRows = state.selectedAccountId?.let { repository.ledgerEventsForAccount(portfolioId, it) } ?: allRows
+        val accountSummary = filteredRows.takeLast(12).asReversed().joinToString("\n") { row ->
+            val accountLabel = row.brokerAccountId?.let { id ->
+                state.brokerAccounts.firstOrNull { it.id == id }?.displayName ?: id
+            } ?: if (row.accountAttribution == "PORTFOLIO") "Cartera" else "Histórico"
+            val transferLabel = row.transferId?.let { " · transferencia ${it.take(8)}" } ?: ""
+            val correctionLabel = row.reversesTransferId?.let { " · corrige ${it.take(8)}" } ?: ""
+            val correctionStatus = if (row.transferId != null && allRows.any { it.reversesTransferId == row.transferId }) " · corregida" else ""
+            "${row.type} · $accountLabel · ${row.currency} ${row.cashAmount}$transferLabel$correctionLabel$correctionStatus · ${row.occurredAtEpochMillis}"
+        }.ifBlank { "No hay movimientos para este filtro." }
+        val current = mutableScreenState.value
+        if (refreshToken == ledgerRefreshToken &&
+            current.selectedPortfolio?.id == portfolioId &&
+            current.selectedAccountId == state.selectedAccountId
+        ) {
+            mutableScreenState.value = current.copy(
+                ledgerSummary = ledgerSummary,
+                accountLedgerSummary = accountSummary,
+                correctableTransfers = correctable
+            )
+        }
+    }
+
+    private fun publishMessage(message: String) {
+        mutableScreenState.value = mutableScreenState.value.copy(message = message)
+    }
+
+    private fun publishScreenError(failure: Throwable, fallback: String) {
+        mutableScreenState.value = mutableScreenState.value.copy(message = failure.message ?: fallback)
     }
 }
