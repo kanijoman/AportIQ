@@ -98,7 +98,8 @@ class InstrumentListingPersistenceTest {
             LedgerEventEntity(
                 id = "deposit-jpy", portfolioId = portfolioId, instrumentId = null,
                 type = "DEPOSIT", currency = "JPY", quantity = "0", unitPrice = "0",
-                fee = "0", cashAmount = "10000", occurredAtEpochMillis = 1L
+                fee = "0", cashAmount = "10000", occurredAtEpochMillis = 1L,
+                brokerAccountId = "manual-$portfolioId",
             )
         )
         dao.appendValidatedLedgerEvent(
@@ -106,6 +107,7 @@ class InstrumentListingPersistenceTest {
                 id = "buy-jpy", portfolioId = portfolioId, instrumentId = instrumentId,
                 type = "BUY", currency = "JPY", quantity = "1", unitPrice = "1000",
                 fee = "0", cashAmount = "-1000", occurredAtEpochMillis = 2L,
+                brokerAccountId = "manual-$portfolioId",
                 listingId = "tokyo"
             )
         )
@@ -122,7 +124,8 @@ class InstrumentListingPersistenceTest {
             LedgerEventEntity(
                 id = "deposit-usd", portfolioId = portfolioId, instrumentId = null,
                 type = "DEPOSIT", currency = "USD", quantity = "0", unitPrice = "0",
-                fee = "0", cashAmount = "1000", occurredAtEpochMillis = 1L
+                fee = "0", cashAmount = "1000", occurredAtEpochMillis = 1L,
+                brokerAccountId = "manual-$portfolioId",
             )
         )
         val base = LedgerEventEntity(
@@ -156,7 +159,8 @@ class InstrumentListingPersistenceTest {
             LedgerEventEntity(
                 id = "deposit", portfolioId = portfolioId, instrumentId = null,
                 type = "DEPOSIT", currency = "USD", quantity = "0", unitPrice = "0",
-                fee = "0", cashAmount = "100", occurredAtEpochMillis = 1L
+                fee = "0", cashAmount = "100", occurredAtEpochMillis = 1L,
+                brokerAccountId = "manual-$portfolioId",
             )
         )
         val trade = LedgerEventEntity(
