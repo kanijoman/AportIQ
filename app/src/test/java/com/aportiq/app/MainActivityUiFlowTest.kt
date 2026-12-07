@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -260,9 +261,13 @@ class MainActivityUiFlowTest {
     private fun createPortfolio(name: String) {
         enter("Nombre de cartera", name)
         click("Crear cartera")
-        awaitText(name)
-        // Select the clickable portfolio row, not just its headline text node.
-        composeRule.onNode(hasText(name) and hasClickAction())
+        // The text can still be present in the input while the asynchronous create
+        // operation is running. Wait for the actual clickable portfolio row.
+        val portfolioRow = hasText(name) and hasClickAction()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodes(portfolioRow).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNode(portfolioRow)
             .performScrollTo()
             .performClick()
         awaitText("Seleccionada")
