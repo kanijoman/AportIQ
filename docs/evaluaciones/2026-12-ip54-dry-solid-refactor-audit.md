@@ -124,7 +124,7 @@ PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db566
 ## IP-60 — R2, segundo lote: estado de pantalla y consultas fuera de Compose
 
 **Rama:** `refactor/ip60-portfolio-screen-state`  
-**Estado:** preparado para revisión y CI; continúa el trabajo de IP-60.
+**Estado:** integrado en main mediante squash `88352f0f1b2206a238c90bfa83739e5ed2e2e9c7`; CI fast del PR #161 (#680) verde. CI post-merge #681 se está ejecutando.
 
 - `PortfolioScreenState` agrupa carteras, selección, cuentas, selección de cuenta, instrumentos/listings y selección, resúmenes contables, movimientos filtrados y transferencias corregibles.
 - `PortfolioViewModel` observa carteras, carga instrumentos/cuentas/listings, gestiona selecciones, crea carteras/cuentas/listings y recalcula proyecciones y movimientos. Los accesos al repositorio y las operaciones suspendidas dejan de ejecutarse desde callbacks o efectos Compose.
@@ -136,3 +136,18 @@ PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db566
 - No se añaden tests Compose ni se cambia el modelo de persistencia o el comportamiento financiero.
 
 **Pendiente para completar IP-60:** separar la composición visual en componentes/pantallas Compose y revisar el tamaño/responsabilidades restantes de `MainActivity`. La cuarentena Compose (#159) sigue vigente; esta validación no acredita interacción visual instrumentada.
+
+
+## IP-60 — R2, tercer lote: separación de pantalla y componentes Compose
+
+**Rama:** `refactor/ip60-compose-screen-components`  
+**Estado:** preparado para CI; cierre de IP-60 sujeto a compilación y tests fast.
+
+- `MainActivity` queda reducida al host Android: obtiene el `PortfolioViewModel`, configura `setContent` y presenta `PortfolioScreen`.
+- Se traslada la composición de pantalla a `PortfolioScreen.kt`, separada del ciclo de vida de la Activity.
+- Se extraen composables específicos para cabecera, listado/selección de carteras, selección reutilizable de cuentas y resumen/filtrado del ledger.
+- Se mantienen en el ámbito de pantalla los campos efímeros de formulario y confirmación; el estado persistente/observable y los comandos siguen en `PortfolioViewModel`.
+- No se cambia navegación, textos, reglas financieras, validación, persistencia ni comportamiento de los botones. No se añaden tests Compose ni se reactiva la clase en cuarentena.
+- La validación fast cubre tests unitarios deterministas y compilación Android; no acredita interacción visual instrumentada.
+
+**Criterio de cierre IP-60:** Activity sin lógica de presentación/datos, UI separada en un screen composable y secciones con responsabilidades acotadas, ViewModel como frontera de estado/comandos, tests y compilación fast verdes. La cuarentena Compose (#159) y la ausencia de pruebas instrumentadas siguen siendo riesgos documentados, no se presentan como cobertura.
