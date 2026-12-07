@@ -103,3 +103,19 @@ La suite Compose UI Testing ha mostrado flakiness repetida en la selección de c
 ## Estado de R1 tras PR #158
 
 PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db5668335d`, con CI fast #668 verde. PR #151 sigue abierto; su run #602 es anterior a los cambios recientes de main. Esta actualización documental provoca una nueva validación de la rama para revisar R1 sobre la base actual. No integrar R1 hasta comprobar el resultado del nuevo CI y revisar cualquier fallo real en las capas afectadas.
+
+
+## IP-60 — R2, primer corte vertical de comandos financieros
+
+**Rama:** `refactor/ip60-portfolio-operation-viewmodel`  
+**Estado:** implementación preparada para revisión y CI; no integrada.
+
+- Se extrae `PortfolioOperationUseCase` de `MainActivity`. La composición de eventos DEPOSIT/WITHDRAWAL/BUY/SELL y las dos patas de TRANSFER deja de estar dentro del callback Compose.
+- El caso de uso valida la selección de cuenta, atribución, instrumento/listing y calcula importes en un único punto. Conserva la divisa de trading del listing para BUY/SELL y el efectivo en la divisa seleccionada para depósitos, retiradas y transferencias.
+- `PortfolioOperationGateway` mantiene el caso de uso desacoplado de `PortfolioRepository`; el adaptador se declara en `PortfolioViewModel`.
+- Se introduce `PortfolioViewModel` con `StateFlow<PortfolioCommandState>` para mensajes y revisión del ledger. Las operaciones y correcciones se ejecutan en `viewModelScope`; `CancellationException` se propaga y no se transforma en un error de UI.
+- `MainActivity` delega el registro de operaciones y la corrección de transferencias al ViewModel. Los campos de formulario siguen siendo estado efímero Compose; la carga de carteras, cuentas, instrumentos/listings y proyecciones todavía permanece en la Activity y queda como siguiente parte del refactor.
+- Tests puros del caso de uso cubren BUY multi-divisa y su identidad, SELL neto de comisión, transferencia balanceada con cuentas de origen/destino, rechazo previo a persistencia y depósito atribuido a cartera.
+- No se añaden tests Compose ni se cambia el comportamiento de producto.
+
+**Siguiente corte R2:** mover a ViewModel/StateFlow la carga/selección de cartera, cuentas, instrumentos/listings y el resumen/filtrado del ledger; después separar la composición visual en componentes Compose. Mantener el ViewModel testeable sin sincronización visual y preservar los mensajes/errores observables.
