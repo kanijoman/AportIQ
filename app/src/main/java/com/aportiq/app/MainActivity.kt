@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
                 var listingSymbol by remember { mutableStateOf("") }
                 var listingCurrency by remember { mutableStateOf("USD") }
                 var listingTimezone by remember { mutableStateOf("America/New_York") }
-                var listingCalendar by remember { mutableStateOf("XNYS") }
+                var listingCalendar by remember { mutableStateOf("XNAS") }
                 var quantity by remember { mutableStateOf("") }
                 var price by remember { mutableStateOf("") }
                 var fee by remember { mutableStateOf("0") }
@@ -231,6 +231,7 @@ class MainActivity : ComponentActivity() {
                                     FilterChip(
                                         selected = selectedListingId == listing.id,
                                         onClick = { selectedListingId = listing.id },
+                                        enabled = listing.status == ListingStatus.ACTIVE.name,
                                         label = { Text("${listing.localSymbol} · ${listing.mic} · ${listing.tradingCurrency} · ${listing.status}") }
                                     )
                                 }
@@ -284,6 +285,7 @@ class MainActivity : ComponentActivity() {
                                                 repository.registerListing(listing)
                                             }
                                             instruments = repository.instruments()
+                                            listings = repository.listingsForInstrument(instrument.id)
                                             selectedInstrumentId = instrument.id
                                             selectedListingId = listing.id
                                             message = "Listing ${listing.localSymbol} registrado"
