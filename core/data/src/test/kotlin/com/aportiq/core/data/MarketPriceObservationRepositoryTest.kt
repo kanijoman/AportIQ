@@ -48,6 +48,7 @@ class MarketPriceObservationRepositoryTest {
         val actual = repository.observationsAsOf("feed-a", 105, 10).single()
         assertEquals(0, actual.price.compareTo(BigDecimal("123.4567890123456789")))
         assertEquals(expected.instrumentId, actual.instrumentId)
+        assertEquals(expected.listingId, actual.listingId)
         assertEquals(expected.currency, actual.currency)
         assertEquals(expected.observedAtEpochMillis, actual.observedAtEpochMillis)
         assertEquals(expected.receivedAtEpochMillis, actual.receivedAtEpochMillis)
@@ -119,8 +120,31 @@ class MarketPriceObservationRepositoryTest {
         assertTrue(repository.observationsAsOf("feed-a", 110, 20).isEmpty())
     }
 
+
+    @Test
+    fun storesAndQueriesTheSameInstrumentAcrossDifferentListingsIndependently() = runBlocking {
+        val xnas = observation(
+            instrumentId = "ABC", listingId = "listing-xnas",
+            price = "110", observedAt = 100, receivedAt = 105
+        )
+        val xetr = observation(
+            instrumentId = "ABC", listingId = "listing-xetr",
+            price = "120", observedAt = 100, receivedAt = 105
+        )
+
+        repository.save(listOf(xnas, xetr))
+
+        val result = repository.observationsAsOf("feed-a", 110, 20)
+        assertEquals(2, result.size)
+        assertEquals(
+            mapOf("listing-xnas" to BigDecimal("110"), "listing-xetr" to BigDecimal("120")),
+            result.associate { requireNotNull(it.listingId) to it.price }
+        )
+    }
+
     private fun observation(
         instrumentId: String = "ABC",
+        listingId: String? = null,
         currency: String = "EUR",
         price: String = "12.34",
         observedAt: Long,
@@ -129,6 +153,7 @@ class MarketPriceObservationRepositoryTest {
         basis: MarketPriceBasis = MarketPriceBasis.RAW
     ) = MarketPriceObservation(
         instrumentId = instrumentId,
+        listingId = listingId,
         currency = currency,
         price = BigDecimal(price),
         observedAtEpochMillis = observedAt,
