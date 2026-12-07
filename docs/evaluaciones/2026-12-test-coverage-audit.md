@@ -324,3 +324,5 @@ Se añade un único flujo Compose/Robolectric que verifica tres rechazos de nego
 Al final se vuelven a consultar las filas Room y se reconstruye la proyección completa: permanecen 200 USD y 10 EUR, no existe posición y el efectivo USD sigue atribuido exclusivamente a la cuenta financiada. El test no se limita al texto de error: compara los IDs del ledger antes y después de cada rechazo y comprueba el estado financiero final.
 
 **Límites:** sigue siendo integración UI/cross-layer en Robolectric; no acredita cierre/reapertura de Activity ni device instrumentation. No cambia producción ni amplía funcionalidades.
+
+**Ajuste del propio test:** la primera ejecución detectó que `Manual` aparece dos veces en el árbol Compose (selector de cuenta de operación y filtro de movimientos). El test ahora selecciona explícitamente la primera coincidencia, que corresponde al selector de ejecución situado antes del filtro; no se modifican producción ni las expectativas de negocio. La nueva ejecución CI #643 está en curso.
