@@ -40,7 +40,12 @@ class PreTradeRiskEvaluatorTest {
         profitTargetPct = bd("0.04"),
         profitTargetNetOfCosts = true
     )
-    private val riskSnapshot = RiskProfileSnapshot(profile, guardrails, 9_000L)
+    private val riskSnapshot = RiskProfileSnapshot(
+        profile = profile,
+        guardrails = guardrails,
+        evaluatedAtEpochMillis = 9_000L,
+        exposureGuardrails = ExposureGuardrails(maxQuoteCurrencyExposurePct = bd("0.60"))
+    )
 
     private fun signal(
         action: SignalAction = SignalAction.BUY,
@@ -114,6 +119,7 @@ class PreTradeRiskEvaluatorTest {
         equityBaseCurrency = bd(equity),
         availableCashBaseCurrency = bd(cash),
         availableInstrumentQuantity = bd(availableQuantity),
+        projectedExposureByQuoteCurrencyBaseCurrency = mapOf("EUR" to bd("2500")),
         projectedInstrumentExposureBaseCurrency = bd(projectedInstrumentExposure),
         projectedPortfolioExposureBaseCurrency = bd(projectedPortfolioExposure),
         dailyLossBaseCurrency = bd(dailyLoss),
@@ -447,6 +453,39 @@ class PreTradeRiskEvaluatorTest {
             )
         )
         assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
+    }
+
+    @Test
+    fun rejectsMissingOrExcessiveProjectedCurrencyExposure() {
+        val missing = state().copy(projectedExposureByQuoteCurrencyBaseCurrency = null)
+        assertRejected(
+            request(state = missing),
+            PreTradeRejectionReason.CURRENCY_EXPOSURE_DATA_MISSING
+        )
+        val excessive = state().copy(
+            projectedExposureByQuoteCurrencyBaseCurrency = mapOf("EUR" to bd("6001"))
+        )
+        assertRejected(
+            request(state = excessive),
+            PreTradeRejectionReason.CURRENCY_EXPOSURE_LIMIT_EXCEEDED
+        )
+    }
+
+    @Test
+    fun validatesQuoteCurrencyExposureKeysAndAllowsWithinLimit() {
+        val valid = request(
+            state = state().copy(
+                projectedExposureByQuoteCurrencyBaseCurrency = mapOf("EUR" to bd("6000"))
+            )
+        )
+        assertEquals(PreTradeDecisionStatus.APPROVED, PreTradeRiskEvaluator.evaluate(valid).status)
+        val malformed = state().copy(
+            projectedExposureByQuoteCurrencyBaseCurrency = mapOf("eur" to bd("100"))
+        )
+        assertRejected(
+            request(state = malformed),
+            PreTradeRejectionReason.INVALID_CURRENCY_EXPOSURE_DATA
+        )
     }
 
     private fun assertRejected(

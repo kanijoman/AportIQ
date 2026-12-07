@@ -39,8 +39,17 @@ enum class PreTradeRejectionReason {
     SPREAD_LIMIT_EXCEEDED,
     INSUFFICIENT_MARKET_LIQUIDITY,
     DUPLICATE_ORDER,
-    INVALID_MARKET_QUALITY_DATA
+    INVALID_MARKET_QUALITY_DATA,
+    CURRENCY_EXPOSURE_POLICY_MISSING,
+    CURRENCY_EXPOSURE_DATA_MISSING,
+    CURRENCY_EXPOSURE_LIMIT_EXCEEDED,
+    INVALID_CURRENCY_EXPOSURE_DATA
 }
+
+/** Hard global percentage limit for projected exposure grouped by listing quote currency. */
+data class ExposureGuardrails(
+    val maxQuoteCurrencyExposurePct: BigDecimal
+)
 
 /** Immutable, versioned limits for spread and minimum average daily traded value. */
 data class MarketQualityGuardrails(
@@ -81,6 +90,8 @@ data class PreTradePortfolioState(
     val equityBaseCurrency: BigDecimal,
     val availableCashBaseCurrency: BigDecimal,
     val availableInstrumentQuantity: BigDecimal,
+    /** Projected exposure after the proposal, grouped by listing quote currency and valued in base currency. */
+    val projectedExposureByQuoteCurrencyBaseCurrency: Map<String, BigDecimal>?,
     val projectedInstrumentExposureBaseCurrency: BigDecimal,
     val projectedPortfolioExposureBaseCurrency: BigDecimal,
     val dailyLossBaseCurrency: BigDecimal,
@@ -284,6 +295,37 @@ object PreTradeRiskEvaluator {
             exceedsDeviation(proposal.limitPrice, state.latestMarketPrice, maxDeviation)
         ) {
             reasons += PreTradeRejectionReason.PRICE_DEVIATION_EXCEEDED
+        }
+
+        val exposurePolicy = snapshot.exposureGuardrails
+        if (exposurePolicy == null) {
+            reasons += PreTradeRejectionReason.CURRENCY_EXPOSURE_POLICY_MISSING
+        } else if (exposurePolicy.maxQuoteCurrencyExposurePct <= zero ||
+            exposurePolicy.maxQuoteCurrencyExposurePct > one
+        ) {
+            reasons += PreTradeRejectionReason.INVALID_CURRENCY_EXPOSURE_DATA
+        }
+
+        val quoteCurrencyExposure = state.projectedExposureByQuoteCurrencyBaseCurrency
+        if (quoteCurrencyExposure == null) {
+            reasons += PreTradeRejectionReason.CURRENCY_EXPOSURE_DATA_MISSING
+        } else {
+            if (quoteCurrencyExposure.any { (currency, value) ->
+                    !currencyPattern.matches(currency) || value < zero
+                }) {
+                reasons += PreTradeRejectionReason.INVALID_CURRENCY_EXPOSURE_DATA
+            }
+            val projectedExposure = quoteCurrencyExposure[proposal.currency]
+            if (projectedExposure == null) {
+                reasons += PreTradeRejectionReason.CURRENCY_EXPOSURE_DATA_MISSING
+            } else if (projectedExposure >= zero &&
+                state.equityBaseCurrency > zero && exposurePolicy != null &&
+                exposurePolicy.maxQuoteCurrencyExposurePct > zero &&
+                exposurePolicy.maxQuoteCurrencyExposurePct <= one &&
+                projectedExposure > state.equityBaseCurrency.multiply(exposurePolicy.maxQuoteCurrencyExposurePct)
+            ) {
+                reasons += PreTradeRejectionReason.CURRENCY_EXPOSURE_LIMIT_EXCEEDED
+            }
         }
 
         if (state.equityBaseCurrency > zero) {
