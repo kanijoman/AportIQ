@@ -371,3 +371,11 @@ Al final se vuelven a consultar las filas Room y se reconstruye la proyección c
 - La ejecución no llegó a ninguna de las aserciones financieras del escenario nuevo. El fallo demuestra que el helper de selección no es determinista; el log de CI no incluye el árbol semántico que el test intenta imprimir, por lo que la causa exacta de que el clic no cambie `selected` sigue sin estar establecida.
 - Interpretación: #657 verde no certifica estabilidad. Mismo código de prueba pasa una ejecución y falla la siguiente; no se clasifica como defecto de producción ni como fallo de infraestructura.
 - Decisión: no aplicar otro parche especulativo al selector ni integrar PR #158. Primero recuperar diagnóstico suficiente del estado Compose en el fallo y rediseñar la preparación UI/datos para reducir dependencia del helper compartido. Las aserciones financieras permanecen intactas.
+
+
+### Diagnóstico CI — captura de árbol Compose en el propio informe JUnit
+
+- En #658 se comprobó que `printToLog()` no bastaba: el workflow solo publica XML JUnit y los logs de Gradle no contenían el árbol semántico completo.
+- Commit `387185b3258aae5e8c514ce75d37197b3c8762a2`: el helper `awaitText()` ahora serializa recursivamente el árbol Compose no fusionado (`config` y límites) y lo incorpora al mensaje de `AssertionError`. Así la evidencia viaja dentro del informe XML que ya se publica como artefacto `unit-test-reports`.
+- Este commit es exclusivamente diagnóstico; no cambia sincronización, selectores, producción ni asserts financieros. Se espera a CI para confirmar que compila y que el siguiente fallo deja evidencia útil.
+- Próximo paso tras el resultado: usar el árbol para identificar el nodo realmente clicado y el estado de selección; después separar la preparación de cartera/cuentas del recorrido UI financiero, manteniendo UI solo donde sea parte del comportamiento bajo prueba.
