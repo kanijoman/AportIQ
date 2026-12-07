@@ -406,4 +406,98 @@ class PortfolioRepositoryTest {
         }
     }
 
+
+    @Test fun createsOneEconomicInstrumentWithAnExplicitUsdListingInsideAnEurPortfolio() = runBlocking {
+        repository.createPortfolio("Cartera EUR", "EUR")
+        val instrument = com.aportiq.core.domain.InstrumentReference(
+            id = "economic-aapl", name = "Apple Inc.", instrumentType = "EQUITY", isin = "US0378331005"
+        )
+        val nasdaq = com.aportiq.core.domain.Listing(
+            id = "listing-aapl-nasdaq", instrumentId = instrument.id, mic = "XNAS",
+            localSymbol = "AAPL", tradingCurrency = "USD", timezone = "America/New_York",
+            calendarId = "XNAS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
+        )
+
+        val created = repository.createInstrumentWithListing(instrument, nasdaq)
+
+        assertEquals(instrument.id, created.first.id)
+        assertEquals("AAPL", created.first.symbol)
+        assertEquals("USD", created.first.currency) // Legacy metadata only; the listing is authoritative.
+        assertEquals("USD", created.second.tradingCurrency)
+        assertEquals("EUR", repository.observePortfolios().first().single().baseCurrency)
+    }
+
+    @Test fun allowsTheSameEconomicInstrumentToHaveAnotherListingAndCurrency() = runBlocking {
+        val instrument = com.aportiq.core.domain.InstrumentReference(
+            id = "economic-aapl", name = "Apple Inc.", instrumentType = "EQUITY"
+        )
+        val nasdaq = com.aportiq.core.domain.Listing(
+            id = "listing-aapl-nasdaq", instrumentId = instrument.id, mic = "XNAS",
+            localSymbol = "AAPL", tradingCurrency = "USD", timezone = "America/New_York",
+            calendarId = "XNAS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
+        )
+        repository.createInstrumentWithListing(instrument, nasdaq)
+        val tokyo = com.aportiq.core.domain.Listing(
+            id = "listing-aapl-tokyo", instrumentId = instrument.id, mic = "XTKS",
+            localSymbol = "AAPL", tradingCurrency = "JPY", timezone = "Asia/Tokyo",
+            calendarId = "XTKS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
+        )
+
+        repository.registerListing(tokyo)
+
+        assertEquals(listOf("listing-aapl-nasdaq", "listing-aapl-tokyo"),
+            repository.listingsForInstrument(instrument.id).map { it.id })
+        assertEquals(listOf("USD", "JPY"),
+            repository.listingsForInstrument(instrument.id).map { it.tradingCurrency })
+    }
+
+    @Test fun rejectsInstrumentListingIdentityMismatchWithoutPersistingEitherRecord() = runBlocking {
+        val instrument = com.aportiq.core.domain.InstrumentReference(
+            id = "economic-aapl", name = "Apple Inc.", instrumentType = "EQUITY"
+        )
+        val mismatched = com.aportiq.core.domain.Listing(
+            id = "listing-other", instrumentId = "another-instrument", mic = "XNAS",
+            localSymbol = "AAPL", tradingCurrency = "USD", timezone = "America/New_York",
+            calendarId = "XNAS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
+        )
+
+        try {
+            repository.createInstrumentWithListing(instrument, mismatched)
+            fail("Expected listing/instrument mismatch rejection")
+        } catch (_: IllegalArgumentException) { }
+
+        assertEquals(null, database.portfolioDao().getInstrument(instrument.id))
+        assertEquals(null, database.portfolioDao().getListing(mismatched.id))
+    }
+
+
+    @Test fun recordsListingAwareUsdTradeInEurPortfolioWithoutUsingPortfolioCurrency() = runBlocking {
+        repository.createPortfolio("Cartera EUR", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+        val manualAccountId = repository.ensureManualBrokerAccount(portfolio.id)
+        val instrument = com.aportiq.core.domain.InstrumentReference(
+            id = "economic-us", name = "Example Inc.", instrumentType = "EQUITY"
+        )
+        val listing = com.aportiq.core.domain.Listing(
+            id = "listing-usd", instrumentId = instrument.id, mic = "XNAS",
+            localSymbol = "EXMP", tradingCurrency = "USD", timezone = "America/New_York",
+            calendarId = "XNAS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
+        )
+        repository.createInstrumentWithListing(instrument, listing)
+        repository.appendEvent(LedgerEventEntity(
+            "deposit-usd", portfolio.id, null, "DEPOSIT", "USD", "0", "0", "0", "100", 1,
+            brokerAccountId = manualAccountId, accountAttribution = "ACCOUNT"
+        ))
+        repository.appendEvent(LedgerEventEntity(
+            "buy-usd", portfolio.id, instrument.id, "BUY", "USD", "2", "10", "0", "-20", 2,
+            brokerAccountId = manualAccountId, accountAttribution = "ACCOUNT",
+            listingId = listing.id
+        ))
+
+        val buy = repository.ledgerEvents(portfolio.id).single { it.id == "buy-usd" }
+        assertEquals("USD", buy.currency)
+        assertEquals(listing.id, buy.listingId)
+        assertEquals("EUR", portfolio.baseCurrency)
+    }
+
 }
