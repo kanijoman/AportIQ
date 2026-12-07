@@ -361,3 +361,13 @@ Al final se vuelven a consultar las filas Room y se reconstruye la proyección c
 - El primer fallo evidencia que esperar el texto genérico `Operación registrada` no garantiza que la segunda operación haya terminado: el mensaje de éxito de la primera podía seguir visible. Se reemplaza esa sincronización por una espera sobre el número real de filas persistidas en Room antes de comprobar el estado inicial de dos depósitos.
 - Para la selección de cartera, se elimina el scroll entre la consulta del nodo y el clic. El helper espera a la fila realmente clicable y la pulsa directamente; después espera el encabezado condicional `Cuentas de la cartera`, no el texto interno `Seleccionada`.
 - Commit `dec5f470e83701e3e9914008c58cd244be61bd14`. La nueva ejecución CI debe demostrar que la preparación completa y los tres rechazos pasan. No se modificó producción ni se redujeron las aserciones financieras.
+
+
+### CI #657/#658 — inestabilidad reproducible del helper de selección
+
+- CI #657 (run ID `47932731999`) pasó con commit `dec5f470e83701e3e9914008c58cd244be61bd14`.
+- CI #658 (run ID `47932811800`) falló con commit `70eb0a13526684fe2eb33fd702d4da5eb649d010`. La comparación entre ambos commits confirma que el único cambio intermedio fue documentación; el código de test era idéntico.
+- En #658 se completaron 17 tests y falló exclusivamente `rejectsCrossAccountBuyUnfundedSellAndOverdrawnWithdrawalWithoutPartialPersistence`: `createPortfolio()` expiró esperando `Cuentas de la cartera` después de pulsar la fila. Los otros dos tests de `MainActivityUiFlowTest` pasaron.
+- La ejecución no llegó a ninguna de las aserciones financieras del escenario nuevo. El fallo demuestra que el helper de selección no es determinista; el log de CI no incluye el árbol semántico que el test intenta imprimir, por lo que la causa exacta de que el clic no cambie `selected` sigue sin estar establecida.
+- Interpretación: #657 verde no certifica estabilidad. Mismo código de prueba pasa una ejecución y falla la siguiente; no se clasifica como defecto de producción ni como fallo de infraestructura.
+- Decisión: no aplicar otro parche especulativo al selector ni integrar PR #158. Primero recuperar diagnóstico suficiente del estado Compose en el fallo y rediseñar la preparación UI/datos para reducir dependencia del helper compartido. Las aserciones financieras permanecen intactas.
