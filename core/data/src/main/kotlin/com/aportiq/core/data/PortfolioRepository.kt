@@ -1,6 +1,8 @@
 package com.aportiq.core.data
 
 import com.aportiq.core.domain.LedgerType
+import com.aportiq.core.domain.Listing
+import com.aportiq.core.domain.ProviderInstrumentMapping
 import java.math.BigDecimal
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +24,53 @@ class PortfolioRepository(private val dao: PortfolioDao) {
             id = UUID.randomUUID().toString(), symbol = normalized, name = normalized,
             currency = currency, assetType = "EQUITY"
         ).also { dao.insertInstrument(it) }
+    }
+
+    suspend fun registerListing(listing: Listing): ListingEntity {
+        val entity = ListingEntity(
+            id = listing.id,
+            instrumentId = listing.instrumentId,
+            mic = listing.mic,
+            localSymbol = listing.localSymbol,
+            tradingCurrency = listing.tradingCurrency,
+            timezone = listing.timezone,
+            calendarId = listing.calendarId,
+            status = listing.status.name,
+            validFromEpochMillis = listing.validFromEpochMillis,
+            validToEpochMillis = listing.validToEpochMillis
+        )
+        dao.registerListing(entity)
+        return entity
+    }
+
+    suspend fun listingsForInstrument(instrumentId: String): List<ListingEntity> {
+        require(instrumentId.isNotBlank()) { "Instrument ID is required" }
+        require(dao.getInstrument(instrumentId) != null) { "Unknown instrument: $instrumentId" }
+        return dao.getListingsForInstrument(instrumentId)
+    }
+
+    suspend fun registerProviderMapping(mapping: ProviderInstrumentMapping): ProviderInstrumentMappingEntity {
+        val entity = ProviderInstrumentMappingEntity(
+            id = mapping.id,
+            providerId = mapping.providerId,
+            listingId = mapping.listingId,
+            providerSymbol = mapping.providerSymbol,
+            providerExchange = mapping.providerExchange,
+            validFromEpochMillis = mapping.validFromEpochMillis,
+            validToEpochMillis = mapping.validToEpochMillis,
+            verifiedAtEpochMillis = mapping.verifiedAtEpochMillis,
+            verificationMethod = mapping.verificationMethod,
+            status = mapping.status.name
+        )
+        dao.registerProviderMapping(entity)
+        return entity
+    }
+
+    suspend fun providerMappingsForListing(listingId: String): List<ProviderInstrumentMappingEntity> {
+        require(listingId.isNotBlank() && dao.getListing(listingId) != null) {
+            "Unknown listing: $listingId"
+        }
+        return dao.getProviderMappingsForListing(listingId)
     }
 
     suspend fun ensureManualBrokerAccount(portfolioId: String): String =
