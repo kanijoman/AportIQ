@@ -66,7 +66,7 @@ Se agruparán tareas dentro de cada lote siempre que compartan contratos y fixtu
 - IP-61 — [Proveedores y contrato broker](https://github.com/kanijoman/AportIQ/issues/122)
 ## IP-59 — Lote R1: mappers de dominio y persistencia
 
-**Estado:** implementación abierta en PR; pendiente de CI fast.
+**Estado:** implementación abierta en PR #151; pendiente de CI fast. Rama de validación: `feature/ip59-domain-persistence-mappers`.
 
 ### Hallazgo confirmado
 
