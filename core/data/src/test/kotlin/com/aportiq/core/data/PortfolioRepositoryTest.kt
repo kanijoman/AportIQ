@@ -3,7 +3,12 @@ package com.aportiq.core.data
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
+import com.aportiq.core.domain.AccountAttribution
+import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerException
+import com.aportiq.core.domain.LedgerProjector
+import com.aportiq.core.domain.LedgerType
+import java.math.BigDecimal
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -31,6 +36,141 @@ class PortfolioRepositoryTest {
 
     @After
     fun tearDown() { database.close() }
+
+    @Test
+    fun rejectsOverdrawnWithdrawalCrossAccountBuyAndUnownedSellWithoutPartialPersistence() = runBlocking {
+        repository.createPortfolio("Rejected account flows", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+        val manualAccountId = repository.ensureManualBrokerAccount(portfolio.id)
+        val secondaryAccount = repository.createManualBrokerAccount(portfolio.id, "Secondary")
+        val dao = database.portfolioDao()
+
+        dao.insertInstrument(
+            InstrumentEntity("rejected-instrument", "RJF", "Rejected-flow equity", "USD", "EQUITY")
+        )
+        dao.insertListing(
+            ListingEntity(
+                id = "rejected-listing",
+                instrumentId = "rejected-instrument",
+                mic = "XNAS",
+                localSymbol = "RJF",
+                tradingCurrency = "USD",
+                timezone = "America/New_York",
+                calendarId = "XNAS",
+                status = "ACTIVE"
+            )
+        )
+
+        fun cashEvent(
+            id: String,
+            type: String,
+            currency: String,
+            amount: String,
+            accountId: String,
+            timestamp: Long
+        ) = LedgerEventEntity(
+            id = id,
+            portfolioId = portfolio.id,
+            instrumentId = null,
+            type = type,
+            currency = currency,
+            quantity = "0",
+            unitPrice = "0",
+            fee = "0",
+            cashAmount = amount,
+            occurredAtEpochMillis = timestamp,
+            brokerAccountId = accountId,
+            accountAttribution = "ACCOUNT"
+        )
+
+        repository.appendEvent(cashEvent("fund-usd", "DEPOSIT", "USD", "200", manualAccountId, 1))
+        repository.appendEvent(cashEvent("fund-eur", "DEPOSIT", "EUR", "10", manualAccountId, 2))
+        val fundedIds = listOf("fund-usd", "fund-eur")
+
+        suspend fun assertRejectedWithoutPersistence(
+            event: LedgerEventEntity,
+            expectedReason: String
+        ) {
+            try {
+                repository.appendEvent(event)
+                fail("Expected rejection: $expectedReason")
+            } catch (failure: LedgerException) {
+                assertEquals(expectedReason, failure.message)
+            }
+            assertEquals(fundedIds, repository.ledgerEvents(portfolio.id).map { it.id })
+        }
+
+        assertRejectedWithoutPersistence(
+            cashEvent("overdrawn-withdrawal", "WITHDRAWAL", "EUR", "-11", manualAccountId, 3),
+            "Insufficient cash for withdrawal"
+        )
+
+        assertRejectedWithoutPersistence(
+            LedgerEventEntity(
+                id = "unfunded-account-buy",
+                portfolioId = portfolio.id,
+                instrumentId = "rejected-instrument",
+                type = "BUY",
+                currency = "USD",
+                quantity = "1",
+                unitPrice = "50",
+                fee = "0",
+                cashAmount = "-50",
+                occurredAtEpochMillis = 4,
+                brokerAccountId = secondaryAccount.id,
+                accountAttribution = "ACCOUNT",
+                listingId = "rejected-listing"
+            ),
+            "Insufficient cash"
+        )
+
+        assertRejectedWithoutPersistence(
+            LedgerEventEntity(
+                id = "unowned-account-sell",
+                portfolioId = portfolio.id,
+                instrumentId = "rejected-instrument",
+                type = "SELL",
+                currency = "USD",
+                quantity = "1",
+                unitPrice = "50",
+                fee = "0",
+                cashAmount = "50",
+                occurredAtEpochMillis = 5,
+                brokerAccountId = manualAccountId,
+                accountAttribution = "ACCOUNT",
+                listingId = "rejected-listing"
+            ),
+            "Cannot sell an unowned instrument listing"
+        )
+
+        val persisted = repository.ledgerEvents(portfolio.id)
+        assertEquals(fundedIds, persisted.map { it.id })
+        val projection = LedgerProjector.projectDetailed(persisted.map { row ->
+            LedgerEvent(
+                type = LedgerType.valueOf(row.type),
+                currency = row.currency,
+                cashAmount = BigDecimal(row.cashAmount),
+                instrumentId = row.instrumentId,
+                quantity = BigDecimal(row.quantity),
+                unitPrice = BigDecimal(row.unitPrice),
+                fee = BigDecimal(row.fee),
+                occurredAtEpochMillis = row.occurredAtEpochMillis,
+                id = row.id,
+                reversesEventId = row.reversesEventId,
+                brokerAccountId = row.brokerAccountId,
+                accountAttribution = AccountAttribution.valueOf(row.accountAttribution),
+                transferId = row.transferId,
+                reversesTransferId = row.reversesTransferId,
+                listingId = row.listingId
+            )
+        })
+        assertEquals(0, BigDecimal("200").compareTo(projection.accounts.getValue(manualAccountId).cashByCurrency.getValue("USD")))
+        assertEquals(0, BigDecimal("10").compareTo(projection.accounts.getValue(manualAccountId).cashByCurrency.getValue("EUR")))
+        assertTrue(projection.accounts.getValue(secondaryAccount.id).cashByCurrency.isEmpty())
+        assertEquals(0, projection.consolidated.positions.size)
+        assertEquals(0, BigDecimal("200").compareTo(projection.consolidated.cashByCurrency.getValue("USD")))
+        assertEquals(0, BigDecimal("10").compareTo(projection.consolidated.cashByCurrency.getValue("EUR")))
+    }
 
     @Test fun persistsPortfolioAndLedgerEvents() = runBlocking {
         repository.createPortfolio("Largo plazo", "EUR")
