@@ -112,6 +112,7 @@ interface MarketPriceObservationDao {
                 insert(observation)
                 val persisted = findByIdentity(
                     observation.instrumentId,
+                    observation.listingId,
                     observation.currency,
                     observation.observedAtEpochMillis,
                     observation.receivedAtEpochMillis,
@@ -140,6 +141,7 @@ interface MarketPriceObservationDao {
           AND NOT EXISTS (
               SELECT 1 FROM market_price_observations newer
               WHERE newer.instrumentId = candidate.instrumentId
+                AND newer.listingId = candidate.listingId
                 AND newer.currency = candidate.currency
                 AND newer.source = candidate.source
                 AND newer.basis = candidate.basis
