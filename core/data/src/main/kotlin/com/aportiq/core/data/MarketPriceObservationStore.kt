@@ -11,20 +11,24 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.aportiq.core.domain.MarketPriceBasis
 import com.aportiq.core.domain.MarketPriceObservation
 import java.math.BigDecimal
 
 @Entity(
     tableName = "market_price_observations",
-    primaryKeys = ["instrumentId", "currency", "observedAtEpochMillis", "receivedAtEpochMillis", "source", "basis"],
+    primaryKeys = ["instrumentId", "listingId", "currency", "observedAtEpochMillis", "receivedAtEpochMillis", "source", "basis"],
     indices = [
-        Index(value = ["source", "instrumentId", "observedAtEpochMillis"]),
+        Index(value = ["source", "instrumentId", "listingId", "observedAtEpochMillis"]),
         Index(value = ["receivedAtEpochMillis"])
     ]
 )
 data class MarketPriceObservationEntity(
     val instrumentId: String,
+    /** Empty string preserves legacy observations without a known listing. */
+    val listingId: String,
     val currency: String,
     val price: String,
     val observedAtEpochMillis: Long,
@@ -34,6 +38,7 @@ data class MarketPriceObservationEntity(
 ) {
     fun toDomain() = MarketPriceObservation(
         instrumentId = instrumentId,
+        listingId = listingId.takeIf { it.isNotBlank() },
         currency = currency,
         price = price.toBigDecimal(),
         observedAtEpochMillis = observedAtEpochMillis,
@@ -45,6 +50,7 @@ data class MarketPriceObservationEntity(
     companion object {
         fun fromDomain(observation: MarketPriceObservation) = MarketPriceObservationEntity(
             instrumentId = observation.instrumentId,
+            listingId = observation.listingId.orEmpty(),
             currency = observation.currency,
             price = observation.price.toPlainString(),
             observedAtEpochMillis = observation.observedAtEpochMillis,
@@ -60,6 +66,7 @@ interface MarketPriceObservationDao {
     @Query("""
         SELECT * FROM market_price_observations
         WHERE instrumentId = :instrumentId
+          AND listingId = :listingId
           AND currency = :currency
           AND observedAtEpochMillis = :observedAtEpochMillis
           AND receivedAtEpochMillis = :receivedAtEpochMillis
@@ -69,6 +76,7 @@ interface MarketPriceObservationDao {
     """)
     suspend fun findByIdentity(
         instrumentId: String,
+        listingId: String,
         currency: String,
         observedAtEpochMillis: Long,
         receivedAtEpochMillis: Long,
@@ -89,6 +97,7 @@ interface MarketPriceObservationDao {
         observations.forEach { observation ->
             val existing = findByIdentity(
                 observation.instrumentId,
+                observation.listingId,
                 observation.currency,
                 observation.observedAtEpochMillis,
                 observation.receivedAtEpochMillis,
@@ -144,7 +153,7 @@ interface MarketPriceObservationDao {
                     )
                 )
           )
-        ORDER BY candidate.instrumentId, candidate.currency, candidate.basis
+        ORDER BY candidate.instrumentId, candidate.listingId, candidate.currency, candidate.basis
     """)
     suspend fun getAsOf(
         source: String,
@@ -153,9 +162,41 @@ interface MarketPriceObservationDao {
     ): List<MarketPriceObservationEntity>
 }
 
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE market_price_observations_v2 (
+                instrumentId TEXT NOT NULL,
+                listingId TEXT NOT NULL,
+                currency TEXT NOT NULL,
+                price TEXT NOT NULL,
+                observedAtEpochMillis INTEGER NOT NULL,
+                source TEXT NOT NULL,
+                basis TEXT NOT NULL,
+                receivedAtEpochMillis INTEGER NOT NULL,
+                PRIMARY KEY(instrumentId, listingId, currency, observedAtEpochMillis, receivedAtEpochMillis, source, basis)
+            )
+        """.trimIndent())
+        db.execSQL("""
+            INSERT INTO market_price_observations_v2 (
+                instrumentId, listingId, currency, price, observedAtEpochMillis,
+                source, basis, receivedAtEpochMillis
+            )
+            SELECT instrumentId, '', currency, price, observedAtEpochMillis,
+                source, basis, receivedAtEpochMillis
+            FROM market_price_observations
+        """.trimIndent())
+        db.execSQL("DROP TABLE market_price_observations")
+        db.execSQL("ALTER TABLE market_price_observations_v2 RENAME TO market_price_observations")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_market_price_observations_source_instrumentId_listingId_observedAtEpochMillis ON market_price_observations(source, instrumentId, listingId, observedAtEpochMillis)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_market_price_observations_receivedAtEpochMillis ON market_price_observations(receivedAtEpochMillis)")
+    }
+}
+
 @Database(
     entities = [MarketPriceObservationEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class MarketPriceObservationDatabase : RoomDatabase() {
@@ -169,7 +210,7 @@ abstract class MarketPriceObservationDatabase : RoomDatabase() {
                 context.applicationContext,
                 MarketPriceObservationDatabase::class.java,
                 "aportiq-market-prices.db"
-            ).build().also { INSTANCE = it }
+            ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
         }
     }
 }
@@ -186,6 +227,7 @@ class MarketPriceObservationRepository(private val dao: MarketPriceObservationDa
         val keys = observations.map {
             listOf(
                 it.instrumentId,
+                it.listingId,
                 it.currency,
                 it.observedAtEpochMillis,
                 it.receivedAtEpochMillis,
@@ -216,6 +258,7 @@ class MarketPriceObservationRepository(private val dao: MarketPriceObservationDa
 
     private fun validate(observation: MarketPriceObservation) {
         require(observation.instrumentId.isNotBlank()) { "Instrument ID is required" }
+        require(observation.listingId == null || observation.listingId.isNotBlank()) { "Listing ID cannot be blank" }
         require(observation.currency.matches(Regex("[A-Z]{3}"))) { "Invalid market price currency" }
         require(observation.price.signum() > 0) { "Market price must be positive" }
         require(observation.source.isNotBlank()) { "Market price source is required" }
