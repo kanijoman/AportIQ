@@ -61,7 +61,6 @@ class MainActivityUiFlowTest {
         click("Transferir entre cuentas")
         awaitText("Transferencia registrada")
 
-        click("Second account")
         awaitText("TRANSFER_IN")
         click("Corregir")
         awaitText("Corregir transferencia")
