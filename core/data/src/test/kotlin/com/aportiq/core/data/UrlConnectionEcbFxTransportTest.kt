@@ -3,6 +3,8 @@ package com.aportiq.core.data
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpHandler
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
@@ -110,12 +112,14 @@ class UrlConnectionEcbFxTransportTest {
 
     private fun withServer(status: Int, body: String, block: (String) -> Unit) {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
+        server.createContext("/", HttpHandler { exchange: HttpExchange ->
             val bytes = body.toByteArray(StandardCharsets.UTF_8)
             exchange.sendResponseHeaders(status, bytes.size.toLong())
-            exchange.responseBody.use { it.write(bytes) }
+            val responseBody = exchange.responseBody
+            responseBody.write(bytes)
+            responseBody.close()
             exchange.close()
-        }
+        })
         server.start()
         try {
             block("http://127.0.0.1:${server.address.port}/")
