@@ -27,6 +27,59 @@ data class MarketPriceObservation(
  */
 enum class FxRateType { REFERENCE, MID, BID, ASK, EXECUTION }
 
+enum class FxConversionPurpose { VALUATION, TRANSACTION }
+
+/**
+ * Versioned, deterministic FX selection rules.
+ *
+ * The newest point-in-time observation wins first. At the same observation
+ * time, rate-type priority wins, followed by configured source priority.
+ * Unlisted sources are ordered lexicographically. For an identical source/type
+ * revision, the latest received revision wins; direct pairs win the final tie.
+ */
+data class FxRateSelectionPolicy(
+    val version: String,
+    val valuationRateTypePriority: List<FxRateType>,
+    val transactionRateTypePriority: List<FxRateType>,
+    val sourcePriority: List<String> = emptyList()
+) {
+    init {
+        require(version.isNotBlank()) { "FX selection policy version is required" }
+        require(valuationRateTypePriority.isNotEmpty() &&
+            valuationRateTypePriority.distinct().size == valuationRateTypePriority.size
+        ) { "Valuation FX rate-type priority must be non-empty and unique" }
+        require(transactionRateTypePriority.isNotEmpty() &&
+            transactionRateTypePriority.distinct().size == transactionRateTypePriority.size
+        ) { "Transaction FX rate-type priority must be non-empty and unique" }
+        require(sourcePriority.all { it.isNotBlank() } &&
+            sourcePriority.distinct().size == sourcePriority.size
+        ) { "FX source priority must contain unique non-blank source IDs" }
+    }
+
+    internal fun rateTypeRank(type: FxRateType, purpose: FxConversionPurpose): Int? =
+        (if (purpose == FxConversionPurpose.VALUATION) {
+            valuationRateTypePriority
+        } else {
+            transactionRateTypePriority
+        }).indexOf(type).takeIf { it >= 0 }
+
+    internal fun sourceRank(source: String): Int =
+        sourcePriority.indexOf(source).let { if (it >= 0) it else sourcePriority.size }
+
+    companion object {
+        /** Reporting uses reference/mid; ledger event conversion prefers execution rates. */
+        val DEFAULT = FxRateSelectionPolicy(
+            version = "fx-selection-v1",
+            valuationRateTypePriority = listOf(FxRateType.REFERENCE, FxRateType.MID),
+            transactionRateTypePriority = listOf(
+                FxRateType.EXECUTION,
+                FxRateType.REFERENCE,
+                FxRateType.MID
+            )
+        )
+    }
+}
+
 data class FxObservation(
     val baseCurrency: String,
     val quoteCurrency: String,
@@ -42,6 +95,8 @@ data class FxObservation(
 data class PortfolioPerformanceSnapshot(
     val baseCurrency: String,
     val valuationAtEpochMillis: Long,
+    /** Version of the FX selection policy used to produce this snapshot. */
+    val fxSelectionPolicyVersion: String,
     val cashValueBase: BigDecimal,
     val marketValueBase: BigDecimal,
     val totalEquityBase: BigDecimal,
@@ -90,13 +145,31 @@ object PortfolioPerformanceCalculator {
         val observation: FxObservation?
     )
 
+    private data class FxCandidate(
+        val observation: FxObservation,
+        val inverse: Boolean,
+        val rateTypeRank: Int,
+        val sourceRank: Int,
+        val directionRank: Int
+    )
+
+    private data class FxObservationIdentity(
+        val baseCurrency: String,
+        val quoteCurrency: String,
+        val observedAtEpochMillis: Long,
+        val receivedAtEpochMillis: Long,
+        val source: String,
+        val rateType: FxRateType
+    )
+
     fun calculate(
         events: List<LedgerEvent>,
         marketPrices: List<MarketPriceObservation>,
         fxObservations: List<FxObservation>,
         baseCurrency: String,
         valuationAtEpochMillis: Long,
-        maxDataAgeMillis: Long
+        maxDataAgeMillis: Long,
+        fxSelectionPolicy: FxRateSelectionPolicy = FxRateSelectionPolicy.DEFAULT
     ): PortfolioPerformanceSnapshot {
         requireCurrency(baseCurrency)
         require(maxDataAgeMillis >= 0) { "Maximum data age cannot be negative" }
@@ -115,10 +188,16 @@ object PortfolioPerformanceCalculator {
         val usedPrices = mutableListOf<MarketPriceObservation>()
         val usedFx = linkedSetOf<FxObservation>()
 
-        fun convert(amount: BigDecimal, currency: String, at: Long): BigDecimal {
+        fun convert(
+            amount: BigDecimal,
+            currency: String,
+            at: Long,
+            purpose: FxConversionPurpose
+        ): BigDecimal {
             if (amount.signum() == 0 || currency == baseCurrency) return amount
             val conversion = convertCurrency(
-                amount, currency, baseCurrency, at, maxDataAgeMillis, fxObservations
+                amount, currency, baseCurrency, at, maxDataAgeMillis,
+                fxObservations, fxSelectionPolicy, purpose
             )
             conversion.observation?.let(usedFx::add)
             return conversion.value
@@ -139,12 +218,19 @@ object PortfolioPerformanceCalculator {
                     val instrumentId = requireNotNull(event.instrumentId)
                     val key = Triple(event.accountAttribution, event.brokerAccountId, instrumentId)
                     val costLocal = event.quantity.multiply(event.unitPrice).add(event.fee)
-                    val costBase = convert(costLocal, event.currency, event.occurredAtEpochMillis)
+                    val costBase = convert(
+                        costLocal,
+                        event.currency,
+                        event.occurredAtEpochMillis,
+                        FxConversionPurpose.TRANSACTION
+                    )
                     positionCostBaseByAccount[key] =
                         (positionCostBaseByAccount[key] ?: BigDecimal.ZERO).add(costBase)
                     quantityByAccount[key] =
                         (quantityByAccount[key] ?: BigDecimal.ZERO).add(event.quantity)
-                    feesBase = feesBase.add(convert(event.fee, event.currency, event.occurredAtEpochMillis))
+                    feesBase = feesBase.add(
+                        convert(event.fee, event.currency, event.occurredAtEpochMillis, FxConversionPurpose.TRANSACTION)
+                    )
                 }
                 LedgerType.SELL -> {
                     val instrumentId = requireNotNull(event.instrumentId)
@@ -157,17 +243,25 @@ object PortfolioPerformanceCalculator {
                         oldCostBase.multiply(event.quantity)
                             .divide(oldQuantity, LedgerProjector.AVERAGE_COST_SCALE, roundingMode)
                     val netProceedsBase = convert(
-                        event.cashAmount, event.currency, event.occurredAtEpochMillis
+                        event.cashAmount, event.currency, event.occurredAtEpochMillis,
+                        FxConversionPurpose.TRANSACTION
                     )
                     realizedPnlBase = realizedPnlBase.add(netProceedsBase.subtract(removedCostBase))
                     quantityByAccount[key] = remaining
                     positionCostBaseByAccount[key] =
                         if (remaining.signum() == 0) BigDecimal.ZERO else oldCostBase.subtract(removedCostBase)
-                    feesBase = feesBase.add(convert(event.fee, event.currency, event.occurredAtEpochMillis))
+                    feesBase = feesBase.add(
+                        convert(event.fee, event.currency, event.occurredAtEpochMillis, FxConversionPurpose.TRANSACTION)
+                    )
                 }
                 LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> {
                     externalFlowsBase = externalFlowsBase.add(
-                        convert(event.cashAmount, event.currency, event.occurredAtEpochMillis)
+                        convert(
+                            event.cashAmount,
+                            event.currency,
+                            event.occurredAtEpochMillis,
+                            FxConversionPurpose.TRANSACTION
+                        )
                     )
                 }
                 LedgerType.TRANSFER_OUT, LedgerType.TRANSFER_IN -> Unit
@@ -183,7 +277,9 @@ object PortfolioPerformanceCalculator {
 
         var cashValueBase = BigDecimal.ZERO
         projection.consolidated.cashByCurrency.forEach { (currency, amount) ->
-            cashValueBase = cashValueBase.add(convert(amount, currency, valuationAtEpochMillis))
+            cashValueBase = cashValueBase.add(
+                convert(amount, currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION)
+            )
         }
 
         var marketValueBase = BigDecimal.ZERO
@@ -205,7 +301,9 @@ object PortfolioPerformanceCalculator {
             }
             usedPrices += price
             val marketValue = position.quantity.multiply(price.price)
-            marketValueBase = marketValueBase.add(convert(marketValue, position.currency, valuationAtEpochMillis))
+            marketValueBase = marketValueBase.add(
+                convert(marketValue, position.currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION)
+            )
         }
 
         val unrealizedPnlBase = marketValueBase.subtract(openCostBasisBase)
@@ -214,6 +312,7 @@ object PortfolioPerformanceCalculator {
         return PortfolioPerformanceSnapshot(
             baseCurrency = baseCurrency,
             valuationAtEpochMillis = valuationAtEpochMillis,
+            fxSelectionPolicyVersion = fxSelectionPolicy.version,
             cashValueBase = cashValueBase,
             marketValueBase = marketValueBase,
             totalEquityBase = totalEquityBase,
@@ -233,25 +332,36 @@ object PortfolioPerformanceCalculator {
         toCurrency: String,
         at: Long,
         maxAgeMillis: Long,
-        observations: List<FxObservation>
+        observations: List<FxObservation>,
+        policy: FxRateSelectionPolicy,
+        purpose: FxConversionPurpose
     ): FxConversion {
         val candidate = observations.asSequence()
             .filter { it.observedAtEpochMillis <= at && it.receivedAtEpochMillis <= at }
             .filter { at - it.observedAtEpochMillis <= maxAgeMillis }
             .mapNotNull { observation ->
+                val typeRank = policy.rateTypeRank(observation.rateType, purpose) ?: return@mapNotNull null
                 when {
                     observation.baseCurrency == fromCurrency && observation.quoteCurrency == toCurrency ->
-                        Triple(observation, false, 1)
+                        FxCandidate(observation, false, typeRank, policy.sourceRank(observation.source), 0)
                     observation.baseCurrency == toCurrency && observation.quoteCurrency == fromCurrency ->
-                        Triple(observation, true, 0)
+                        FxCandidate(observation, true, typeRank, policy.sourceRank(observation.source), 1)
                     else -> null
                 }
             }
-            .maxWithOrNull(compareBy<Triple<FxObservation, Boolean, Int>> { it.first.observedAtEpochMillis }.thenBy { it.third })
+            .sortedWith(
+                compareByDescending<FxCandidate> { it.observation.observedAtEpochMillis }
+                    .thenBy { it.rateTypeRank }
+                    .thenBy { it.sourceRank }
+                    .thenBy { it.observation.source }
+                    .thenByDescending { it.observation.receivedAtEpochMillis }
+                    .thenBy { it.directionRank }
+            )
+            .firstOrNull()
             ?: throw LedgerException("Missing fresh FX observation for $fromCurrency/$toCurrency at $at")
 
-        val observation = candidate.first
-        val converted = if (candidate.second) {
+        val observation = candidate.observation
+        val converted = if (candidate.inverse) {
             amount.divide(observation.rate, FX_SCALE, roundingMode)
         } else {
             amount.multiply(observation.rate)
@@ -277,12 +387,24 @@ object PortfolioPerformanceCalculator {
             require(it.baseCurrency != it.quoteCurrency) { "FX currencies must differ" }
             require(it.rate.signum() > 0) { "FX rate must be positive" }
             require(it.source.isNotBlank()) { "FX source is required" }
+            require(it.observedAtEpochMillis >= 0L) { "FX observation timestamp is invalid" }
             require(it.receivedAtEpochMillis >= it.observedAtEpochMillis) {
                 "FX received timestamp cannot predate its observation"
             }
         }
-        val keys = observations.map { Triple(it.baseCurrency, it.quoteCurrency, it.observedAtEpochMillis) }
-        require(keys.size == keys.toSet().size) { "Duplicate FX observation at the same pair/time" }
+        val keys = observations.map {
+            FxObservationIdentity(
+                it.baseCurrency,
+                it.quoteCurrency,
+                it.observedAtEpochMillis,
+                it.receivedAtEpochMillis,
+                it.source,
+                it.rateType
+            )
+        }
+        require(keys.size == keys.toSet().size) {
+            "Duplicate FX observation with the same pair, timestamps, source and rate type"
+        }
     }
 
     private fun requireCurrency(currency: String) {
