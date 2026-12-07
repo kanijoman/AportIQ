@@ -220,7 +220,10 @@ class FxObservationRepositoryTest {
         val beforeEcbCorrection = repository.observationsAsOf(110, 20)
         val afterEcbCorrection = repository.observationsAsOf(120, 20)
 
-        assertEquals(3, beforeEcbCorrection.size)
+        // At t=110 the ECB original and Frankfurter candidate are known;
+        // the ECB correction (t=115) and broker execution rate (t=112) are not.
+        assertEquals(2, beforeEcbCorrection.size)
+        assertEquals(setOf("ecb", "frankfurter"), beforeEcbCorrection.map { it.source }.toSet())
         assertEquals(0, beforeEcbCorrection.single { it.source == "ecb" }.rate.compareTo(BigDecimal("0.90")))
         assertEquals(3, afterEcbCorrection.size)
         assertEquals(0, afterEcbCorrection.single { it.source == "ecb" }.rate.compareTo(BigDecimal("0.91")))
