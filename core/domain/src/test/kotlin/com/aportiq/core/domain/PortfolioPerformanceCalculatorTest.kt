@@ -126,10 +126,10 @@ class PortfolioPerformanceCalculatorTest {
             at = 10,
             prices = emptyList(),
             fx = listOf(
-                FxObservation("USD", "EUR", d("0.8"), 2, "fx-at-deposit"),
-                FxObservation("USD", "EUR", d("0.85"), 3, "fx-at-buy"),
-                FxObservation("USD", "EUR", d("0.9"), 4, "fx-at-sale"),
-                FxObservation("USD", "EUR", d("0.95"), 10, "fx-at-valuation")
+                FxObservation("USD", "EUR", d("0.8"), 2, "fx-at-deposit", receivedAtEpochMillis = 2),
+                FxObservation("USD", "EUR", d("0.85"), 3, "fx-at-buy", receivedAtEpochMillis = 3),
+                FxObservation("USD", "EUR", d("0.9"), 4, "fx-at-sale", receivedAtEpochMillis = 4),
+                FxObservation("USD", "EUR", d("0.95"), 10, "fx-at-valuation", receivedAtEpochMillis = 10)
             )
         )
 
@@ -169,8 +169,8 @@ class PortfolioPerformanceCalculatorTest {
     @Test
     fun supportsInverseFxQuoteAndRejectsStaleFx() {
         val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
-        val inverseAtEvent = FxObservation("EUR", "USD", d("1.25"), 1, "inverse-at-event")
-        val inverseAtValuation = FxObservation("EUR", "USD", d("1.25"), 10, "inverse-at-valuation")
+        val inverseAtEvent = FxObservation("EUR", "USD", d("1.25"), 1, "inverse-at-event", receivedAtEpochMillis = 1)
+        val inverseAtValuation = FxObservation("EUR", "USD", d("1.25"), 10, "inverse-at-valuation", receivedAtEpochMillis = 10)
         val snapshot = calculate(
             events,
             base = "EUR",
@@ -233,7 +233,7 @@ class PortfolioPerformanceCalculatorTest {
     @Test
     fun ignoresFutureFxObservations() {
         val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
-        val futureFx = FxObservation("USD", "EUR", d("0.9"), 11, "future-feed")
+        val futureFx = FxObservation("USD", "EUR", d("0.9"), 11, "future-feed", receivedAtEpochMillis = 11)
         try {
             calculate(events, fx = listOf(futureFx), base = "EUR", at = 10)
             fail("Future FX observations must not be used")
@@ -245,7 +245,7 @@ class PortfolioPerformanceCalculatorTest {
     @Test
     fun rejectsDuplicateFxObservationAndInvalidSource() {
         val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
-        val duplicate = FxObservation("USD", "EUR", d("0.9"), 1, "feed")
+        val duplicate = FxObservation("USD", "EUR", d("0.9"), 1, "feed", receivedAtEpochMillis = 1)
         try {
             calculate(events, fx = listOf(duplicate, duplicate))
             fail("Expected duplicate FX observation rejection")
