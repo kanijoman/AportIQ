@@ -10,7 +10,7 @@ class ListingMarketPriceSyncTargetResolverTest {
             listings = listOf(listing("nasdaq", "instrument-a"), listing("xetra", "instrument-a")),
             mappings = listOf(
                 mapping("nasdaq", providerId = "provider-a", symbol = "ABC.US"),
-                mapping("xetra", providerId = "provider-a", symbol = "ABC.DE"),
+                mapping("xetra", listingId = "xetra", providerId = "provider-a", symbol = "ABC.DE", exchange = "XETR"),
                 mapping("nasdaq-other-provider", listingId = "nasdaq", providerId = "provider-b", symbol = "ABC")
             ),
             providerId = "provider-a",
