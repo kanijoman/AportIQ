@@ -241,11 +241,18 @@ object PortfolioPerformanceCalculator {
                     quantityByAccount[key] = remaining
                     positionCostBaseByAccount[key] =
                         if (remaining.signum() == 0) BigDecimal.ZERO else oldCostBase.subtract(removedCostBase)
-                    feesBase = feesBase.add(convert(event.fee, event.currency, event.occurredAtEpochMillis))
+                    feesBase = feesBase.add(
+                        convert(event.fee, event.currency, event.occurredAtEpochMillis, FxConversionPurpose.TRANSACTION)
+                    )
                 }
                 LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> {
                     externalFlowsBase = externalFlowsBase.add(
-                        convert(event.cashAmount, event.currency, event.occurredAtEpochMillis)
+                        convert(
+                            event.cashAmount,
+                            event.currency,
+                            event.occurredAtEpochMillis,
+                            FxConversionPurpose.TRANSACTION
+                        )
                     )
                 }
                 LedgerType.TRANSFER_OUT, LedgerType.TRANSFER_IN -> Unit
