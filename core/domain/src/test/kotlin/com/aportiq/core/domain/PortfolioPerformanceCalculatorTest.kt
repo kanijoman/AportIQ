@@ -456,4 +456,51 @@ class PortfolioPerformanceCalculatorTest {
     }
 
 
+
+    @Test
+    fun valuesTheSameInstrumentIndependentlyAcrossTwoListings() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "500", 1, "deposit"),
+            event(LedgerType.BUY, "-100", 2, "buy-xnas", "ABC", "1", "100")
+                .copy(listingId = "listing-xnas"),
+            event(LedgerType.BUY, "-200", 3, "buy-xetr", "ABC", "1", "200")
+                .copy(listingId = "listing-xetr")
+        )
+        val prices = listOf(
+            MarketPriceObservation("ABC", "EUR", d("110"), 10, "feed-xnas", listingId = "listing-xnas"),
+            MarketPriceObservation("ABC", "EUR", d("220"), 10, "feed-xetr", listingId = "listing-xetr")
+        )
+
+        val snapshot = calculate(events, prices = prices)
+
+        assertEquals(0, snapshot.marketValueBase.compareTo(d("330")))
+        assertEquals(0, snapshot.openCostBasisBase.compareTo(d("300")))
+        assertEquals(0, snapshot.unrealizedPnlBase.compareTo(d("30")))
+        assertEquals(2, snapshot.marketDataUsed.size)
+        assertEquals(setOf("listing-xnas", "listing-xetr"), snapshot.marketDataUsed.map { it.listingId }.toSet())
+    }
+
+    @Test
+    fun realizesAndRetainsCostBasisWithinTheSoldListingOnly() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "600", 1, "deposit"),
+            event(LedgerType.BUY, "-200", 2, "buy-xnas", "ABC", "2", "100")
+                .copy(listingId = "listing-xnas"),
+            event(LedgerType.BUY, "-200", 3, "buy-xetr", "ABC", "1", "200")
+                .copy(listingId = "listing-xetr"),
+            event(LedgerType.SELL, "120", 4, "sell-xnas", "ABC", "1", "120")
+                .copy(listingId = "listing-xnas")
+        )
+        val prices = listOf(
+            MarketPriceObservation("ABC", "EUR", d("100"), 10, "feed-xnas", listingId = "listing-xnas"),
+            MarketPriceObservation("ABC", "EUR", d("200"), 10, "feed-xetr", listingId = "listing-xetr")
+        )
+
+        val snapshot = calculate(events, prices = prices)
+
+        assertEquals(0, snapshot.realizedPnlBase.compareTo(d("20")))
+        assertEquals(0, snapshot.openCostBasisBase.compareTo(d("300")))
+        assertEquals(0, snapshot.marketValueBase.compareTo(d("300")))
+        assertEquals(0, snapshot.unrealizedPnlBase.compareTo(BigDecimal.ZERO))
+    }
 }
