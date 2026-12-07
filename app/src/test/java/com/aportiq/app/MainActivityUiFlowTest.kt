@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -145,10 +146,10 @@ class MainActivityUiFlowTest {
                 composeRule.onAllNodesWithText(value, substring = true)
                     .fetchSemanticsNodes().isNotEmpty()
             }
-        } catch (failure: Exception) {
-            val semanticsTree = composeRule.onRoot(useUnmergedTree = true).printToString()
+        } catch (failure: Throwable) {
+            composeRule.onRoot(useUnmergedTree = true).printToLog("MainActivityUiFlowTest")
             throw AssertionError(
-                "Timed out waiting for text <$value>. Full Compose semantics tree at failure:\n$semanticsTree",
+                "Timed out waiting for text <$value>. Full Compose semantics tree was printed to the test log.",
                 failure
             )
         }
