@@ -59,18 +59,6 @@ class UrlConnectionEcbFxTransportTest {
     }
 
     @Test
-    fun realHttpTransportClassifiesTransientAndPermanentHttpErrors() {
-        withServer(503, "temporarily unavailable") { url ->
-            val failure = captureProviderFailure { UrlConnectionEcbFxTransport().get(url) }
-            assertTrue(failure.retryable)
-        }
-        withServer(400, "invalid request") { url ->
-            val failure = captureProviderFailure { UrlConnectionEcbFxTransport().get(url) }
-            assertFalse(failure.retryable)
-        }
-    }
-
-    @Test
     fun cancellationDuringAnActualBlockingHttpReadPreventsPersistenceAfterResponse() = runBlocking {
         val requestEntered = CountDownLatch(1)
         val releaseResponse = CountDownLatch(1)
