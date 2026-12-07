@@ -240,7 +240,7 @@ class MainActivityUiFlowTest {
         assertEquals(fundedLedger.map { it.id }, persistedEvents("UI rejected operations portfolio").map { it.id })
 
         // The funded account still owns no units, so a SELL must also be rejected.
-        click("Manual")
+        clickFirst("Manual")
         click("SELL")
         enter("Cantidad", "1")
         enter("Precio unitario", "50")
