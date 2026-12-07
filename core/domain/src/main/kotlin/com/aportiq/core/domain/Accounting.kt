@@ -118,7 +118,6 @@ object LedgerProjector {
         }
 
         val effectiveEvents = events.filterNot { it.id.isNotBlank() && it.id in reversedIds }
-        val consolidated = projectEffective(effectiveEvents)
 
         val accountIds = effectiveEvents
             .filter { it.accountAttribution == AccountAttribution.ACCOUNT }
@@ -133,9 +132,19 @@ object LedgerProjector {
         val portfolioLevelCash = projectEffective(effectiveEvents.filter {
             it.accountAttribution == AccountAttribution.PORTFOLIO
         }).cashByCurrency
-        val legacyCash = projectEffective(effectiveEvents.filter {
+        val legacySnapshot = projectEffective(effectiveEvents.filter {
             it.accountAttribution == AccountAttribution.LEGACY_UNATTRIBUTED
-        }).cashByCurrency
+        })
+        val legacyCash = legacySnapshot.cashByCurrency
+
+        // Trades are replayed per account above. Consolidation must aggregate the
+        // remaining positions, not replay account-specific sells against one
+        // synthetic portfolio position.
+        val consolidatedCash = projectEffective(effectiveEvents).cashByCurrency
+        val consolidated = PortfolioSnapshot(
+            cashByCurrency = consolidatedCash,
+            positions = consolidatePositions(accountSnapshots.values + legacySnapshot)
+        )
 
         validateCashReconciliation(consolidated.cashByCurrency, accountSnapshots, portfolioLevelCash, legacyCash)
 
@@ -305,6 +314,47 @@ object LedgerProjector {
 
     private fun positionKey(instrumentId: String, listingId: String?): String =
         listingId?.let { "listing:$it" } ?: instrumentId
+
+    private fun consolidatePositions(snapshots: Collection<PortfolioSnapshot>): Map<String, Position> {
+        data class Aggregate(
+            val instrumentId: String,
+            val listingId: String?,
+            val currency: String,
+            var quantity: BigDecimal,
+            var totalCost: BigDecimal
+        )
+
+        val aggregates = mutableMapOf<String, Aggregate>()
+        snapshots.flatMap { it.positions.values }.forEach { position ->
+            val key = positionKey(position.instrumentId, position.listingId)
+            val aggregate = aggregates[key]
+            if (aggregate != null && aggregate.currency != position.currency) {
+                throw LedgerException("Mixed currencies for instrument position")
+            }
+            if (aggregate == null) {
+                aggregates[key] = Aggregate(
+                    instrumentId = position.instrumentId,
+                    listingId = position.listingId,
+                    currency = position.currency,
+                    quantity = position.quantity,
+                    totalCost = position.quantity.multiply(position.averageCost)
+                )
+            } else {
+                aggregate.quantity = aggregate.quantity.add(position.quantity)
+                aggregate.totalCost = aggregate.totalCost.add(position.quantity.multiply(position.averageCost))
+            }
+        }
+
+        return aggregates.mapValues { (_, aggregate) ->
+            Position(
+                instrumentId = aggregate.instrumentId,
+                quantity = aggregate.quantity,
+                averageCost = aggregate.totalCost.divide(aggregate.quantity, AVERAGE_COST_SCALE, roundingMode),
+                currency = aggregate.currency,
+                listingId = aggregate.listingId
+            )
+        }
+    }
 
     private fun projectEffective(events: List<LedgerEvent>): PortfolioSnapshot {
         val cash = mutableMapOf<String, BigDecimal>()
