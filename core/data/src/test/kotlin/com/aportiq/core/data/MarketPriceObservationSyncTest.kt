@@ -200,7 +200,7 @@ class MarketPriceObservationSyncTest {
         val sync = syncWith(providerResult = listOf(future))
 
         assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { sync.sync(setOf("ABC"), 90, 140) }
+            runBlocking { sync.sync(setOf(target()), 90, 140) }
         }
         assertTrue(repository.observationsAsOf("provider-a", 140, 100).isEmpty())
     }
