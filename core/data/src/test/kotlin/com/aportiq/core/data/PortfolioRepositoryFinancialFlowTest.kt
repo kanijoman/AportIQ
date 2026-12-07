@@ -142,10 +142,17 @@ class PortfolioRepositoryFinancialFlowTest {
 
         val account = projection.accounts.getValue(accountId)
         assertEquals(0, BigDecimal("158").compareTo(account.cashByCurrency.getValue("USD")))
-        val position = account.positions.getValue("instrument-abc")
+        val positionKey = "listing:listing-xnas"
+        val position = account.positions.getValue(positionKey)
+        assertEquals("instrument-abc", position.instrumentId)
+        assertEquals("listing-xnas", position.listingId)
+        assertEquals("USD", position.currency)
         assertEquals(0, BigDecimal("1").compareTo(position.quantity))
         assertEquals(0, BigDecimal("50.5").compareTo(position.averageCost))
         assertEquals(0, BigDecimal("158").compareTo(projection.consolidated.cashByCurrency.getValue("USD")))
-        assertEquals(0, BigDecimal("1").compareTo(projection.consolidated.positions.getValue("instrument-abc").quantity))
+        val consolidatedPosition = projection.consolidated.positions.getValue(positionKey)
+        assertEquals("instrument-abc", consolidatedPosition.instrumentId)
+        assertEquals("listing-xnas", consolidatedPosition.listingId)
+        assertEquals(0, BigDecimal("1").compareTo(consolidatedPosition.quantity))
     }
 }
