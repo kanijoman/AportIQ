@@ -353,3 +353,11 @@ Al final se vuelven a consultar las filas Room y se reconstruye la proyección c
 - CI fast #653 (run ID `47930726982`) volvió a fallar en `createPortfolio()`: el matcher con `waitUntil` encontró inicialmente el nodo, pero `performScrollTo()` ya no pudo resolverlo; otro test tampoco observó el estado seleccionado. El problema fue introducido por la modificación del helper en este PR.
 - Se comparó con `main`, donde permanece la implementación exacta que pasó los CI #639 y #640 de PR #157: esperar el nombre, localizar la fila con `hasText(name) and hasClickAction()`, pulsarla y esperar `Seleccionada` y `Cuentas de la cartera`. Se restaura esa implementación probada en commit `4c41a1e9085a324881cc266478c69f9b562be351`.
 - Esta reversión evita seguir experimentando con APIs y sincronización Compose. El fallo #653 no demuestra un defecto del flujo financiero nuevo: el test se detuvo en la preparación de cartera. CI de validación del commit restaurado pendiente.
+
+
+### CI #655 — diagnóstico y endurecimiento de sincronización
+
+- CI fast #655 (run ID `47931630737`, job `147021301891`) compiló correctamente y ejecutó los tres tests UI. Fallaron dos: el nuevo escenario observó solo un `DEPOSIT` donde esperaba dos; el flujo de efectivo anterior volvió a expirar esperando `Seleccionada` en `createPortfolio()`.
+- El primer fallo evidencia que esperar el texto genérico `Operación registrada` no garantiza que la segunda operación haya terminado: el mensaje de éxito de la primera podía seguir visible. Se reemplaza esa sincronización por una espera sobre el número real de filas persistidas en Room antes de comprobar el estado inicial de dos depósitos.
+- Para la selección de cartera, se elimina el scroll entre la consulta del nodo y el clic. El helper espera a la fila realmente clicable y la pulsa directamente; después espera el encabezado condicional `Cuentas de la cartera`, no el texto interno `Seleccionada`.
+- Commit `dec5f470e83701e3e9914008c58cd244be61bd14`. La nueva ejecución CI debe demostrar que la preparación completa y los tres rechazos pasan. No se modificó producción ni se redujeron las aserciones financieras.
