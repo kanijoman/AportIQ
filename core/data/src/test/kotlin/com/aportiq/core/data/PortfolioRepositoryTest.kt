@@ -167,7 +167,7 @@ class PortfolioRepositoryTest {
         })
         assertEquals(0, BigDecimal("200").compareTo(projection.accounts.getValue(manualAccountId).cashByCurrency.getValue("USD")))
         assertEquals(0, BigDecimal("10").compareTo(projection.accounts.getValue(manualAccountId).cashByCurrency.getValue("EUR")))
-        assertTrue(projection.accounts.getValue(secondaryAccount.id).cashByCurrency.isEmpty())
+        assertTrue(repository.ledgerEventsForAccount(portfolio.id, secondaryAccount.id).isEmpty())
         assertEquals(0, projection.consolidated.positions.size)
         assertEquals(0, BigDecimal("200").compareTo(projection.consolidated.cashByCurrency.getValue("USD")))
         assertEquals(0, BigDecimal("10").compareTo(projection.consolidated.cashByCurrency.getValue("EUR")))
