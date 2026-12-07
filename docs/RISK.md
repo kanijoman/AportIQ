@@ -139,3 +139,12 @@ La propuesta debe incluir una `VerifiedAssetClassification` emitida a partir de 
 El campo histórico `InstrumentEntity.assetType` es texto libre y no se considera prueba de clasificación canónica. No se realiza backfill ni migración automática: no hay base para convertir esos valores históricos sin verificación. La integración del catálogo verificado que alimente esta entrada sigue siendo una dependencia antes de habilitar operativa real. Esta guarda de dominio no crea órdenes ni sustituye aprobación humana.
 
 El test de contrato cubre mapa ausente, exposición excesiva, clave mal formada y exposición dentro del límite. La evidencia de integración queda condicionada al CI del PR correspondiente.
+
+
+## IP-57 — Identidad explícita de cartera e instrumento
+
+La instantánea `PreTradePortfolioState` incluye un `portfolioId` obligatorio. El evaluador rechaza con `PORTFOLIO_SCOPE_MISMATCH` cuando la valoración pertenece a una cartera distinta del perfil de riesgo, y rechaza identificadores vacíos como estado inválido. Esto impide reutilizar caja, pérdidas o exposiciones de otra cartera aunque la señal y el perfil coincidan.
+
+`VerifiedAssetClassification` incluye un `instrumentId` obligatorio. La clasificación solo puede respaldar la propuesta del mismo instrumento; una discrepancia produce `INSTRUMENT_CLASSIFICATION_SCOPE_MISMATCH`, mientras que identificadores vacíos o metadatos de verificación inválidos producen `INVALID_ASSET_CLASS_CLASSIFICATION`. No se infiere identidad desde ticker o nombre.
+
+La caracterización TDD de estas dos discrepancias está en PR #130. Esta etapa no conecta el evaluador a órdenes ni a brokers. La política de calidad de mercado versionada y con procedencia se trata en una etapa posterior de IP-57.

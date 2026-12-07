@@ -26,6 +26,8 @@ const val ASSET_CLASS_TAXONOMY_VERSION = "aportiq-1"
  * A provider price/ticker/name is not sufficient evidence by itself.
  */
 data class VerifiedAssetClassification(
+    /** Instrument identity to which this verified classification is bound. */
+    val instrumentId: String,
     val assetClass: AssetClass,
     val taxonomyVersion: String,
     val sourceId: String,
