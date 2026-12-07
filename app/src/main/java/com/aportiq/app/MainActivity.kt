@@ -87,7 +87,8 @@ class MainActivity : ComponentActivity() {
                                 id = row.id, reversesEventId = row.reversesEventId,
                                 brokerAccountId = row.brokerAccountId,
                                 accountAttribution = com.aportiq.core.domain.AccountAttribution.valueOf(row.accountAttribution),
-                                transferId = row.transferId, reversesTransferId = row.reversesTransferId
+                                transferId = row.transferId, reversesTransferId = row.reversesTransferId,
+                                listingId = row.listingId
                             )
                         }
                         val projection = LedgerProjector.projectDetailed(events)
