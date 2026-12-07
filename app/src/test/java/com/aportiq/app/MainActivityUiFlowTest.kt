@@ -44,12 +44,12 @@ class MainActivityUiFlowTest {
 
         enter("Importe en EUR", "100")
         click("Registrar operación")
-        awaitExactText("EUR: 100")
+        awaitLedgerBalance("EUR: 100")
 
         click("WITHDRAWAL")
         enter("Importe en EUR", "10")
         click("Registrar operación")
-        awaitExactText("EUR: 90")
+        awaitLedgerBalance("EUR: 90")
 
         enter("Nueva cuenta manual", "Second account")
         click("Añadir cuenta")
@@ -90,14 +90,14 @@ class MainActivityUiFlowTest {
         enter("Precio unitario", "50")
         enter("Comisión", "1")
         click("Registrar operación")
-        awaitExactText("USD: -101")
+        awaitLedgerBalance("USD: -101")
 
         click("SELL")
         enter("Cantidad", "1")
         enter("Precio unitario", "60")
         enter("Comisión", "1")
         click("Registrar operación")
-        awaitExactText("USD: -42")
+        awaitLedgerBalance("USD: -42")
         composeRule.onNodeWithText("1 uds.", substring = false).assertExists()
     }
 
@@ -125,10 +125,12 @@ class MainActivityUiFlowTest {
         composeRule.onNodeWithText(label).performClick()
     }
 
-    private fun awaitExactText(value: String) {
+    private fun awaitLedgerBalance(balance: String) {
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText(value, substring = false)
-                .fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText(
+                "Efectivo consolidado — $balance",
+                substring = true
+            ).fetchSemanticsNodes().isNotEmpty()
         }
     }
 
