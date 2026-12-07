@@ -219,3 +219,78 @@ Estos incidentes obligan a añadir los siguientes controles a la revisión de ca
 - [ ] La prueba falla ante una regresión representativa, no solo ante una ausencia accidental de UI.
 
 Este checklist se aplica progresivamente al inventario IP-62 y a los nuevos tests IP-63/IP-64/IP-65. La revisión de mutaciones se usa de forma selectiva en reglas críticas, no como sustituto de la matriz escenario × nivel.
+
+
+---
+
+## Auditoría detallada IP-62 + IP-65 — 7 dic 2026
+
+**Base:** `main` en `ce28f420c199a19d5eafe07abc966487d8c65873`.  
+**CI:** workflow `Android CI / verify`, tarea `./gradlew test :app:assembleDebug`. Esta tarea ejecuta los tests unitarios/Robolectric de los módulos y ensambla la app; no ejecuta instrumented/device tests.
+
+### Estado T3 post-merge
+
+La incidencia del run main #629 no se reprodujo al reintentar el job `verify`: el reintento terminó en `success`. Por tanto, los tests T3 de PR #149 han pasado CI fast post-merge. Se registra como intermitencia no reproducida; no se atribuye causa raíz ni se afirma que la intermitencia esté eliminada. El nightly/emulador (#48) sigue pospuesto.
+
+### Inventario de evidencia por nivel
+
+| Nivel | Evidencia actual en main | Qué demuestra | Límite |
+|---|---|---|---|
+| Unit | `LedgerProjectorTest`, `AccountLedgerProjectorTest`, `ListingLedgerProjectionTest`, `PortfolioPerformanceCalculatorTest`, `PortfolioReturnsCalculatorTest`, `PreTradeRiskEvaluatorTest`, `RiskProfileResolverTest`, `RiskProfileValidatorTest`, `InstrumentListingContractTest` | Reglas de dominio, cálculos, atribución, identidad y validaciones puras. | No demuestra persistencia, UI ni recorrido completo. |
+| Component / integration | `PortfolioRepositoryTest`, `PortfolioAccountOperationsTest`, `PortfolioDatabaseTransactionTest`, `PortfolioDatabaseLedgerAtomicityTest`, `PortfolioDatabaseMigrationTest`, `PortfolioDatabaseManualAccountTransactionTest`, `PortfolioDatabaseDeviceTest`, `PortfolioDatabaseMigrationDeviceTest`, `InstrumentListingPersistenceTest`, `FxObservationRepositoryTest`, `MarketPriceObservationRepositoryTest` | Colaboración de repositorio/DAO/Room, constraints, transacciones, migraciones, rollback, idempotencia y persistencia de observaciones. | Los tests `androidTest` instrumentados no forman parte del workflow fast actual; su ejecución depende del entorno device/nightly. |
+| Contract | `InstrumentListingContractTest`, `BrokerPortContractTest`, `EcbFxProviderBoundaryTest`, `EcbFxProviderTest`, `FrankfurterFxProviderTest`, `MarketPriceObservationSyncTest`, `ListingScopedMarketPriceObservationSyncTest`, `UrlConnectionEcbFxTransportTest` | Contratos explícitos de identidad/listing/mapping, broker neutral, formatos y ventanas FX, procedencia de precios, respuesta HTTP, reintentos y cancelación. | Los contratos de un fake no certifican un broker real; las pruebas locales HTTP no certifican servicios externos ni cancelabilidad general de `HttpURLConnection`. |
+| Cross-layer integration | `MainActivityUiFlowTest` (flujos Compose → repositorio → Room/ledger → estado visible); `EcbFxSyncWorkerTest` (worker → proveedor/fallback → persistencia). | Algunos recorridos entre capas existentes con resultado observable y/o persistido. | No cubre exhaustivamente todas las operaciones críticas ni todos los estados; los huecos restantes pertenecen a IP-63. |
+| UI integration | `MainActivityUiFlowTest.cashOperationsAndTransferCorrectionRemainAvailableThroughTheUi` y `MainActivityUiFlowTest.listingAwareBuyAndSellUseTheTradingCurrencyAndKeepThePosition`. | Interacción Compose real en Robolectric para efectivo/transferencias/correcciones y BUY/SELL listing-aware. | No es ejecución en dispositivo; no confundir con instrumented UI tests. |
+| End-to-end | **Gap explícito.** No se identifica actualmente un journey E2E que demuestre de extremo a extremo acción de usuario, persistencia, recreación/reapertura y recuperación. | — | Se planifica y cubre en IP-64, no se atribuye a los tests Compose actuales. |
+
+### Matriz escenario × nivel: estado y referencias
+
+| Escenario | Unit | Component / contract | Cross-layer / UI | E2E |
+|---|---|---|---|---|
+| Crear cartera/cuenta | Validaciones de dominio donde aplican | `PortfolioRepositoryTest`, `PortfolioAccountOperationsTest`, `PortfolioDatabaseTransactionTest` | UI de cartera/cuentas en `MainActivityUiFlowTest`; evidencia parcial | Gap: IP-64 |
+| Instrumento/listing/mapping | `InstrumentListingContractTest` | `InstrumentListingPersistenceTest`, `PortfolioRepositoryTest`, constraints Room | Alta/selección usada por el flujo BUY/SELL UI | Gap: IP-64 |
+| BUY/SELL y posición/coste | `LedgerProjectorTest`, `AccountLedgerProjectorTest`, `ListingLedgerProjectionTest` | `PortfolioRepositoryTest`, `InstrumentListingPersistenceTest` | `MainActivityUiFlowTest.listingAwareBuyAndSellUseTheTradingCurrencyAndKeepThePosition` comprueba flujo y resultado UI; cobertura cross-layer adicional sigue en IP-63 | Gap: recuperación E2E en IP-64 |
+| Efectivo/transferencia/corrección | `AccountLedgerProjectorTest`, `LedgerProjectorTest` | `PortfolioAccountOperationsTest`, `PortfolioDatabaseLedgerAtomicityTest`, `PortfolioDatabaseTransactionTest` | `MainActivityUiFlowTest.cashOperationsAndTransferCorrectionRemainAvailableThroughTheUi` | Gap: recuperación E2E en IP-64 |
+| FX y selección temporal | Tests de política/selección FX y cálculos de dominio | `FxObservationRepositoryTest`, `EcbFxSyncTest`, `DailyFxRateProviderSyncTest` | `EcbFxSyncWorkerTest` cubre worker/proveedor/persistencia | No aplica como journey principal de usuario; device/nightly pendiente |
+| Precios/listing/provider | Reglas de validez/identidad en dominio | `MarketPriceObservationRepositoryTest`, `MarketPriceObservationSyncTest`, `ListingScopedMarketPriceObservationSyncTest` | Integración de sincronización acotada; no flujo de usuario completo | Gap no prioritario para E2E; no se afirma cobertura |
+| Errores/cancelación | Clasificación y políticas de retry | `EcbFxProviderBoundaryTest`, `FrankfurterFxProviderTest`, `UrlConnectionEcbFxTransportTest` | `EcbFxSyncWorkerTest` y pruebas de flujo UI cubren estados seleccionados | No aplica a todos los errores; journeys deterministas se priorizan en IP-63/IP-64 |
+| Broker neutral | `BrokerPortContractTest` | Fake contractual en memoria | Sin integración de broker real | No aplicable: ejecución real fuera de alcance |
+
+Las referencias anteriores identifican clases/métodos reales presentes en `main`. Las celdas que indican gap no se contabilizan como cubiertas por tests de niveles adyacentes.
+
+### IP-65 — auditoría de contratos por frontera
+
+| Frontera | Evidencia revisada | Resultado |
+|---|---|---|
+| Instrument ↔ Listing ↔ ProviderInstrumentMapping | `InstrumentListingContractTest`, `InstrumentListingPersistenceTest`, `PortfolioRepositoryTest` | Cubiertos identidad económica/listing múltiple, mercado/divisa, ventanas, estado, mapping verificado/no verificado, procedencia, FK y asociación del trade con listing/divisa. Se amplían casos inválidos de metadatos abajo. |
+| Portfolio/account/listing/currency ↔ ledger/DAO | `PortfolioRepositoryTest`, `PortfolioAccountOperationsTest`, `PortfolioDatabaseLedgerAtomicityTest`, `PortfolioDatabaseTransactionTest`, `AccountLedgerProjectorTest`, `ListingLedgerProjectionTest` | Cobertura existente de pertenencia, atribución, aislamiento, incompatibilidades, idempotencia, restricciones, atomicidad y ausencia de efectos parciales. |
+| Provider ↔ sync ↔ repository (FX) | `EcbFxProviderTest`, `EcbFxProviderBoundaryTest`, `FrankfurterFxProviderTest`, `EcbFxSyncTest`, `DailyFxRateProviderSyncTest`, `EcbFxSyncWorkerTest` | Cobertura de formatos, dimensiones, divisas solicitadas, fechas, límites inclusivos, snapshot completo, fallback, retry, procedencia, persistencia y cancelación propagada. |
+| Provider ↔ sync ↔ repository (precios) | `MarketPriceObservationSyncTest`, `ListingScopedMarketPriceObservationSyncTest`, repositorio de observaciones | Cobertura de listing/instrument/divisa, provider, batch completo, datos no solicitados, frescura/tiempo, retry e idempotencia. |
+| Transporte HTTP | `UrlConnectionEcbFxTransportTest` | Respuesta correcta, clasificación 400/503 y cancelación durante lectura bloqueante en servidor local; no garantiza interrupción inmediata de toda llamada HTTP real. |
+| UI/application ↔ dominio | `MainActivityUiFlowTest` | Flujos UI actuales cubiertos para efectivo/transferencias/correcciones y BUY/SELL listing-aware. Estados y errores no cubiertos exhaustivamente: seguimiento IP-63; no duplicar aquí. |
+| BrokerPort | `BrokerPortContractTest` | Capabilities, paper/live guard, idempotencia, conflicto de payload, scope por cuenta, envío ambiguo, retry, cancelación, filtrado y errores tipados. Sin adaptador real. |
+
+### Gaps contractuales encontrados y tests añadidos
+
+La auditoría detectó que `InstrumentListingContractTest` comprobaba varios rechazos de listing/mapping, pero no recorría de forma explícita los campos de identidad y metadatos obligatorios de los tres modelos. Se amplía con tres pruebas de contrato:
+
+- `rejectsInstrumentWithMalformedStableIdentityOrMissingMetadata`: ID mal formado, nombre/tipo vacíos e ISIN/issuer vacíos.
+- `rejectsListingWithMalformedIdentityOrMissingTradingMetadata`: ID/instrumentId mal formados, símbolo/zona horaria/calendario vacíos y límites de validez negativos.
+- `rejectsProviderMappingWithMalformedIdentityOrValidityMetadata`: identificadores/proveedor/símbolo/mercado vacíos, fechas negativas y ventana invertida.
+
+Estas pruebas ejercitan validadores ya existentes; no cambian producción. Su evidencia de ejecución queda condicionada al CI del PR que las incorpora.
+
+### Hallazgo diferido: normalización en registro de listing
+
+En `PortfolioRepository` se observa una diferencia entre `createInstrumentWithListing` (normaliza `localSymbol` con `trim().uppercase()`) y `registerListing` (persiste el valor recibido sin esa normalización). No se altera en este lote porque el cambio está incluido en el refactor pendiente PR #151 y no debe mezclarse ni adelantarse mientras IP-53 siga abierto. Se conserva como hallazgo explícito para resolver y probar al desbloquear IP-59; no se declara cerrado el contrato de normalización hasta entonces.
+
+### Clasificación de gaps que permanecen fuera de IP-62/IP-65
+
+- **IP-63:** completar integración entre capas para cada operación financiera crítica, especialmente evidencia persistida completa y estados de error/cancelación.
+- **IP-64:** journeys E2E con recreación/reapertura y recuperación real.
+- **Device/nightly (#48):** ejecución instrumentada pendiente; CI fast/Robolectric no la sustituye.
+- **Broker real / proveedores autenticados:** fuera del alcance aprobado.
+
+### Criterio de aceptación de este lote
+
+IP-62 queda documentado con inventario y matriz basada en evidencia concreta; IP-65 queda auditado con pruebas adicionales para los huecos de validación de metadatos. Los gaps de IP-63/IP-64 y la normalización pendiente se mantienen visibles y no se contabilizan como cobertura. El cierre definitivo de IP-62/IP-65 requiere CI fast verde para el PR y `main` tras integración.

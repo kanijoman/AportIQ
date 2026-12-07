@@ -2,6 +2,8 @@ package com.aportiq.app
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -118,7 +120,11 @@ class MainActivityUiFlowTest {
         enter("Nombre de cartera", name)
         click("Crear cartera")
         awaitText(name)
-        click(name)
+        // Select the clickable portfolio row, not just its headline text node.
+        composeRule.onNode(hasText(name) and hasClickAction())
+            .performScrollTo()
+            .performClick()
+        awaitText("Seleccionada")
         awaitText("Cuentas de la cartera")
     }
 
