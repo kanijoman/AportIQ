@@ -285,4 +285,111 @@ class PortfolioRepositoryTest {
         assertEquals(emptyList<LedgerEventEntity>(), repository.ledgerEvents(portfolio.id))
     }
 
+
+    @Test fun correctTransferAppendsOneInversePairAndRestoresAccountBalances() = runBlocking {
+        repository.createPortfolio("Corrección transferencia", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+        val dao = database.portfolioDao()
+        dao.insertBrokerAccount(BrokerAccountEntity("account-a", "TEST", "A"))
+        dao.insertBrokerAccount(BrokerAccountEntity("account-b", "TEST", "B"))
+        dao.linkBrokerAccount(PortfolioBrokerAccountCrossRef(portfolio.id, "account-a"))
+        dao.linkBrokerAccount(PortfolioBrokerAccountCrossRef(portfolio.id, "account-b"))
+        repository.appendEvent(LedgerEventEntity(
+            "deposit-a", portfolio.id, null, "DEPOSIT", "EUR", "0", "0", "0", "100", 1,
+            brokerAccountId = "account-a", accountAttribution = "ACCOUNT"
+        ))
+        repository.appendTransfer(
+            LedgerEventEntity("transfer-out", portfolio.id, null, "TRANSFER_OUT", "EUR", "0", "0", "0", "-40", 2,
+                brokerAccountId = "account-a", accountAttribution = "ACCOUNT", transferId = "transfer-1"),
+            LedgerEventEntity("transfer-in", portfolio.id, null, "TRANSFER_IN", "EUR", "0", "0", "0", "40", 2,
+                brokerAccountId = "account-b", accountAttribution = "ACCOUNT", transferId = "transfer-1")
+        )
+
+        repository.correctTransfer(portfolio.id, "transfer-1")
+
+        val rows = repository.ledgerEvents(portfolio.id)
+        assertEquals(5, rows.size)
+        val correction = rows.filter { it.reversesTransferId == "transfer-1" }
+        assertEquals(2, correction.size)
+        assertEquals(1, correction.map { it.transferId }.distinct().size)
+        val projection = com.aportiq.core.domain.LedgerProjector.projectDetailed(rows.map {
+            com.aportiq.core.domain.LedgerEvent(
+                type = com.aportiq.core.domain.LedgerType.valueOf(it.type),
+                currency = it.currency,
+                cashAmount = it.cashAmount.toBigDecimal(),
+                instrumentId = it.instrumentId,
+                quantity = it.quantity.toBigDecimal(),
+                unitPrice = it.unitPrice.toBigDecimal(),
+                fee = it.fee.toBigDecimal(),
+                occurredAtEpochMillis = it.occurredAtEpochMillis,
+                id = it.id,
+                reversesEventId = it.reversesEventId,
+                brokerAccountId = it.brokerAccountId,
+                accountAttribution = com.aportiq.core.domain.AccountAttribution.valueOf(it.accountAttribution),
+                transferId = it.transferId,
+                reversesTransferId = it.reversesTransferId
+            )
+        })
+        assertEquals(0, projection.consolidated.cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("100")))
+        assertEquals(0, projection.accounts.getValue("account-a").cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("100")))
+        assertEquals(0, projection.accounts.getValue("account-b").cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("0")))
+    }
+
+    @Test fun failedTransferCorrectionLeavesOriginalLedgerUnchangedWhenDestinationSpentCash() = runBlocking {
+        repository.createPortfolio("Rollback corrección", "EUR")
+        val portfolio = repository.observePortfolios().first().single()
+        val dao = database.portfolioDao()
+        dao.insertBrokerAccount(BrokerAccountEntity("account-a", "TEST", "A"))
+        dao.insertBrokerAccount(BrokerAccountEntity("account-b", "TEST", "B"))
+        dao.linkBrokerAccount(PortfolioBrokerAccountCrossRef(portfolio.id, "account-a"))
+        dao.linkBrokerAccount(PortfolioBrokerAccountCrossRef(portfolio.id, "account-b"))
+        repository.appendEvent(LedgerEventEntity(
+            "deposit-a", portfolio.id, null, "DEPOSIT", "EUR", "0", "0", "0", "100", 1,
+            brokerAccountId = "account-a", accountAttribution = "ACCOUNT"
+        ))
+        repository.appendTransfer(
+            LedgerEventEntity("transfer-out", portfolio.id, null, "TRANSFER_OUT", "EUR", "0", "0", "0", "-40", 2,
+                brokerAccountId = "account-a", accountAttribution = "ACCOUNT", transferId = "transfer-1"),
+            LedgerEventEntity("transfer-in", portfolio.id, null, "TRANSFER_IN", "EUR", "0", "0", "0", "40", 2,
+                brokerAccountId = "account-b", accountAttribution = "ACCOUNT", transferId = "transfer-1")
+        )
+        repository.appendEvent(LedgerEventEntity(
+            "spend-b", portfolio.id, null, "WITHDRAWAL", "EUR", "0", "0", "0", "-25", 3,
+            brokerAccountId = "account-b", accountAttribution = "ACCOUNT"
+        ))
+        val before = repository.ledgerEvents(portfolio.id)
+
+        try {
+            repository.correctTransfer(portfolio.id, "transfer-1")
+            fail("Expected correction to be rejected when the destination account has spent the transferred cash")
+        } catch (_: IllegalArgumentException) {
+            // Expected: the inverse transfer would overdraw the destination account.
+        }
+
+        assertEquals(before, repository.ledgerEvents(portfolio.id))
+        assertEquals(4, repository.ledgerEvents(portfolio.id).size)
+    }
+
+    @Test fun accountLedgerQueryIsScopedToPortfolioWhenOneBrokerAccountIsLinkedToSeveralPortfolios() = runBlocking {
+        repository.createPortfolio("Portfolio uno", "EUR")
+        val first = repository.observePortfolios().first().single()
+        repository.createPortfolio("Portfolio dos", "EUR")
+        val second = repository.observePortfolios().first().single { it.id != first.id }
+        val dao = database.portfolioDao()
+        dao.insertBrokerAccount(BrokerAccountEntity("shared-account", "TEST", "Shared"))
+        dao.linkBrokerAccount(PortfolioBrokerAccountCrossRef(first.id, "shared-account"))
+        dao.linkBrokerAccount(PortfolioBrokerAccountCrossRef(second.id, "shared-account"))
+        repository.appendEvent(LedgerEventEntity(
+            "first-deposit", first.id, null, "DEPOSIT", "EUR", "0", "0", "0", "10", 1,
+            brokerAccountId = "shared-account", accountAttribution = "ACCOUNT"
+        ))
+        repository.appendEvent(LedgerEventEntity(
+            "second-deposit", second.id, null, "DEPOSIT", "EUR", "0", "0", "0", "20", 1,
+            brokerAccountId = "shared-account", accountAttribution = "ACCOUNT"
+        ))
+
+        assertEquals(listOf("first-deposit"), repository.ledgerEventsForAccount(first.id, "shared-account").map { it.id })
+        assertEquals(listOf("second-deposit"), repository.ledgerEventsForAccount(second.id, "shared-account").map { it.id })
+    }
+
 }
