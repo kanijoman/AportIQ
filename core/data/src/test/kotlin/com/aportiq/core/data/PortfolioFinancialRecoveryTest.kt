@@ -166,8 +166,7 @@ class PortfolioFinancialRecoveryTest {
             assertEquals("USD", recoveredPosition.currency)
             assertMoney("1", recoveredPosition.quantity)
             assertMoney("50.5", recoveredPosition.averageCost)
-            assertEquals(1, recoveredProjection.consolidated.positions.getValue(positionKey).quantity.compareTo(BigDecimal.ONE))
-                .also { assertEquals(0, it) }
+            assertMoney("1", recoveredProjection.consolidated.positions.getValue(positionKey).quantity)
 
             val originalTransfer = recoveredEvents.filter { it.transferId == "recovery-transfer" }
             val correction = recoveredEvents.filter { it.reversesTransferId == "recovery-transfer" }
