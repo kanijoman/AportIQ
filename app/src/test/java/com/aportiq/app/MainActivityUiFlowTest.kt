@@ -196,7 +196,7 @@ class MainActivityUiFlowTest {
         awaitText("Cuenta Secondary creada")
 
         // Fund only the Manual account, in two currencies.
-        click("Manual")
+        clickFirst("Manual")
         enter("Divisa del efectivo (ISO 4217)", "USD")
         enter("Importe en USD", "200")
         click("Registrar operación")
@@ -230,7 +230,7 @@ class MainActivityUiFlowTest {
         click("Crear instrumento y listing")
         awaitText("RJF · XNAS · USD")
 
-        click("Secondary")
+        clickFirst("Secondary")
         click("BUY")
         enter("Cantidad", "1")
         enter("Precio unitario", "50")
@@ -277,6 +277,13 @@ class MainActivityUiFlowTest {
 
     private fun click(label: String) {
         composeRule.onNodeWithText(label)
+            .performScrollTo()
+            .performClick()
+    }
+
+    private fun clickFirst(label: String) {
+        composeRule.onAllNodesWithText(label)
+            .onFirst()
             .performScrollTo()
             .performClick()
     }
