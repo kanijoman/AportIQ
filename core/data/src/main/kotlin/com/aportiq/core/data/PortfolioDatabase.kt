@@ -19,6 +19,11 @@ import com.aportiq.core.domain.AccountAttribution
 import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.LedgerType
+import com.aportiq.core.domain.InstrumentReferenceValidator
+import com.aportiq.core.domain.Listing
+import com.aportiq.core.domain.ListingStatus
+import com.aportiq.core.domain.ProviderInstrumentMapping
+import com.aportiq.core.domain.ProviderMappingStatus
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
 
@@ -54,10 +59,51 @@ data class InstrumentEntity(
 )
 
 @Entity(
+    tableName = "listings",
+    foreignKeys = [
+        ForeignKey(entity = InstrumentEntity::class, parentColumns = ["id"], childColumns = ["instrumentId"], onDelete = ForeignKey.RESTRICT)
+    ],
+    indices = [Index("instrumentId"), Index(value = ["mic", "localSymbol", "tradingCurrency"])]
+)
+data class ListingEntity(
+    @PrimaryKey val id: String,
+    val instrumentId: String,
+    val mic: String,
+    val localSymbol: String,
+    val tradingCurrency: String,
+    val timezone: String,
+    val calendarId: String,
+    val status: String,
+    val validFromEpochMillis: Long? = null,
+    val validToEpochMillis: Long? = null
+)
+
+@Entity(
+    tableName = "provider_instrument_mappings",
+    foreignKeys = [
+        ForeignKey(entity = ListingEntity::class, parentColumns = ["id"], childColumns = ["listingId"], onDelete = ForeignKey.RESTRICT)
+    ],
+    indices = [Index("listingId"), Index("providerId")]
+)
+data class ProviderInstrumentMappingEntity(
+    @PrimaryKey val id: String,
+    val providerId: String,
+    val listingId: String,
+    val providerSymbol: String,
+    val providerExchange: String? = null,
+    val validFromEpochMillis: Long? = null,
+    val validToEpochMillis: Long? = null,
+    val verifiedAtEpochMillis: Long? = null,
+    val verificationMethod: String = "",
+    val status: String
+)
+
+@Entity(
     tableName = "ledger_events",
     foreignKeys = [
         ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.RESTRICT),
         ForeignKey(entity = InstrumentEntity::class, parentColumns = ["id"], childColumns = ["instrumentId"], onDelete = ForeignKey.RESTRICT),
+        ForeignKey(entity = ListingEntity::class, parentColumns = ["id"], childColumns = ["listingId"], onDelete = ForeignKey.RESTRICT),
         ForeignKey(
             entity = PortfolioBrokerAccountCrossRef::class,
             parentColumns = ["portfolioId", "brokerAccountId"],
@@ -69,7 +115,7 @@ data class InstrumentEntity(
         Index("portfolioId"), Index("instrumentId"),
         Index(value = ["portfolioId", "occurredAtEpochMillis"]),
         Index(value = ["portfolioId", "brokerAccountId", "occurredAtEpochMillis"]),
-        Index("transferId")
+        Index("transferId"), Index("listingId")
     ]
 )
 data class LedgerEventEntity(
@@ -87,7 +133,8 @@ data class LedgerEventEntity(
     val brokerAccountId: String? = null,
     val accountAttribution: String = "ACCOUNT",
     val transferId: String? = null,
-    val reversesTransferId: String? = null
+    val reversesTransferId: String? = null,
+    val listingId: String? = null
 )
 
 @Dao
@@ -120,6 +167,28 @@ interface PortfolioDao {
     @Insert suspend fun insertInstrument(instrument: InstrumentEntity)
     @Query("SELECT * FROM instruments WHERE symbol = :symbol AND currency = :currency LIMIT 1") suspend fun findInstrument(symbol: String, currency: String): InstrumentEntity?
     @Query("SELECT * FROM instruments WHERE id = :id LIMIT 1") suspend fun getInstrument(id: String): InstrumentEntity?
+    @Insert suspend fun insertListing(listing: ListingEntity)
+    @Query("SELECT * FROM listings WHERE id = :id LIMIT 1") suspend fun getListing(id: String): ListingEntity?
+    @Query("SELECT * FROM listings WHERE instrumentId = :instrumentId ORDER BY mic, localSymbol, tradingCurrency, id")
+    suspend fun getListingsForInstrument(instrumentId: String): List<ListingEntity>
+    @Insert suspend fun insertProviderMapping(mapping: ProviderInstrumentMappingEntity)
+    @Query("SELECT * FROM provider_instrument_mappings WHERE listingId = :listingId ORDER BY providerId, id")
+    suspend fun getProviderMappingsForListing(listingId: String): List<ProviderInstrumentMappingEntity>
+
+    @Transaction
+    suspend fun registerListing(listing: ListingEntity) {
+        require(getInstrument(listing.instrumentId) != null) { "Unknown instrument: ${listing.instrumentId}" }
+        InstrumentReferenceValidator.validateListing(listing.toDomainListing())
+        insertListing(listing)
+    }
+
+    @Transaction
+    suspend fun registerProviderMapping(mapping: ProviderInstrumentMappingEntity) {
+        require(getListing(mapping.listingId) != null) { "Unknown listing: ${mapping.listingId}" }
+        InstrumentReferenceValidator.validateProviderMapping(mapping.toDomainMapping())
+        insertProviderMapping(mapping)
+    }
+
     @Insert suspend fun insertLedgerEvent(event: LedgerEventEntity)
     @Query("SELECT * FROM ledger_events WHERE id = :id LIMIT 1") suspend fun getLedgerEvent(id: String): LedgerEventEntity?
     @Query("SELECT * FROM ledger_events WHERE reversesEventId = :eventId LIMIT 1") suspend fun getReversalFor(eventId: String): LedgerEventEntity?
@@ -150,6 +219,7 @@ interface PortfolioDao {
                 event.type == original.type && event.currency == original.currency &&
                     BigDecimal(event.cashAmount).compareTo(BigDecimal(original.cashAmount)) == 0 &&
                     event.instrumentId == original.instrumentId &&
+                    event.listingId == original.listingId &&
                     BigDecimal(event.quantity).compareTo(BigDecimal(original.quantity)) == 0 &&
                     BigDecimal(event.unitPrice).compareTo(BigDecimal(original.unitPrice)) == 0 &&
                     BigDecimal(event.fee).compareTo(BigDecimal(original.fee)) == 0 &&
@@ -285,17 +355,30 @@ interface PortfolioDao {
                 require(attribution == AccountAttribution.ACCOUNT) { "$type requires ACCOUNT attribution" }
                 val instrumentId = event.instrumentId ?: throw IllegalArgumentException("$type requires an instrument")
                 val instrument = getInstrument(instrumentId) ?: throw IllegalArgumentException("Unknown instrument: $instrumentId")
-                require(instrument.currency == event.currency) { "Event currency must match instrument currency" }
+                val listingId = event.listingId
+                if (listingId == null) {
+                    // Temporary compatibility for the legacy UI; new listing-aware entry uses explicit listing IDs.
+                    require(instrument.currency == event.currency) { "Legacy event currency must match instrument currency" }
+                } else {
+                    val listing = getListing(listingId) ?: throw IllegalArgumentException("Unknown listing: $listingId")
+                    require(listing.instrumentId == instrumentId) { "Listing must belong to the event instrument" }
+                    val domainListing = listing.toDomainListing()
+                    InstrumentReferenceValidator.validateListing(domainListing)
+                    require(InstrumentReferenceValidator.isListingTradable(domainListing, event.occurredAtEpochMillis)) {
+                        "Listing is not active and valid at the trade timestamp"
+                    }
+                    require(listing.tradingCurrency == event.currency) { "Event currency must match listing trading currency" }
+                }
             }
             LedgerType.DEPOSIT, LedgerType.WITHDRAWAL -> {
-                require(event.instrumentId == null) { "$type cannot reference an instrument" }
+                require(event.instrumentId == null && event.listingId == null) { "$type cannot reference an instrument or listing" }
                 require(BigDecimal(event.quantity).signum() == 0 && BigDecimal(event.unitPrice).signum() == 0 &&
                     BigDecimal(event.fee).signum() == 0) { "$type cannot contain quantity, price or fee" }
             }
             LedgerType.TRANSFER_OUT, LedgerType.TRANSFER_IN -> {
                 require(allowTransfer) { "Transfers must be appended as an atomic pair" }
                 require(attribution == AccountAttribution.ACCOUNT) { "Transfers require ACCOUNT attribution" }
-                require(event.instrumentId == null && BigDecimal(event.quantity).signum() == 0 &&
+                require(event.instrumentId == null && event.listingId == null && BigDecimal(event.quantity).signum() == 0 &&
                     BigDecimal(event.unitPrice).signum() == 0 && BigDecimal(event.fee).signum() == 0) {
                     "Transfers cannot contain instrument, quantity, price or fee"
                 }
@@ -307,6 +390,32 @@ interface PortfolioDao {
         }
     }
 }
+
+private fun ListingEntity.toDomainListing() = Listing(
+    id = id,
+    instrumentId = instrumentId,
+    mic = mic,
+    localSymbol = localSymbol,
+    tradingCurrency = tradingCurrency,
+    timezone = timezone,
+    calendarId = calendarId,
+    status = ListingStatus.valueOf(status),
+    validFromEpochMillis = validFromEpochMillis,
+    validToEpochMillis = validToEpochMillis
+)
+
+private fun ProviderInstrumentMappingEntity.toDomainMapping() = ProviderInstrumentMapping(
+    id = id,
+    providerId = providerId,
+    listingId = listingId,
+    providerSymbol = providerSymbol,
+    providerExchange = providerExchange,
+    validFromEpochMillis = validFromEpochMillis,
+    validToEpochMillis = validToEpochMillis,
+    verifiedAtEpochMillis = verifiedAtEpochMillis,
+    verificationMethod = verificationMethod,
+    status = ProviderMappingStatus.valueOf(status)
+)
 
 private fun LedgerEventEntity.toDomainEvent() = LedgerEvent(
     type = LedgerType.valueOf(type),
@@ -324,6 +433,47 @@ private fun LedgerEventEntity.toDomainEvent() = LedgerEvent(
     transferId = transferId,
     reversesTransferId = reversesTransferId
 )
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS listings (
+                id TEXT NOT NULL PRIMARY KEY,
+                instrumentId TEXT NOT NULL,
+                mic TEXT NOT NULL,
+                localSymbol TEXT NOT NULL,
+                tradingCurrency TEXT NOT NULL,
+                timezone TEXT NOT NULL,
+                calendarId TEXT NOT NULL,
+                status TEXT NOT NULL,
+                validFromEpochMillis INTEGER,
+                validToEpochMillis INTEGER,
+                FOREIGN KEY(instrumentId) REFERENCES instruments(id) ON UPDATE NO ACTION ON DELETE RESTRICT
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_listings_instrumentId ON listings(instrumentId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_listings_mic_localSymbol_tradingCurrency ON listings(mic, localSymbol, tradingCurrency)")
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS provider_instrument_mappings (
+                id TEXT NOT NULL PRIMARY KEY,
+                providerId TEXT NOT NULL,
+                listingId TEXT NOT NULL,
+                providerSymbol TEXT NOT NULL,
+                providerExchange TEXT,
+                validFromEpochMillis INTEGER,
+                validToEpochMillis INTEGER,
+                verifiedAtEpochMillis INTEGER,
+                verificationMethod TEXT NOT NULL,
+                status TEXT NOT NULL,
+                FOREIGN KEY(listingId) REFERENCES listings(id) ON UPDATE NO ACTION ON DELETE RESTRICT
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_provider_instrument_mappings_listingId ON provider_instrument_mappings(listingId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_provider_instrument_mappings_providerId ON provider_instrument_mappings(providerId)")
+        db.execSQL("ALTER TABLE ledger_events ADD COLUMN listingId TEXT REFERENCES listings(id) ON UPDATE NO ACTION ON DELETE RESTRICT")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_ledger_events_listingId ON ledger_events(listingId)")
+    }
+}
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
@@ -371,8 +521,8 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
 }
 
 @Database(
-    entities = [PortfolioEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, LedgerEventEntity::class],
-    version = 2,
+    entities = [PortfolioEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class],
+    version = 3,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
@@ -383,7 +533,7 @@ abstract class PortfolioDatabase : RoomDatabase() {
 
         fun get(context: Context): PortfolioDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PortfolioDatabase::class.java, "aportiq.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
                 .also { INSTANCE = it }
         }
