@@ -52,3 +52,5 @@ No se afirma RED observado para el commit de tests: el workflow no se inició pa
 2. Completar la resolución de mappings verificados y requests por listing.
 3. Añadir selección determinista de observaciones de mercado con política de calidad/proveedor y tests point-in-time.
 4. Integrar la valoración por listing con el flujo de snapshot/reporting.
+
+<!-- CI trigger commit -->
