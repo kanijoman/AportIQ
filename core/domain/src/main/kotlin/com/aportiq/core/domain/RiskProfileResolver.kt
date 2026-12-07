@@ -1,7 +1,5 @@
 package com.aportiq.core.domain
 
-import java.math.BigDecimal
-
 /**
  * Immutable record of the policy inputs used for one risk evaluation.
  *
@@ -14,10 +12,8 @@ data class RiskProfileSnapshot(
     val guardrails: RiskGuardrails,
     val evaluatedAtEpochMillis: Long,
     val exposureGuardrails: ExposureGuardrails? = null,
-    val marketQualityGuardrails: MarketQualityGuardrails? = MarketQualityGuardrails(
-        maxSpreadBps = BigDecimal("50"),
-        minimumAverageDailyTradedValueBaseCurrency = BigDecimal.ONE
-    ),
+    /** No implicit market-quality policy: callers must supply an approved, versioned policy. */
+    val marketQualityGuardrails: MarketQualityGuardrails? = null,
     val assetClassExposureGuardrails: AssetClassExposureGuardrails? = null
 ) {
     val profileId: String
@@ -42,6 +38,7 @@ object RiskProfileResolver {
         guardrails: RiskGuardrails?,
         evaluatedAtEpochMillis: Long,
         exposureGuardrails: ExposureGuardrails? = null,
+        marketQualityGuardrails: MarketQualityGuardrails? = null,
         assetClassExposureGuardrails: AssetClassExposureGuardrails? = null
     ): RiskProfileSnapshot {
         if (portfolioId.isBlank()) {
@@ -83,6 +80,7 @@ object RiskProfileResolver {
             guardrails = globalGuardrails,
             evaluatedAtEpochMillis = evaluatedAtEpochMillis,
             exposureGuardrails = exposureGuardrails,
+            marketQualityGuardrails = marketQualityGuardrails,
             assetClassExposureGuardrails = assetClassExposureGuardrails
         )
     }
