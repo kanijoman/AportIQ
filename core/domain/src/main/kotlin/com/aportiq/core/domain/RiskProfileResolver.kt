@@ -39,7 +39,8 @@ object RiskProfileResolver {
         strategyId: String?,
         profiles: List<RiskProfile>,
         guardrails: RiskGuardrails?,
-        evaluatedAtEpochMillis: Long
+        evaluatedAtEpochMillis: Long,
+        exposureGuardrails: ExposureGuardrails? = null
     ): RiskProfileSnapshot {
         if (portfolioId.isBlank()) {
             reject("portfolioId must not be blank")
@@ -78,7 +79,8 @@ object RiskProfileResolver {
         return RiskProfileSnapshot(
             profile = selected,
             guardrails = globalGuardrails,
-            evaluatedAtEpochMillis = evaluatedAtEpochMillis
+            evaluatedAtEpochMillis = evaluatedAtEpochMillis,
+            exposureGuardrails = exposureGuardrails
         )
     }
 
