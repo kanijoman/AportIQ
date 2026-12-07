@@ -431,7 +431,8 @@ private fun LedgerEventEntity.toDomainEvent() = LedgerEvent(
     brokerAccountId = brokerAccountId,
     accountAttribution = AccountAttribution.valueOf(accountAttribution),
     transferId = transferId,
-    reversesTransferId = reversesTransferId
+    reversesTransferId = reversesTransferId,
+    listingId = listingId
 )
 
 val MIGRATION_2_3 = object : Migration(2, 3) {
