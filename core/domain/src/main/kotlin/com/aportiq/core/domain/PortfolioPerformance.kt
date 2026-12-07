@@ -16,8 +16,8 @@ data class MarketPriceObservation(
     val observedAtEpochMillis: Long,
     val source: String,
     val basis: MarketPriceBasis = MarketPriceBasis.RAW,
-    /** When this observation became available to AportIQ; defaults for legacy callers. */
-    val receivedAtEpochMillis: Long = observedAtEpochMillis
+    /** When this observation became available to AportIQ; must be supplied by the adapter. */
+    val receivedAtEpochMillis: Long
 )
 
 /**
