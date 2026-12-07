@@ -169,3 +169,23 @@ class FxObservationRepositoryTest {
         assertEquals(1, result.size)
         assertEquals(0, result.single().rate.compareTo(BigDecimal("0.90")))
     }
+
+    @Test fun conflictingObservationRollsBackEarlierInsertsFromTheSameBatch() = runBlocking {
+        repository.save(listOf(observation("0.90", 100, 110)))
+
+        try {
+            repository.save(listOf(
+                observation("0.92", 200, 210),
+                observation("0.91", 100, 110)
+            ))
+            throw AssertionError("Expected conflicting identity to abort the batch")
+        } catch (_: IllegalArgumentException) {
+            // Expected: the Room transaction must roll back the preceding insert.
+        }
+
+        assertEquals(1, database.fxObservationDao().count())
+        val stored = repository.observationsAsOf("ecb", FxRateType.REFERENCE, 220, 200)
+        assertEquals(1, stored.size)
+        assertEquals(0, stored.single().rate.compareTo(BigDecimal("0.90")))
+    }
+
