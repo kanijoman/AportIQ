@@ -70,8 +70,10 @@ class BrokerPortContractTest {
 /** In-memory contract fake with no HTTP client, credentials, URL or live route. */
 private class FakeBroker : BrokerPort {
     override val providerId = "aportiq-fake-paper"
-    var submissionCount = 0; private set
-    var liveSubmissionAttempts = 0; private set
+    var submissionCount = 0
+        private set
+    var liveSubmissionAttempts = 0
+        private set
     var nextSubmissionOutcome: BrokerOrderSubmission? = null
     private val requests = mutableMapOf<String, BrokerOrderRequest>()
     private val orders = mutableMapOf<String, BrokerOrder>()
