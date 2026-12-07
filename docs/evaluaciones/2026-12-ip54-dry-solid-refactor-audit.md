@@ -187,3 +187,22 @@ La composición visual ya está separada de `MainActivity`; esta última queda c
 ### Validación pendiente
 - CI fast completo sobre la rama y revisión del diff.
 - Si CI pasa, integrar sin esperar tests Compose (en cuarentena) y comprobar el CI post-merge.
+
+
+## Política TDD operativa — 8 dic 2026
+
+A partir del siguiente lote de desarrollo, TDD es el flujo por defecto y debe quedar demostrado, no inferido a partir de que existan tests o CI verde:
+
+1. **Red:** añadir primero una prueba de comportamiento con precondiciones explícitas y resultado esperado independiente. Ejecutarla y confirmar que falla por la ausencia del comportamiento, no por compilación, configuración o defecto del test.
+2. **Green:** implementar el cambio mínimo y ejecutar la prueba focalizada hasta que pase.
+3. **Refactor:** mejorar diseño/duplicación sin cambiar el comportamiento y repetir las pruebas focalizadas.
+4. **Regresión:** ejecutar la suite relevante y CI fast; documentar qué capas y escenarios valida realmente.
+5. **Trazabilidad:** describir en el PR la prueba que precedió al cambio, el fallo RED observado, el cambio GREEN y la validación posterior. Cuando sea práctico, mantener commits separados para test RED y producción GREEN.
+
+No se considera evidencia TDD: añadir tests después de terminar producción, un commit llamado `test:` posterior al de implementación, ni un CI verde por sí solo. Los cambios exploratorios, de diagnóstico o urgentes pueden desviarse, pero deben etiquetarse expresamente como excepción/test-after y no presentarse como TDD. No se debe fabricar un fallo artificial ni rebajar una aserción para simular RED.
+
+### Desviación registrada — IP-61 lote 1 / PR #163
+
+La secuencia de commits de PR #163 muestra que `UrlConnectionTextHttpClient` y la migración de ECB/Frankfurter se implementaron antes del commit `c31c5d3` que añadió la cobertura HTTP. Por tanto, este lote es **test-after, no TDD estricto**. El CI fast #686 valida el HEAD actual, pero no cambia esa clasificación. Se acepta como excepción de refactor acotado y se conserva la cobertura añadida; no se reescribe el historial ni se afirma que hubo una fase RED previa.
+
+El siguiente lote deberá comenzar con tests de caracterización/comportamiento antes de cualquier cambio de producción. Si no puede demostrarse un RED válido, se detendrá el cambio productivo y se revisará el diseño de la prueba.
