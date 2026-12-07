@@ -266,19 +266,24 @@ class MainActivityUiFlowTest {
                     .fetchSemanticsNodes().isNotEmpty()
             }
         } catch (failure: Throwable) {
-            val root = composeRule.onRoot(useUnmergedTree = true).fetchSemanticsNode()
-            fun dump(node: androidx.compose.ui.test.SemanticsNode, depth: Int): String =
-                buildString {
-                    append("  ".repeat(depth))
-                    append(node.config)
-                    append(" bounds=")
-                    append(node.boundsInRoot)
-                    append('\n')
-                    node.children.forEach { append(dump(it, depth + 1)) }
-                }
-            val tree = dump(root, 0)
+            // Keep diagnostics in the JUnit failure itself: GitHub Actions uploads
+            // XML reports, but Robolectric Logcat output is not included there.
+            val diagnostics = listOf(
+                value,
+                "Seleccionada",
+                "Carteras",
+                "Nombre de cartera",
+                "Crear cartera"
+            ).distinct().joinToString("\n") { label ->
+                val nodes = composeRule.onAllNodesWithText(
+                    label,
+                    substring = true,
+                    useUnmergedTree = true
+                ).fetchSemanticsNodes()
+                "$label -> ${nodes.size} node(s): ${nodes.joinToString()}"
+            }
             throw AssertionError(
-                "Timed out waiting for text <$value>. Compose semantics tree (unmerged):\n$tree",
+                "Timed out waiting for text <$value>. Relevant Compose nodes:\n$diagnostics",
                 failure
             )
         }
