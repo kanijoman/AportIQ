@@ -44,11 +44,13 @@ class MainActivityUiFlowTest {
 
         enter("Importe en EUR", "100")
         click("Registrar operación")
+        awaitText("Operación registrada")
         awaitLedgerBalance("EUR: 100")
 
         click("WITHDRAWAL")
         enter("Importe en EUR", "10")
         click("Registrar operación")
+        awaitText("Operación registrada")
         awaitLedgerBalance("EUR: 90")
 
         enter("Nueva cuenta manual", "Second account")
@@ -90,6 +92,7 @@ class MainActivityUiFlowTest {
         enter("Precio unitario", "50")
         enter("Comisión", "1")
         click("Registrar operación")
+        awaitText("Operación registrada")
         awaitLedgerBalance("USD: -101")
 
         click("SELL")
@@ -97,6 +100,7 @@ class MainActivityUiFlowTest {
         enter("Precio unitario", "60")
         enter("Comisión", "1")
         click("Registrar operación")
+        awaitText("Operación registrada")
         awaitLedgerBalance("USD: -42")
         composeRule.onNodeWithText("1 uds.", substring = false).assertExists()
     }
