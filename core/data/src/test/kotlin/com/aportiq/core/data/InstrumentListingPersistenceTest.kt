@@ -108,6 +108,7 @@ class InstrumentListingPersistenceTest {
                 type = "BUY", currency = "JPY", quantity = "1", unitPrice = "1000",
                 fee = "0", cashAmount = "-1000", occurredAtEpochMillis = 2L,
                 brokerAccountId = "manual-$portfolioId",
+                brokerAccountId = "manual-$portfolioId",
                 listingId = "tokyo"
             )
         )
@@ -132,6 +133,7 @@ class InstrumentListingPersistenceTest {
             id = "bad-trade", portfolioId = portfolioId, instrumentId = instrumentId,
             type = "BUY", currency = "EUR", quantity = "1", unitPrice = "10",
             fee = "0", cashAmount = "-10", occurredAtEpochMillis = 2L,
+            brokerAccountId = "manual-$portfolioId",
             listingId = "nasdaq"
         )
 
@@ -167,6 +169,7 @@ class InstrumentListingPersistenceTest {
             id = "inactive-trade", portfolioId = portfolioId, instrumentId = instrumentId,
             type = "BUY", currency = "USD", quantity = "1", unitPrice = "10",
             fee = "0", cashAmount = "-10", occurredAtEpochMillis = 2L,
+            brokerAccountId = "manual-$portfolioId",
             listingId = "inactive"
         )
 
