@@ -343,3 +343,8 @@ Al final se vuelven a consultar las filas Room y se reconstruye la proyección c
 - CI fast #650 falló en compilación por importar `androidx.compose.ui.test.onAllNodes`, API que no está disponible en la versión Compose del proyecto. Este error se introdujo en la corrección anterior; no llegó a ejecutar el escenario.
 - Corrección: eliminar esa dependencia y esperar al nodo mediante `onNode(matcher).fetchSemanticsNode()` dentro de `waitUntil`, usando APIs que ya utiliza el test. Commit `3b94253451596c3a0ef1f405adc0d543e632a3f4`.
 - Cambio de proceso: no introducir nuevas APIs de Compose en helpers sin comprobar su disponibilidad en la versión fijada; revisar el helper completo y su secuencia asíncrona antes de relanzar CI. Validación pendiente.
+
+
+- CI fast #651 (run ID `47929889821`) ya compiló y ejecutó la suite, pero falló en `createPortfolio()` esperando el texto `Seleccionada`. El mismo fallo apareció en dos tests que comparten el helper, incluido el flujo previo de efectivo; por tanto, el bloqueo es la expectativa semántica común, no los nuevos rechazos financieros.
+- La fuente de UI muestra que `Cuentas de la cartera` solo se compone cuando `selected != null`; ese encabezado es el estado observable que necesitan los pasos siguientes. Se elimina la espera redundante de `Seleccionada` (texto interno del `ListItem`, sujeto a merge semántico) y se espera directamente el encabezado condicional. Se mantienen la selección de la fila y todas las aserciones contables. Commit `921c631b92896463db8b754531e1684abf93dfd3`; CI de validación pendiente.
+- No se hará otro ajuste ciego de APIs Compose: si este cambio no resuelve el helper, se separará la preparación de datos del recorrido UI y se mantendrá UI solo donde aporte evidencia de interacción.
