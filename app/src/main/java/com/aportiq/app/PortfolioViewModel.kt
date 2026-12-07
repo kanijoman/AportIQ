@@ -92,6 +92,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     val commandState: StateFlow<PortfolioCommandState> = mutableCommandState.asStateFlow()
     private val mutableScreenState = MutableStateFlow(PortfolioScreenState())
     val screenState: StateFlow<PortfolioScreenState> = mutableScreenState.asStateFlow()
+    private var ledgerRefreshToken = 0L
 
     init {
         viewModelScope.launch {
@@ -100,9 +101,14 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
         viewModelScope.launch {
-            runCatching { repository.instruments() }
-                .onSuccess { instruments -> mutableScreenState.value = mutableScreenState.value.copy(instruments = instruments) }
-                .onFailure { publishScreenError(it, "No se pudieron cargar los instrumentos") }
+            try {
+                val instruments = repository.instruments()
+                mutableScreenState.value = mutableScreenState.value.copy(instruments = instruments)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudieron cargar los instrumentos")
+            }
         }
     }
 
@@ -133,7 +139,17 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectAccountFilter(accountId: String?) {
         mutableScreenState.value = mutableScreenState.value.selectingAccount(accountId)
-        mutableScreenState.value.selectedPortfolio?.let { portfolio -> viewModelScope.launch { refreshLedger(portfolio.id) } }
+        mutableScreenState.value.selectedPortfolio?.let { portfolio ->
+            viewModelScope.launch {
+                try {
+                    refreshLedger(portfolio.id)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    publishScreenError(failure, "No se pudieron cargar los movimientos")
+                }
+            }
+        }
     }
 
     fun selectOperationAccount(accountId: String?) {
@@ -222,7 +238,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     fun registerListing(request: RegisterListingRequest) {
         val state = mutableScreenState.value
         val portfolio = state.selectedPortfolio ?: return
-        val selectedInstrument = state.instruments.firstOrNull { it.id == state.selectedInstrumentId }
+        val selectedInstrumentId = state.selectedInstrumentId
+        val selectedInstrument = state.instruments.firstOrNull { it.id == selectedInstrumentId }
         viewModelScope.launch {
             try {
                 val instrument = if (selectedInstrument == null) {
@@ -252,8 +269,9 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 else repository.registerListing(listing)
                 val instruments = repository.instruments()
                 val listings = repository.listingsForInstrument(instrument.id)
-                if (mutableScreenState.value.selectedPortfolio?.id == portfolio.id) {
-                    mutableScreenState.value = mutableScreenState.value.copy(
+                val current = mutableScreenState.value
+                if (current.selectedPortfolio?.id == portfolio.id && current.selectedInstrumentId == selectedInstrumentId) {
+                    mutableScreenState.value = current.copy(
                         instruments = instruments,
                         selectedInstrumentId = instrument.id,
                         listings = listings,
@@ -277,7 +295,15 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     message = if (request.eventType == "TRANSFER") "Transferencia registrada" else "Operación registrada",
                     ledgerRevision = mutableCommandState.value.ledgerRevision + 1
                 )
-                if (mutableScreenState.value.selectedPortfolio?.id == request.portfolio.id) refreshLedger(request.portfolio.id)
+                if (mutableScreenState.value.selectedPortfolio?.id == request.portfolio.id) {
+                    try {
+                        refreshLedger(request.portfolio.id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (refreshFailure: Exception) {
+                        publishScreenError(refreshFailure, "Operación registrada, pero no se pudo actualizar el resumen")
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -296,7 +322,15 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     message = "Corrección de transferencia registrada",
                     ledgerRevision = mutableCommandState.value.ledgerRevision + 1
                 )
-                if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) refreshLedger(portfolioId)
+                if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) {
+                    try {
+                        refreshLedger(portfolioId)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (refreshFailure: Exception) {
+                        publishScreenError(refreshFailure, "Corrección registrada, pero no se pudo actualizar el resumen")
+                    }
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -313,6 +347,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private suspend fun refreshLedger(portfolioId: String) {
+        val refreshToken = ++ledgerRefreshToken
         val allRows = repository.ledgerEvents(portfolioId)
         val state = mutableScreenState.value
         if (state.selectedPortfolio?.id != portfolioId) return
@@ -365,8 +400,12 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             val correctionStatus = if (row.transferId != null && allRows.any { it.reversesTransferId == row.transferId }) " · corregida" else ""
             "${row.type} · $accountLabel · ${row.currency} ${row.cashAmount}$transferLabel$correctionLabel$correctionStatus · ${row.occurredAtEpochMillis}"
         }.ifBlank { "No hay movimientos para este filtro." }
-        if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) {
-            mutableScreenState.value = mutableScreenState.value.copy(
+        val current = mutableScreenState.value
+        if (refreshToken == ledgerRefreshToken &&
+            current.selectedPortfolio?.id == portfolioId &&
+            current.selectedAccountId == state.selectedAccountId
+        ) {
+            mutableScreenState.value = current.copy(
                 ledgerSummary = ledgerSummary,
                 accountLedgerSummary = accountSummary,
                 correctableTransfers = correctable
