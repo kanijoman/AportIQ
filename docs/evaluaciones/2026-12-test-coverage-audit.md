@@ -56,9 +56,19 @@ En esta entrega de caracterización (solo tests, sin cambios de producción) se 
 
 Los nuevos tests caracterizan contratos ya implementados. No se afirma que un test retrospectivo produzca un RED previo al cambio histórico ni que la cobertura instrumentada haya sido ejecutada en dispositivo.
 
+## Lote 4 — aislamiento de efectivo y posiciones por cuenta
+
+En esta entrega de caracterización (solo tests, sin cambios de producción) se añaden tres escenarios que no estaban cubiertos explícitamente por la matriz anterior:
+
+- Una compra en una cuenta sin efectivo disponible se rechaza aunque otra cuenta de la misma cartera tenga efectivo suficiente.
+- Una retirada en una cuenta sin efectivo se rechaza aunque otra cuenta tenga saldo.
+- Una venta se rechaza cuando el instrumento solo está en otra cuenta del mismo portfolio; la posición consolidada no puede ocultar la falta de posición en la cuenta operadora.
+
+Estos casos verifican que la proyección consolidada no permita compensar efectivo o posiciones entre cuentas de broker. Los tests esperan el rechazo al proyectar las vistas por cuenta y no modifican producción. Son caracterización retrospectiva: no se afirma un RED histórico.
+
 ## Pendiente de auditoría
 
-- La revisión combinatoria del ledger/transferencias queda ampliada con el lote 3; queda pendiente decidir si la matriz residual de escenarios contiene huecos reales antes de cerrar IP-53. Ya se cubren IDs duplicados, reversiones retroactivas, límites de corrección, correcciones de transferencias, reconciliación multimoneda y aislamiento por cuenta/cartera.
+- La revisión combinatoria del ledger/transferencias se ha ampliado con los lotes 3 y 4: además de IDs duplicados, reversiones, correcciones de transferencias, reconciliación multimoneda y aislamiento de consultas por cartera, ahora se comprueba que efectivo y posiciones no se compartan implícitamente entre cuentas de broker. Antes de cerrar IP-53 queda una revisión final de escenarios residuales; no se presume cobertura exhaustiva.
 - PR #93 caracteriza la atomicidad de `appendValidatedTransfer`: un trigger SQLite fuerza el fallo del segundo INSERT después de insertar la pata saliente y el test verifica que la transacción revierte también esa primera pata. La prueba usa Robolectric; no sustituye la ejecución instrumentada real.
 - Ejecutar en dispositivo/emulador los tests instrumentados de persistencia y migración cuando se resuelva el nightly (#48). El CI rápido no ejecuta esos tests.
 - Evaluar explícitamente la cancelación mientras una conexión HTTP bloqueante real está en curso. Los tests actuales prueban propagación de cancelación desde la frontera del proveedor, pero no afirman que `HttpURLConnection` sea interrumpible.
