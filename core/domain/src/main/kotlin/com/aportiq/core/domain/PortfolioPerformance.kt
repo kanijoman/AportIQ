@@ -51,7 +51,7 @@ data class FxRateSelectionPolicy(
         require(transactionRateTypePriority.isNotEmpty() &&
             transactionRateTypePriority.distinct().size == transactionRateTypePriority.size
         ) { "Transaction FX rate-type priority must be non-empty and unique" }
-        require(sourcePriority.all(String::isNotBlank) &&
+        require(sourcePriority.all { it.isNotBlank() } &&
             sourcePriority.distinct().size == sourcePriority.size
         ) { "FX source priority must contain unique non-blank source IDs" }
     }
@@ -218,12 +218,19 @@ object PortfolioPerformanceCalculator {
                     val instrumentId = requireNotNull(event.instrumentId)
                     val key = Triple(event.accountAttribution, event.brokerAccountId, instrumentId)
                     val costLocal = event.quantity.multiply(event.unitPrice).add(event.fee)
-                    val costBase = convert(costLocal, event.currency, event.occurredAtEpochMillis, FxConversionPurpose.TRANSACTION)
+                    val costBase = convert(
+                        costLocal,
+                        event.currency,
+                        event.occurredAtEpochMillis,
+                        FxConversionPurpose.TRANSACTION
+                    )
                     positionCostBaseByAccount[key] =
                         (positionCostBaseByAccount[key] ?: BigDecimal.ZERO).add(costBase)
                     quantityByAccount[key] =
                         (quantityByAccount[key] ?: BigDecimal.ZERO).add(event.quantity)
-                    feesBase = feesBase.add(convert(event.fee, event.currency, event.occurredAtEpochMillis, FxConversionPurpose.TRANSACTION))
+                    feesBase = feesBase.add(
+                        convert(event.fee, event.currency, event.occurredAtEpochMillis, FxConversionPurpose.TRANSACTION)
+                    )
                 }
                 LedgerType.SELL -> {
                     val instrumentId = requireNotNull(event.instrumentId)
@@ -270,7 +277,9 @@ object PortfolioPerformanceCalculator {
 
         var cashValueBase = BigDecimal.ZERO
         projection.consolidated.cashByCurrency.forEach { (currency, amount) ->
-            cashValueBase = cashValueBase.add(convert(amount, currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION))
+            cashValueBase = cashValueBase.add(
+                convert(amount, currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION)
+            )
         }
 
         var marketValueBase = BigDecimal.ZERO
@@ -292,7 +301,9 @@ object PortfolioPerformanceCalculator {
             }
             usedPrices += price
             val marketValue = position.quantity.multiply(price.price)
-            marketValueBase = marketValueBase.add(convert(marketValue, position.currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION))
+            marketValueBase = marketValueBase.add(
+                convert(marketValue, position.currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION)
+            )
         }
 
         val unrealizedPnlBase = marketValueBase.subtract(openCostBasisBase)
