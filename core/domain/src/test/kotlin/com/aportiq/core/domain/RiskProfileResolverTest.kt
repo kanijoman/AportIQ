@@ -3,6 +3,7 @@ package com.aportiq.core.domain
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
 
@@ -155,6 +156,38 @@ class RiskProfileResolverTest {
                 evaluatedAtEpochMillis = -1L
             )
         }
+    }
+
+    @Test
+    fun doesNotInventMarketQualityPolicyWhenResolverReceivesNoExplicitPolicy() {
+        val snapshot = RiskProfileResolver.resolve(
+            portfolioId = "portfolio-1",
+            strategyId = null,
+            profiles = listOf(profile("portfolio-default")),
+            guardrails = guardrails,
+            evaluatedAtEpochMillis = 456L
+        )
+        assertNull(snapshot.marketQualityGuardrails)
+    }
+
+    @Test
+    fun snapshotRetainsExplicitVersionedMarketQualityPolicy() {
+        val policy = MarketQualityGuardrails(
+            policyId = "market-quality-eu-v1",
+            version = 1,
+            sourceId = "risk-policy-registry",
+            maxSpreadBps = BigDecimal("20"),
+            minimumAverageDailyTradedValueBaseCurrency = BigDecimal("50000")
+        )
+        val snapshot = RiskProfileResolver.resolve(
+            portfolioId = "portfolio-1",
+            strategyId = null,
+            profiles = listOf(profile("portfolio-default")),
+            guardrails = guardrails,
+            evaluatedAtEpochMillis = 456L,
+            marketQualityGuardrails = policy
+        )
+        assertEquals(policy, snapshot.marketQualityGuardrails)
     }
 
     @Test
