@@ -1,19 +1,20 @@
 # Auditoría retrospectiva de tests — IP-53
 
-**Fecha:** 2026-12-06  
-**Base auditada:** `main` tras integrar PR #99  
-**Alcance de las entregas integradas:** límites de reintento y validación de procedencia en precios EOD; parser CSV ECB; invariantes del ledger y transferencias; validación de ventana temporal FX en ECB/Frankfurter; clasificación de reintentos/cancelación del worker FX; y preservación de operaciones legacy en migraciones Room.
+**Fecha:** 2026-12-07  
+**Base auditada:** `main` tras integrar PR #113  
+**Alcance de las entregas integradas:** límites de reintento y validación de procedencia en precios EOD; parser CSV ECB; invariantes del ledger y transferencias; validación de ventana temporal FX en ECB/Frankfurter; clasificación de reintentos/cancelación del worker FX; preservación de operaciones legacy en migraciones Room; aislamiento por cuenta; y contrato neutral de broker.
 
 ## Inventario revisado
 
 | Área | Tests existentes observados | Resultado de esta revisión |
 |---|---|---|
 | Rendimiento de cartera | `PortfolioPerformanceCalculatorTest` | Ya cubre P&L, comisiones, flujos y FX histórico/frescura. No duplicar en este lote. |
-| TWR/MWR | `PortfolioReturnsCalculatorTest` | Casos manuales, flujos y escalas; ampliado en PR #79. |
-| Ledger | `LedgerProjectorTest`, `AccountLedgerProjectorTest`, `LedgerMultiCurrencyReconciliationTest` | Cobertura funcional existente; auditoría combinatoria más profunda pendiente. |
-| Room / migraciones | `PortfolioRepositoryTest`, `PortfolioDatabaseMigrationTest` y pruebas instrumentadas | Persistencia, orden de eventos con timestamp igual y migración v1→v2 caracterizados. La ejecución instrumentada depende de resolver el entorno nightly pospuesto. |
-| FX | `FxObservationRepositoryTest`, `EcbFxSyncTest`, `DailyFxRateProviderSyncTest` y `EcbFxSyncWorkerTest` | Persistencia, revisiones y sincronización cubiertas. Se añaden casos de fallback integrado en worker y cancelación durante la llamada al proveedor. |
+| TWR/MWR | `PortfolioReturnsCalculatorTest` | Casos manuales, flujos y escalas; ampliado en PR #79 y #100. |
+| Ledger | `LedgerProjectorTest`, `AccountLedgerProjectorTest`, `LedgerMultiCurrencyReconciliationTest` | Cubre IDs, reversiones, transferencias emparejadas/corregidas, conciliación multimoneda y aislamiento de efectivo/posiciones por cuenta. |
+| Room / migraciones | `PortfolioRepositoryTest`, `PortfolioDatabaseMigrationTest`, `PortfolioDatabaseTransactionTest` y pruebas instrumentadas | Persistencia, atomicidad del par de transferencia, rollback del segundo INSERT y migración v1→v2 caracterizados. La ejecución instrumentada depende de resolver el entorno nightly pospuesto. |
+| FX | `FxObservationRepositoryTest`, `EcbFxSyncTest`, `DailyFxRateProviderSyncTest` y `EcbFxSyncWorkerTest` | Persistencia, revisiones, validación temporal, fallback, clasificación de errores y cancelación en la frontera del proveedor cubiertos. |
 | Precios EOD | `MarketPriceObservationRepositoryTest`, `MarketPriceObservationSyncTest` | Se cubren agotamiento de reintentos, rechazo de observación futura y validación de procedencia del proveedor. |
+| Broker | `BrokerPortContractTest` | PR #114 amplía idempotencia, recuperación de envío ambiguo, aislamiento por cuenta, filtrado de órdenes y validación de solicitudes. |
 
 ## Cambios de esta auditoría
 
@@ -32,7 +33,7 @@ Se añadieron tests de caracterización exclusivamente sobre comportamiento ya i
 - PR #91: rechazo de una reversión de operación cuya cuenta de broker no coincide con la del evento original.
 - PR #92: migración v1→v2 preserva una compra legacy y su efecto en efectivo consolidado/legacy y posición (cantidad y coste medio con comisión).
 
-La suite `FallbackFxRateProviderTest` ya cubría selección de snapshot completo, fallback por error transitorio o snapshot vacío, no fallback ante error permanente y ausencia de mezcla de snapshots. `DailyFxRateProviderSyncTest` cubría la persistencia del snapshot alternativo a nivel de sincronización; el nuevo test del worker cierra la capa de integración superior.
+La suite `FallbackFxRateProviderTest` ya cubría selección de snapshot completo, fallback por error transitorio o snapshot vacío, no fallback ante error permanente y ausencia de mezcla de snapshots. `DailyFxRateProviderSyncTest` cubría la persistencia del snapshot alternativo a nivel de sincronización; el test del worker cierra la capa de integración superior.
 
 Estos tests son de caracterización: no modifican código de producción. Para esta auditoría retrospectiva, el objetivo es proteger los contratos existentes y verificar que los tests fallan ante regresiones de esos contratos; no se atribuyen correcciones de producción ni evidencia RED de un defecto ya corregido.
 
@@ -66,12 +67,24 @@ En esta entrega de caracterización (solo tests, sin cambios de producción) se 
 
 Estos casos verifican que la proyección consolidada no permita compensar efectivo o posiciones entre cuentas de broker. Los tests esperan el rechazo al proyectar las vistas por cuenta y no modifican producción. Son caracterización retrospectiva: no se afirma un RED histórico.
 
+## Lote 5 — contrato neutral de broker
+
+PR #114 amplía exclusivamente `BrokerPortContractTest` y el fake en memoria; no cambia producción:
+
+- El mismo `clientOrderId` queda aislado por cuenta broker, y las consultas no cruzan órdenes entre cuentas.
+- Una respuesta `Unknown` tras un envío ambiguo se resuelve al repetir la misma clave: se devuelve la orden existente y no se duplica el envío.
+- `listOrders` respeta simultáneamente cuenta y estado.
+- La matriz de validación cubre identificadores obligatorios, divisa ISO de tres letras, cantidad positiva y coherencia de precios con MARKET/LIMIT/STOP.
+- El resultado inyectado en el fake se consume una sola vez, evitando que una respuesta ambigua simulada contamine reintentos posteriores.
+
+Son pruebas de caracterización del contrato integrado en PR #113; no se afirma RED histórico ni se altera el comportamiento de producción.
+
 ## Pendiente de auditoría
 
-- La revisión combinatoria del ledger/transferencias se ha ampliado con los lotes 3 y 4: además de IDs duplicados, reversiones, correcciones de transferencias, reconciliación multimoneda y aislamiento de consultas por cartera, ahora se comprueba que efectivo y posiciones no se compartan implícitamente entre cuentas de broker. Antes de cerrar IP-53 queda una revisión final de escenarios residuales; no se presume cobertura exhaustiva.
-- PR #93 caracteriza la atomicidad de `appendValidatedTransfer`: un trigger SQLite fuerza el fallo del segundo INSERT después de insertar la pata saliente y el test verifica que la transacción revierte también esa primera pata. La prueba usa Robolectric; no sustituye la ejecución instrumentada real.
+- La revisión de proyecciones y transferencias ha cubierto IDs, reversiones, parejas/correcciones, rollback transaccional, conciliación multimoneda y aislamiento por cuenta. No se declara cobertura combinatoria exhaustiva.
 - Ejecutar en dispositivo/emulador los tests instrumentados de persistencia y migración cuando se resuelva el nightly (#48). El CI rápido no ejecuta esos tests.
 - Evaluar explícitamente la cancelación mientras una conexión HTTP bloqueante real está en curso. Los tests actuales prueban propagación de cancelación desde la frontera del proveedor, pero no afirman que `HttpURLConnection` sea interrumpible.
-- Revisar la integridad y reconstrucción de proyecciones persistidas con casos de concurrencia y datos históricos, si la inspección de DAOs descubre huecos concretos.
+- La cobertura autenticada de mercado/FX continúa bloqueada por la falta de secretos EODHD/Twelve Data (#78); no se puede certificar cobertura real del proveedor sin esas credenciales.
+- La ejecución real de brokers permanece fuera de alcance: PR #113 solo introduce el puerto y el fake de pruebas.
 
 No se declara cobertura completa del repositorio ni se usa porcentaje global como criterio de calidad.
