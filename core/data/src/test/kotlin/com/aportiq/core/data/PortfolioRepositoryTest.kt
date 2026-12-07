@@ -415,7 +415,7 @@ class PortfolioRepositoryTest {
         val nasdaq = com.aportiq.core.domain.Listing(
             id = "listing-aapl-nasdaq", instrumentId = instrument.id, mic = "XNAS",
             localSymbol = "AAPL", tradingCurrency = "USD", timezone = "America/New_York",
-            calendarId = "XNYS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
+            calendarId = "XNAS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
         )
 
         val created = repository.createInstrumentWithListing(instrument, nasdaq)
@@ -434,7 +434,7 @@ class PortfolioRepositoryTest {
         val nasdaq = com.aportiq.core.domain.Listing(
             id = "listing-aapl-nasdaq", instrumentId = instrument.id, mic = "XNAS",
             localSymbol = "AAPL", tradingCurrency = "USD", timezone = "America/New_York",
-            calendarId = "XNYS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
+            calendarId = "XNAS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
         )
         repository.createInstrumentWithListing(instrument, nasdaq)
         val tokyo = com.aportiq.core.domain.Listing(
@@ -458,7 +458,7 @@ class PortfolioRepositoryTest {
         val mismatched = com.aportiq.core.domain.Listing(
             id = "listing-other", instrumentId = "another-instrument", mic = "XNAS",
             localSymbol = "AAPL", tradingCurrency = "USD", timezone = "America/New_York",
-            calendarId = "XNYS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
+            calendarId = "XNAS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
         )
 
         try {
@@ -480,7 +480,7 @@ class PortfolioRepositoryTest {
         val listing = com.aportiq.core.domain.Listing(
             id = "listing-usd", instrumentId = instrument.id, mic = "XNAS",
             localSymbol = "EXMP", tradingCurrency = "USD", timezone = "America/New_York",
-            calendarId = "XNYS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
+            calendarId = "XNAS", status = com.aportiq.core.domain.ListingStatus.ACTIVE
         )
         repository.createInstrumentWithListing(instrument, listing)
         repository.appendEvent(LedgerEventEntity(
