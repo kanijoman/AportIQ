@@ -107,14 +107,15 @@ object InstrumentReferenceValidator {
 
     fun isProviderMappingUsable(
         mapping: ProviderInstrumentMapping,
-        requestedListingId: String,
+        listing: Listing,
         atEpochMillis: Long
     ): Boolean {
-        if (atEpochMillis < 0L || requestedListingId.isBlank()) return false
+        if (atEpochMillis < 0L || listing.id.isBlank()) return false
+        if (!isListingTradable(listing, atEpochMillis)) return false
         if (runCatching { validateProviderMapping(mapping) }.isFailure) return false
         val verifiedAt = mapping.verifiedAtEpochMillis ?: return false
         return mapping.status == ProviderMappingStatus.VERIFIED &&
-            mapping.listingId == requestedListingId &&
+            mapping.listingId == listing.id &&
             verifiedAt <= atEpochMillis &&
             isWithinWindow(mapping.validFromEpochMillis, mapping.validToEpochMillis, atEpochMillis)
     }
