@@ -260,7 +260,8 @@ class MarketPriceObservationRepository(private val dao: MarketPriceObservationDa
 
     private fun validate(observation: MarketPriceObservation) {
         require(observation.instrumentId.isNotBlank()) { "Instrument ID is required" }
-        require(observation.listingId == null || observation.listingId.isNotBlank()) { "Listing ID cannot be blank" }
+        val listingId = observation.listingId
+        require(listingId == null || listingId.isNotBlank()) { "Listing ID cannot be blank" }
         require(observation.currency.matches(Regex("[A-Z]{3}"))) { "Invalid market price currency" }
         require(observation.price.signum() > 0) { "Market price must be positive" }
         require(observation.source.isNotBlank()) { "Market price source is required" }
