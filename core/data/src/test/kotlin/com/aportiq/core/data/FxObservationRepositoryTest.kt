@@ -135,4 +135,57 @@ class FxObservationRepositoryTest {
         assertEquals(1, database.fxObservationDao().count())
     }
 
+
+    @Test fun asOfAndFreshnessBoundariesAreInclusiveWithoutAdmittingFutureReceipt() = runBlocking {
+        repository.save(listOf(
+            observation("0.90", 100, 110),
+            observation("0.91", 110, 110)
+        ))
+
+        val exactlyAtReceipt = repository.observationsAsOf("ecb", FxRateType.REFERENCE, 110, 10)
+        assertEquals(2, exactlyAtReceipt.size)
+
+        val beforeReceipt = repository.observationsAsOf("ecb", FxRateType.REFERENCE, 109, 10)
+        assertTrue(beforeReceipt.isEmpty())
+
+        val exactlyAtFreshnessCutoff =
+            repository.observationsAsOf("ecb", FxRateType.REFERENCE, 120, 20)
+        assertEquals(2, exactlyAtFreshnessCutoff.size)
+
+        val justBeyondFreshnessCutoff =
+            repository.observationsAsOf("ecb", FxRateType.REFERENCE, 120, 19)
+        assertEquals(1, justBeyondFreshnessCutoff.size)
+        assertEquals(0, justBeyondFreshnessCutoff.single().rate.compareTo(BigDecimal("0.91")))
+    }
+
+    @Test fun zeroMaximumAgeAllowsOnlyAnObservationKnownAtTheExactValuationInstant() = runBlocking {
+        repository.save(listOf(
+            observation("0.90", 100, 100),
+            observation("0.91", 100, 101)
+        ))
+
+        val result = repository.observationsAsOf("ecb", FxRateType.REFERENCE, 100, 0)
+
+        assertEquals(1, result.size)
+        assertEquals(0, result.single().rate.compareTo(BigDecimal("0.90")))
+    }
+
+    @Test fun conflictingObservationRollsBackEarlierInsertsFromTheSameBatch() = runBlocking {
+        repository.save(listOf(observation("0.90", 100, 110)))
+
+        try {
+            repository.save(listOf(
+                observation("0.92", 200, 210),
+                observation("0.91", 100, 110)
+            ))
+            throw AssertionError("Expected conflicting identity to abort the batch")
+        } catch (_: IllegalArgumentException) {
+            // Expected: the Room transaction must roll back the preceding insert.
+        }
+
+        assertEquals(1, database.fxObservationDao().count())
+        val stored = repository.observationsAsOf("ecb", FxRateType.REFERENCE, 220, 200)
+        assertEquals(1, stored.size)
+        assertEquals(0, stored.single().rate.compareTo(BigDecimal("0.90")))
+    }
 }
