@@ -35,6 +35,26 @@ class UrlConnectionEcbFxTransportTest {
     }
 
     @Test
+    fun realFrankfurterTransportReadsSuccessfulResponseBodyThroughSharedClient() {
+        val body = "date,base,quote,rate\n2026-12-04,EUR,USD,1.17"
+        withServer(200, body) { url ->
+            assertEquals(body, UrlConnectionFrankfurterFxTransport().get(url))
+        }
+    }
+
+    @Test
+    fun sharedClientPreservesProviderSpecificTransientAndPermanentErrorContracts() {
+        withServer(503, "temporarily unavailable") { url ->
+            assertTrue(captureProviderFailure { UrlConnectionEcbFxTransport().get(url) }.retryable)
+            assertTrue(captureFrankfurterFailure { UrlConnectionFrankfurterFxTransport().get(url) }.retryable)
+        }
+        withServer(400, "invalid request") { url ->
+            assertFalse(captureProviderFailure { UrlConnectionEcbFxTransport().get(url) }.retryable)
+            assertFalse(captureFrankfurterFailure { UrlConnectionFrankfurterFxTransport().get(url) }.retryable)
+        }
+    }
+
+    @Test
     fun realHttpTransportClassifiesTransientAndPermanentHttpErrors() {
         withServer(503, "temporarily unavailable") { url ->
             val failure = captureProviderFailure { UrlConnectionEcbFxTransport().get(url) }
@@ -108,6 +128,15 @@ class UrlConnectionEcbFxTransportTest {
             return failure
         }
         throw AssertionError("Expected an HTTP provider failure")
+    }
+
+    private fun captureFrankfurterFailure(block: () -> Unit): FrankfurterFxProviderException {
+        try {
+            block()
+        } catch (failure: FrankfurterFxProviderException) {
+            return failure
+        }
+        throw AssertionError("Expected a Frankfurter HTTP provider failure")
     }
 
     private fun withServer(status: Int, body: String, block: (String) -> Unit) {
