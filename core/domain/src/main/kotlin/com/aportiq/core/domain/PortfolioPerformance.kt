@@ -243,7 +243,7 @@ object PortfolioPerformanceCalculator {
                 }
                 LedgerType.SELL -> {
                     val instrumentId = requireNotNull(event.instrumentId)
-                    val key = Triple(event.accountAttribution, event.brokerAccountId, instrumentId)
+                    val key = PositionIdentity(event.accountAttribution, event.brokerAccountId, instrumentId, event.listingId)
                     val oldQuantity = quantityByAccount[key]
                         ?: throw LedgerException("Cannot calculate realized P&L for an unowned instrument in this account")
                     val oldCostBase = positionCostBaseByAccount.getValue(key)
