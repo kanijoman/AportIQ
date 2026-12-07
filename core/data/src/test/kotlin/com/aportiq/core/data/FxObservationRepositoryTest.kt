@@ -222,7 +222,7 @@ class FxObservationRepositoryTest {
 
         assertEquals(3, beforeEcbCorrection.size)
         assertEquals(0, beforeEcbCorrection.single { it.source == "ecb" }.rate.compareTo(BigDecimal("0.90")))
-        assertEquals(4, afterEcbCorrection.size)
+        assertEquals(3, afterEcbCorrection.size)
         assertEquals(0, afterEcbCorrection.single { it.source == "ecb" }.rate.compareTo(BigDecimal("0.91")))
         assertEquals(0, afterEcbCorrection.single { it.source == "frankfurter" }.rate.compareTo(BigDecimal("0.92")))
         assertEquals(0, afterEcbCorrection.single { it.rateType == FxRateType.EXECUTION }.rate.compareTo(BigDecimal("1.10")))
