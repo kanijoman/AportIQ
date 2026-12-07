@@ -310,3 +310,17 @@ IP-62 queda documentado con inventario y matriz basada en evidencia concreta; IP
 ### Evidencia y límites
 
 Estas pruebas atraviesan Compose → lógica de aplicación/repositorio → Room → eventos persistidos → proyección de dominio. Son cross-layer/UI integration ejecutadas en Robolectric; no se etiquetan como E2E porque no recrean la aplicación para probar recuperación tras cierre/reapertura. La ejecución CI fast y el resultado real de los asserts quedan pendientes hasta completar el PR.
+
+### IP-63 — lote 2: rechazos financieros y aislamiento entre cuentas
+
+**PR de trabajo:** `test/ip63-negative-financial-flows`.
+
+Se añade un único flujo Compose/Robolectric que verifica tres rechazos de negocio desde la UI hasta Room y la proyección del ledger:
+
+- **Retirada superior al efectivo disponible:** con 10 EUR persistidos, se intenta retirar 11 EUR; se exige el motivo específico `Insufficient cash for withdrawal` y que no aparezca ningún evento adicional.
+- **BUY en una cuenta sin efectivo propio:** la cuenta `Manual` dispone de 200 USD, pero la compra se intenta desde una segunda cuenta sin fondos. Se exige `Insufficient cash`, sin permitir que el efectivo de otra cuenta financie la operación ni persistir el BUY.
+- **SELL sin posición en la cuenta operadora:** se intenta vender una listing sin posición atribuida a esa cuenta; se exige `Cannot sell an unowned instrument listing` y ausencia de efectos parciales.
+
+Al final se vuelven a consultar las filas Room y se reconstruye la proyección completa: permanecen 200 USD y 10 EUR, no existe posición y el efectivo USD sigue atribuido exclusivamente a la cuenta financiada. El test no se limita al texto de error: compara los IDs del ledger antes y después de cada rechazo y comprueba el estado financiero final.
+
+**Límites:** sigue siendo integración UI/cross-layer en Robolectric; no acredita cierre/reapertura de Activity ni device instrumentation. No cambia producción ni amplía funcionalidades.
