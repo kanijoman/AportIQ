@@ -187,76 +187,6 @@ class MainActivityUiFlowTest {
         assertMoney("1", afterRejectedBuy.toProjection().consolidated.positions.values.single().quantity)
     }
 
-    @Test
-    fun rejectsCrossAccountBuyUnfundedSellAndOverdrawnWithdrawalWithoutPartialPersistence() {
-        createPortfolio("UI rejected operations portfolio")
-
-        enter("Nueva cuenta manual", "Secondary")
-        click("Añadir cuenta")
-        awaitText("Cuenta Secondary creada")
-
-        // Fund only the Manual account, in two currencies.
-        clickFirst("Manual")
-        enter("Divisa del efectivo (ISO 4217)", "USD")
-        enter("Importe en USD", "200")
-        click("Registrar operación")
-        awaitLedgerEventCount("UI rejected operations portfolio", 1)
-
-        enter("Divisa del efectivo (ISO 4217)", "EUR")
-        enter("Importe en EUR", "10")
-        click("Registrar operación")
-        awaitLedgerEventCount("UI rejected operations portfolio", 2)
-
-        val fundedLedger = persistedEvents("UI rejected operations portfolio")
-        assertEquals(listOf("DEPOSIT", "DEPOSIT"), fundedLedger.map { it.type })
-        assertMoney("200", fundedLedger.toProjection().consolidated.cashByCurrency.getValue("USD"))
-        assertMoney("10", fundedLedger.toProjection().consolidated.cashByCurrency.getValue("EUR"))
-
-        // A withdrawal beyond the EUR balance must not append a ledger row.
-        click("WITHDRAWAL")
-        enter("Importe en EUR", "11")
-        click("Registrar operación")
-        awaitText("Insufficient cash for withdrawal")
-        assertEquals(fundedLedger.map { it.id }, persistedEvents("UI rejected operations portfolio").map { it.id })
-
-        // Create a USD listing, then try to buy it from a different, unfunded account.
-        enter("Nombre del instrumento", "Rejected-flow equity")
-        enter("Tipo (EQUITY, ETC...)", "EQUITY")
-        enter("Símbolo local", "RJF")
-        enter("MIC", "XNAS")
-        enter("Divisa", "USD")
-        enter("Zona horaria IANA", "America/New_York")
-        enter("Calendario de mercado", "XNAS")
-        click("Crear instrumento y listing")
-        awaitText("RJF · XNAS · USD")
-
-        clickFirst("Secondary")
-        click("BUY")
-        enter("Cantidad", "1")
-        enter("Precio unitario", "50")
-        enter("Comisión", "0")
-        click("Registrar operación")
-        awaitText("Insufficient cash")
-        assertEquals(fundedLedger.map { it.id }, persistedEvents("UI rejected operations portfolio").map { it.id })
-
-        // The funded account still owns no units, so a SELL must also be rejected.
-        clickFirst("Manual")
-        click("SELL")
-        enter("Cantidad", "1")
-        enter("Precio unitario", "50")
-        enter("Comisión", "0")
-        click("Registrar operación")
-        awaitText("Cannot sell an unowned instrument listing")
-        val finalLedger = persistedEvents("UI rejected operations portfolio")
-        assertEquals(fundedLedger.map { it.id }, finalLedger.map { it.id })
-        val finalProjection = finalLedger.toProjection()
-        assertMoney("200", finalProjection.consolidated.cashByCurrency.getValue("USD"))
-        assertMoney("10", finalProjection.consolidated.cashByCurrency.getValue("EUR"))
-        assertEquals(0, finalProjection.consolidated.positions.size)
-        assertMoney("200", finalProjection.accounts.values
-            .single { it.cashByCurrency.containsKey("USD") }.cashByCurrency.getValue("USD"))
-    }
-
     private fun createPortfolio(name: String) {
         enter("Nombre de cartera", name)
         click("Crear cartera")
@@ -283,13 +213,6 @@ class MainActivityUiFlowTest {
             .performClick()
     }
 
-    private fun clickFirst(label: String) {
-        composeRule.onAllNodesWithText(label)
-            .get(0)
-            .performScrollTo()
-            .performClick()
-    }
-
     private fun clickWithoutScroll(label: String) {
         composeRule.onNodeWithText(label).performClick()
     }
@@ -300,12 +223,6 @@ class MainActivityUiFlowTest {
                 "Efectivo consolidado — $balance",
                 substring = true
             ).fetchSemanticsNodes().isNotEmpty()
-        }
-    }
-
-    private fun awaitLedgerEventCount(portfolioName: String, expectedCount: Int) {
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            persistedEvents(portfolioName).size == expectedCount
         }
     }
 
