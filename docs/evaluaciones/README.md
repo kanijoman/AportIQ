@@ -5,3 +5,5 @@ Guardar aquí informes fechados de investigación: proveedores de datos, brokers
 Convención sugerida: `AAAA-MM-DD_tema.md`.
 
 Cada evaluación incluye pregunta, hipótesis, fuentes/datasets, método, supuestos, resultados, limitaciones, conclusión y decisión/Issue relacionado. Conservar también resultados negativos para no repetir experimentos.
+
+- [IP-58 — Persistencia Room de listings y mappings de proveedor](2026-12-ip58-room-listing-persistence.md): migración v2→v3 aditiva, compatibilidad histórica y validación de trades ligados a listings.
