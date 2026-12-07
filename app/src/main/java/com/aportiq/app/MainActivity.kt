@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.aportiq.core.data.BrokerAccountEntity
 import com.aportiq.core.data.LedgerEventEntity
@@ -33,7 +34,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val repository = PortfolioRepository(PortfolioDatabase.get(this).portfolioDao())
+        val portfolioViewModel = ViewModelProvider(this)[PortfolioViewModel::class.java]
         setContent {
+            val commandState by portfolioViewModel.commandState.collectAsState()
             MaterialTheme {
                 var name by remember { mutableStateOf("") }
                 var currency by remember { mutableStateOf("EUR") }
@@ -69,7 +72,6 @@ class MainActivity : ComponentActivity() {
                 var transferPendingCorrection by remember { mutableStateOf<Pair<LedgerEventEntity, LedgerEventEntity>?>(null) }
                 var showCorrectionConfirmation by remember { mutableStateOf(false) }
                 var message by remember { mutableStateOf<String?>(null) }
-                var ledgerRevision by remember { mutableIntStateOf(0) }
                 var ledgerSummary by remember { mutableStateOf("Selecciona una cartera para consultar su libro.") }
 
                 LaunchedEffect(Unit) {
@@ -100,7 +102,7 @@ class MainActivity : ComponentActivity() {
                         transferTargetAccountId = null
                     }
                 }
-                LaunchedEffect(selected?.id, ledgerRevision, brokerAccounts) {
+                LaunchedEffect(selected?.id, commandState.ledgerRevision, brokerAccounts) {
                     val portfolio = selected
                     if (portfolio != null) {
                         val events = repository.ledgerEvents(portfolio.id).map { row ->
@@ -131,7 +133,7 @@ class MainActivity : ComponentActivity() {
                         ledgerSummary = "Efectivo consolidado — $cash\nPor cuenta — $accountCash\nNivel cartera — $portfolioCash\nHistórico sin atribución — $legacyCash\nPosiciones — $positions"
                     }
                 }
-                LaunchedEffect(selected?.id, ledgerRevision, selectedAccountId, brokerAccounts) {
+                LaunchedEffect(selected?.id, commandState.ledgerRevision, selectedAccountId, brokerAccounts) {
                     val portfolio = selected
                     if (portfolio != null) {
                         val allRows = repository.ledgerEvents(portfolio.id)
@@ -383,80 +385,26 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             Button(onClick = {
-                                lifecycleScope.launch {
-                                    runCatching {
-                                        val portfolio = selected ?: error("Selecciona una cartera")
-                                        val zero = BigDecimal.ZERO
-                                        if (eventType == "TRANSFER") {
-                                            val sourceId = transferSourceAccountId ?: error("Selecciona la cuenta de origen")
-                                            val targetId = transferTargetAccountId ?: error("Selecciona la cuenta de destino")
-                                            require(sourceId != targetId) { "Las cuentas de origen y destino deben ser distintas" }
-                                            require(brokerAccounts.any { it.id == sourceId } && brokerAccounts.any { it.id == targetId }) {
-                                                "Ambas cuentas deben estar vinculadas a la cartera"
-                                            }
-                                            val amount = BigDecimal(transferAmount)
-                                            require(amount.signum() > 0) { "El importe de la transferencia debe ser positivo" }
-                                            val now = System.currentTimeMillis()
-                                            val transferId = UUID.randomUUID().toString()
-                                            repository.appendTransfer(
-                                                LedgerEventEntity(
-                                                    id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
-                                                    instrumentId = null, type = "TRANSFER_OUT", currency = cashFlowCurrency,
-                                                    quantity = "0", unitPrice = "0", fee = "0", cashAmount = amount.negate().toPlainString(),
-                                                    occurredAtEpochMillis = now, brokerAccountId = sourceId,
-                                                    accountAttribution = "ACCOUNT", transferId = transferId
-                                                ),
-                                                LedgerEventEntity(
-                                                    id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
-                                                    instrumentId = null, type = "TRANSFER_IN", currency = cashFlowCurrency,
-                                                    quantity = "0", unitPrice = "0", fee = "0", cashAmount = amount.toPlainString(),
-                                                    occurredAtEpochMillis = now, brokerAccountId = targetId,
-                                                    accountAttribution = "ACCOUNT", transferId = transferId
-                                                )
-                                            )
-                                        } else {
-                                            val isTrade = eventType == "BUY" || eventType == "SELL"
-                                            val attribution = if (isTrade) "ACCOUNT" else cashFlowAttribution
-                                            val accountId = if (attribution == "ACCOUNT") {
-                                                operationAccountId?.takeIf { id -> brokerAccounts.any { it.id == id } }
-                                                    ?: error("Selecciona una cuenta vinculada a la cartera")
-                                            } else null
-                                            val q = if (isTrade) BigDecimal(quantity) else zero
-                                            val p = if (isTrade) BigDecimal(price) else zero
-                                            val f = if (isTrade) BigDecimal(fee) else zero
-                                            val chosenListing = if (isTrade) {
-                                                listings.firstOrNull { it.id == selectedListingId }
-                                                    ?: error("Selecciona un listing activo para la operación")
-                                            } else null
-                                            val instrument = if (isTrade) {
-                                                instruments.firstOrNull { it.id == selectedInstrumentId }
-                                                    ?: error("Selecciona un instrumento")
-                                            } else null
-                                            val cash = when (eventType) {
-                                                "DEPOSIT" -> BigDecimal(cashFlow).also { require(it.signum() > 0) { "La aportación debe ser positiva" } }
-                                                "WITHDRAWAL" -> BigDecimal(cashFlow).also { require(it.signum() > 0) { "La retirada debe ser positiva" } }.negate()
-                                                "BUY" -> q.multiply(p).add(f).negate()
-                                                "SELL" -> q.multiply(p).subtract(f)
-                                                else -> error("Tipo de operación no soportado")
-                                            }
-                                            repository.appendEvent(LedgerEventEntity(
-                                                id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
-                                                instrumentId = instrument?.id, type = eventType,
-                                                currency = chosenListing?.tradingCurrency
-                                                    ?: if (eventType == "DEPOSIT" || eventType == "WITHDRAWAL") cashFlowCurrency
-                                                    else portfolio.baseCurrency,
-                                                quantity = q.toPlainString(), unitPrice = p.toPlainString(),
-                                                fee = f.toPlainString(), cashAmount = cash.toPlainString(),
-                                                occurredAtEpochMillis = System.currentTimeMillis(),
-                                                brokerAccountId = accountId, accountAttribution = attribution,
-                                                listingId = chosenListing?.id
-                                            ))
-                                        }
-                                    }.onSuccess {
-                                        message = if (eventType == "TRANSFER") "Transferencia registrada" else "Operación registrada"
-                                        ledgerRevision++
-                                        quantity = ""; price = ""; fee = "0"; cashFlow = ""; transferAmount = ""
-                                    }.onFailure { message = it.message ?: "No se pudo registrar la operación" }
+                                selected?.let { portfolio ->
+                                    portfolioViewModel.recordOperation(
+                                        RecordPortfolioOperationRequest(
+                                            portfolio = portfolio,
+                                            eventType = eventType,
+                                            cashFlowCurrency = cashFlowCurrency,
+                                            cashFlow = cashFlow,
+                                            quantity = quantity,
+                                            unitPrice = price,
+                                            fee = fee,
+                                            cashFlowAttribution = cashFlowAttribution,
+                                            operationAccountId = operationAccountId,
+                                            brokerAccounts = brokerAccounts,
+                                            selectedInstrument = instruments.firstOrNull { it.id == selectedInstrumentId },
+                                            selectedListing = listings.firstOrNull { it.id == selectedListingId },
+                                            transferSourceAccountId = transferSourceAccountId,
+                                            transferTargetAccountId = transferTargetAccountId,
+                                            transferAmount = transferAmount
+                                        )
+                                    )
                                 }
                             }, enabled = selected != null &&
                                 (eventType != "TRANSFER" || brokerAccounts.size >= 2) &&
@@ -502,16 +450,7 @@ class MainActivity : ComponentActivity() {
                                             showCorrectionConfirmation = false
                                             transferPendingCorrection = null
                                             if (portfolio != null && transferId != null) {
-                                                lifecycleScope.launch {
-                                                    runCatching { repository.correctTransfer(portfolio.id, transferId) }
-                                                        .onSuccess {
-                                                            message = "Corrección de transferencia registrada"
-                                                            ledgerRevision++
-                                                        }
-                                                        .onFailure {
-                                                            message = it.message ?: "No se pudo corregir la transferencia"
-                                                        }
-                                                }
+                                                portfolioViewModel.correctTransfer(portfolio.id, transferId)
                                             }
                                         }) { Text("Confirmar corrección") }
                                     },
@@ -522,6 +461,17 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                        commandState.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                        LaunchedEffect(commandState.ledgerRevision) {
+                            if (commandState.message == "Operación registrada" ||
+                                commandState.message == "Transferencia registrada") {
+                                quantity = ""
+                                price = ""
+                                fee = "0"
+                                cashFlow = ""
+                                transferAmount = ""
+                            }
+                        }
                     }
                 }
             }
