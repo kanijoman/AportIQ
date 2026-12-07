@@ -2,13 +2,12 @@ package com.aportiq.app
 
 import android.app.Application
 import android.content.Context
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import com.aportiq.core.data.PortfolioDatabase
 import org.junit.Before
@@ -45,12 +44,12 @@ class MainActivityUiFlowTest {
 
         enter("Importe en EUR", "100")
         click("Registrar operación")
-        awaitText("EUR: 100")
+        awaitExactText("EUR: 100")
 
         click("WITHDRAWAL")
         enter("Importe en EUR", "10")
         click("Registrar operación")
-        awaitText("EUR: 90")
+        awaitExactText("EUR: 90")
 
         enter("Nueva cuenta manual", "Second account")
         click("Añadir cuenta")
@@ -64,11 +63,11 @@ class MainActivityUiFlowTest {
         awaitText("TRANSFER_IN")
         click("Corregir")
         awaitText("Corregir transferencia")
-        click("Cancelar")
+        clickWithoutScroll("Cancelar")
         awaitText("TRANSFER_IN")
 
         click("Corregir")
-        click("Confirmar corrección")
+        clickWithoutScroll("Confirmar corrección")
         awaitText("Corrección de transferencia registrada")
     }
 
@@ -91,15 +90,15 @@ class MainActivityUiFlowTest {
         enter("Precio unitario", "50")
         enter("Comisión", "1")
         click("Registrar operación")
-        awaitText("USD: -101")
+        awaitExactText("USD: -101")
 
         click("SELL")
         enter("Cantidad", "1")
         enter("Precio unitario", "60")
         enter("Comisión", "1")
         click("Registrar operación")
-        awaitText("USD: -42")
-        composeRule.onNodeWithText("1 uds.", substring = true).assertExists()
+        awaitExactText("USD: -42")
+        composeRule.onNodeWithText("1 uds.", substring = false).assertExists()
     }
 
     private fun createPortfolio(name: String) {
@@ -113,13 +112,24 @@ class MainActivityUiFlowTest {
     private fun enter(label: String, value: String) {
         composeRule.onNodeWithText(label)
             .performScrollTo()
-            .performTextInput(value)
+            .performTextReplacement(value)
     }
 
     private fun click(label: String) {
         composeRule.onNodeWithText(label)
             .performScrollTo()
             .performClick()
+    }
+
+    private fun clickWithoutScroll(label: String) {
+        composeRule.onNodeWithText(label).performClick()
+    }
+
+    private fun awaitExactText(value: String) {
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(value, substring = false)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun awaitText(value: String) {
