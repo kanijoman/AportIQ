@@ -236,12 +236,16 @@ class MainActivity : ComponentActivity() {
                             if (selectedInstrumentId != null) {
                                 Text("Listings disponibles")
                                 listings.forEach { listing ->
+                                    val validFrom = listing.validFromEpochMillis
+                                    val validTo = listing.validToEpochMillis
+                                    val now = System.currentTimeMillis()
+                                    val isSelectable = listing.status == ListingStatus.ACTIVE.name &&
+                                        (validFrom == null || now >= validFrom) &&
+                                        (validTo == null || now <= validTo)
                                     FilterChip(
                                         selected = selectedListingId == listing.id,
                                         onClick = { selectedListingId = listing.id },
-                                        enabled = listing.status == ListingStatus.ACTIVE.name &&
-                                            (listing.validFromEpochMillis == null || System.currentTimeMillis() >= listing.validFromEpochMillis) &&
-                                            (listing.validToEpochMillis == null || System.currentTimeMillis() <= listing.validToEpochMillis),
+                                        enabled = isSelectable,
                                         label = { Text("${listing.localSymbol} · ${listing.mic} · ${listing.tradingCurrency} · ${listing.status}") }
                                     )
                                 }
