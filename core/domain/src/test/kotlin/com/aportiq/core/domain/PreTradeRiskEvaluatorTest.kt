@@ -45,6 +45,13 @@ class PreTradeRiskEvaluatorTest {
         guardrails = guardrails,
         evaluatedAtEpochMillis = 9_000L,
         exposureGuardrails = ExposureGuardrails(maxQuoteCurrencyExposurePct = bd("0.60")),
+        marketQualityGuardrails = MarketQualityGuardrails(
+            policyId = "market-quality-eu-v1",
+            version = 1,
+            sourceId = "risk-policy-registry",
+            maxSpreadBps = bd("20"),
+            minimumAverageDailyTradedValueBaseCurrency = bd("50000")
+        ),
         assetClassExposureGuardrails = AssetClassExposureGuardrails(
             maxExposurePct = bd("0.60"),
             taxonomyVersion = "aportiq-1"
@@ -155,6 +162,8 @@ class PreTradeRiskEvaluatorTest {
         riskSnapshot: RiskProfileSnapshot = this.riskSnapshot,
         instrumentClassification: VerifiedAssetClassification? = verifiedClassification,
         marketQuality: MarketQualitySnapshot = MarketQualitySnapshot(
+            sourceId = "exchange-feed",
+            observedAtEpochMillis = 9_900L,
             spreadBps = bd("10"),
             averageDailyTradedValueBaseCurrency = bd("100000"),
             duplicateOpenOrderExists = false
@@ -394,6 +403,58 @@ class PreTradeRiskEvaluatorTest {
 
 
     @Test
+    fun rejectsMarketQualityObservationFromAnotherSourceThanThePolicy() {
+        assertRejected(
+            request(marketQuality = MarketQualitySnapshot(
+                sourceId = "untrusted-feed",
+                observedAtEpochMillis = 9_900L,
+                spreadBps = bd("10"),
+                averageDailyTradedValueBaseCurrency = bd("100000"),
+                duplicateOpenOrderExists = false
+            )),
+            PreTradeRejectionReason.MARKET_QUALITY_SOURCE_MISMATCH
+        )
+    }
+
+    @Test
+    fun rejectsStaleAndFutureMarketQualityObservations() {
+        assertRejected(
+            request(marketQuality = MarketQualitySnapshot(
+                sourceId = "exchange-feed",
+                observedAtEpochMillis = 8_999L,
+                spreadBps = bd("10"),
+                averageDailyTradedValueBaseCurrency = bd("100000"),
+                duplicateOpenOrderExists = false
+            )),
+            PreTradeRejectionReason.STALE_MARKET_QUALITY_DATA
+        )
+        assertRejected(
+            request(marketQuality = MarketQualitySnapshot(
+                sourceId = "exchange-feed",
+                observedAtEpochMillis = now + 1,
+                spreadBps = bd("10"),
+                averageDailyTradedValueBaseCurrency = bd("100000"),
+                duplicateOpenOrderExists = false
+            )),
+            PreTradeRejectionReason.INVALID_MARKET_QUALITY_DATA
+        )
+    }
+
+    @Test
+    fun rejectsMarketQualityPolicyWithoutValidVersionedProvenance() {
+        val invalid = riskSnapshot.copy(
+            marketQualityGuardrails = MarketQualityGuardrails(
+                policyId = " ",
+                version = 0,
+                sourceId = " ",
+                maxSpreadBps = bd("20"),
+                minimumAverageDailyTradedValueBaseCurrency = bd("50000")
+            )
+        )
+        assertRejected(request(riskSnapshot = invalid), PreTradeRejectionReason.INVALID_MARKET_QUALITY_POLICY)
+    }
+
+    @Test
     fun rejectsMissingMarketQualityPolicyAndMissingLiquidityOrDuplicateData() {
         assertRejected(
             request(riskSnapshot = riskSnapshot.copy(marketQualityGuardrails = null)),
@@ -401,6 +462,8 @@ class PreTradeRiskEvaluatorTest {
         )
         assertRejected(
             request(marketQuality = MarketQualitySnapshot(
+                sourceId = "exchange-feed",
+                observedAtEpochMillis = 9_900L,
                 spreadBps = null,
                 averageDailyTradedValueBaseCurrency = bd("100000"),
                 duplicateOpenOrderExists = false
@@ -428,6 +491,9 @@ class PreTradeRiskEvaluatorTest {
     @Test
     fun rejectsExcessiveSpreadInsufficientLiquidityAndDuplicateOpenOrder() {
         val policy = MarketQualityGuardrails(
+            policyId = "market-quality-eu-v1",
+            version = 1,
+            sourceId = "risk-policy-registry",
             maxSpreadBps = bd("20"),
             minimumAverageDailyTradedValueBaseCurrency = bd("50000")
         )
@@ -436,6 +502,8 @@ class PreTradeRiskEvaluatorTest {
             request(
                 riskSnapshot = snapshot,
                 marketQuality = MarketQualitySnapshot(
+                    sourceId = "exchange-feed",
+                    observedAtEpochMillis = 9_900L,
                     spreadBps = bd("20.01"),
                     averageDailyTradedValueBaseCurrency = bd("100000"),
                     duplicateOpenOrderExists = false
@@ -471,6 +539,9 @@ class PreTradeRiskEvaluatorTest {
     fun approvesOnlyWhenMarketQualityIsWithinPolicyAndNoDuplicateExists() {
         val snapshot = riskSnapshot.copy(
             marketQualityGuardrails = MarketQualityGuardrails(
+                policyId = "market-quality-eu-v1",
+                version = 1,
+                sourceId = "risk-policy-registry",
                 maxSpreadBps = bd("20"),
                 minimumAverageDailyTradedValueBaseCurrency = bd("50000")
             )
