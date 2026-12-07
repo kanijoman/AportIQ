@@ -46,10 +46,14 @@ class UrlConnectionEcbFxTransportTest {
     fun sharedClientPreservesProviderSpecificTransientAndPermanentErrorContracts() {
         withServer(503, "temporarily unavailable") { url ->
             assertTrue(captureProviderFailure { UrlConnectionEcbFxTransport().get(url) }.retryable)
+        }
+        withServer(503, "temporarily unavailable") { url ->
             assertTrue(captureFrankfurterFailure { UrlConnectionFrankfurterFxTransport().get(url) }.retryable)
         }
         withServer(400, "invalid request") { url ->
             assertFalse(captureProviderFailure { UrlConnectionEcbFxTransport().get(url) }.retryable)
+        }
+        withServer(400, "invalid request") { url ->
             assertFalse(captureFrankfurterFailure { UrlConnectionFrankfurterFxTransport().get(url) }.retryable)
         }
     }
