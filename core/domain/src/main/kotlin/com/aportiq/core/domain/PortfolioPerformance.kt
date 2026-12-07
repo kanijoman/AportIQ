@@ -95,6 +95,8 @@ data class FxObservation(
 data class PortfolioPerformanceSnapshot(
     val baseCurrency: String,
     val valuationAtEpochMillis: Long,
+    /** Version of the FX selection policy used to produce this snapshot. */
+    val fxSelectionPolicyVersion: String,
     val cashValueBase: BigDecimal,
     val marketValueBase: BigDecimal,
     val totalEquityBase: BigDecimal,
@@ -299,6 +301,7 @@ object PortfolioPerformanceCalculator {
         return PortfolioPerformanceSnapshot(
             baseCurrency = baseCurrency,
             valuationAtEpochMillis = valuationAtEpochMillis,
+            fxSelectionPolicyVersion = fxSelectionPolicy.version,
             cashValueBase = cashValueBase,
             marketValueBase = marketValueBase,
             totalEquityBase = totalEquityBase,
