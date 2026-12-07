@@ -108,7 +108,7 @@ PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db566
 ## IP-60 — R2, primer corte vertical de comandos financieros
 
 **Rama:** `refactor/ip60-portfolio-operation-viewmodel`  
-**Estado:** implementación preparada para revisión y CI; no integrada.
+**Estado:** integrado en main mediante squash `a4c50d745c5a740929e8d8d0f7a2351a2c372504`; CI PR #678 y post-merge #679 verdes.
 
 - Se extrae `PortfolioOperationUseCase` de `MainActivity`. La composición de eventos DEPOSIT/WITHDRAWAL/BUY/SELL y las dos patas de TRANSFER deja de estar dentro del callback Compose.
 - El caso de uso valida la selección de cuenta, atribución, instrumento/listing y calcula importes en un único punto. Conserva la divisa de trading del listing para BUY/SELL y el efectivo en la divisa seleccionada para depósitos, retiradas y transferencias.
@@ -118,7 +118,7 @@ PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db566
 - Tests puros del caso de uso cubren BUY multi-divisa y su identidad, SELL neto de comisión, transferencia balanceada con cuentas de origen/destino, rechazo previo a persistencia y depósito atribuido a cartera.
 - No se añaden tests Compose ni se cambia el comportamiento de producto.
 
-**Siguiente corte R2:** mover a ViewModel/StateFlow la carga/selección de cartera, cuentas, instrumentos/listings y el resumen/filtrado del ledger; después separar la composición visual en componentes Compose. Mantener el ViewModel testeable sin sincronización visual y preservar los mensajes/errores observables.
+**Siguiente corte R2:** completado en la rama `refactor/ip60-portfolio-screen-state`; véase la sección siguiente. Resta separar la composición visual en componentes Compose.
 
 
 ## IP-60 — R2, segundo lote: estado de pantalla y consultas fuera de Compose
