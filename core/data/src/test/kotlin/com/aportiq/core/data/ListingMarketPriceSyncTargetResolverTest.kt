@@ -54,7 +54,8 @@ class ListingMarketPriceSyncTargetResolverTest {
             atEpochMillis = 200
         )
 
-        assertEquals(listOf("verified"), targets.map { it.listingId })
+        assertEquals(listOf("nasdaq"), targets.map { it.listingId })
+        assertEquals("ABC.US", targets.single().providerSymbol)
     }
 
     @Test
