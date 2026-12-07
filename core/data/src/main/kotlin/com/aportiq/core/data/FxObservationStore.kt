@@ -11,6 +11,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import com.aportiq.core.domain.FxObservation
 import com.aportiq.core.domain.FxRateType
 
@@ -61,8 +62,53 @@ data class FxObservationEntity(
 
 @Dao
 interface FxObservationDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertAll(observations: List<FxObservationEntity>)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(observation: FxObservationEntity)
+
+    @Query("""
+        SELECT * FROM fx_observations
+        WHERE baseCurrency = :baseCurrency
+          AND quoteCurrency = :quoteCurrency
+          AND observedAtEpochMillis = :observedAtEpochMillis
+          AND receivedAtEpochMillis = :receivedAtEpochMillis
+          AND source = :source
+          AND rateType = :rateType
+        LIMIT 1
+    """)
+    suspend fun findByIdentity(
+        baseCurrency: String,
+        quoteCurrency: String,
+        observedAtEpochMillis: Long,
+        receivedAtEpochMillis: Long,
+        source: String,
+        rateType: String
+    ): FxObservationEntity?
+
+    /**
+     * Append atomically: an identical replay is idempotent, while a different
+     * payload for an existing natural identity is rejected without replacing
+     * the original observation.
+     */
+    @Transaction
+    suspend fun appendOnly(observations: List<FxObservationEntity>) {
+        observations.forEach { observation ->
+            val existing = findByIdentity(
+                observation.baseCurrency,
+                observation.quoteCurrency,
+                observation.observedAtEpochMillis,
+                observation.receivedAtEpochMillis,
+                observation.source,
+                observation.rateType
+            )
+            if (existing == null) {
+                insert(observation)
+            } else {
+                require(existing.rate.toBigDecimal().compareTo(observation.rate.toBigDecimal()) == 0) {
+                    "Conflicting FX payload for an existing observation identity"
+                }
+            }
+        }
+    }
 
     /**
      * Point-in-time query: neither the market timestamp nor the ingestion
@@ -129,7 +175,7 @@ class FxObservationRepository(private val dao: FxObservationDao) {
             listOf(it.baseCurrency, it.quoteCurrency, it.observedAtEpochMillis, it.receivedAtEpochMillis, it.source, it.rateType)
         }
         require(keys.size == keys.toSet().size) { "Duplicate FX observations in one batch" }
-        dao.upsertAll(observations.map(FxObservationEntity::fromDomain))
+        dao.appendOnly(observations.map(FxObservationEntity::fromDomain))
     }
 
     suspend fun observationsAsOf(

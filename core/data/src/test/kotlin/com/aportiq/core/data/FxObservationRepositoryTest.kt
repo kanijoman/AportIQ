@@ -110,4 +110,29 @@ class FxObservationRepositoryTest {
         }
         assertFalse(database.fxObservationDao().count() > 0)
     }
+
+    @Test fun savingAnIdenticalObservationTwiceIsIdempotent() = runBlocking {
+        val observation = observation("0.91", 100, 110)
+        repository.save(listOf(observation))
+        repository.save(listOf(observation))
+
+        assertEquals(1, database.fxObservationDao().count())
+        val loaded = repository.observationsAsOf("ecb", FxRateType.REFERENCE, 120, 50).single()
+        assertEquals(0, loaded.rate.compareTo(BigDecimal("0.91")))
+    }
+
+    @Test fun conflictingPayloadForTheSameObservationIdentityIsRejectedWithoutReplacingStoredRate() = runBlocking {
+        repository.save(listOf(observation("0.91", 100, 110)))
+        try {
+            repository.save(listOf(observation("0.92", 100, 110)))
+            throw AssertionError("Expected conflicting FX observation identity to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: the same observation identity cannot silently revise its payload.
+        }
+
+        val loaded = repository.observationsAsOf("ecb", FxRateType.REFERENCE, 120, 50).single()
+        assertEquals(0, loaded.rate.compareTo(BigDecimal("0.91")))
+        assertEquals(1, database.fxObservationDao().count())
+    }
+
 }
