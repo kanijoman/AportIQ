@@ -88,3 +88,50 @@ Son pruebas de caracterización del contrato integrado en PR #113; no se afirma 
 - La ejecución real de brokers permanece fuera de alcance: PR #113 solo introduce el puerto y el fake de pruebas.
 
 No se declara cobertura completa del repositorio ni se usa porcentaje global como criterio de calidad.
+
+
+## Actualización de cierre IP-53 — 7 dic 2026
+
+**Base:** `main` tras PR #148; PR #149 sigue abierto y pendiente de CI fast.
+
+### T1 — Ledger, cuentas y motor financiero: revisión completada
+
+La revisión adicional de `LedgerProjectorTest`, `AccountLedgerProjectorTest`, `ListingLedgerProjectionTest`, `PortfolioRepositoryTest` y de `LedgerProjector` confirma cobertura explícita de:
+
+- Orden estable de eventos con el mismo timestamp, coste medio ponderado, ventas parciales y liquidación total.
+- Rechazo de efectivo insuficiente, ventas sin posición/cantidad suficiente, fees negativos y movimientos BUY/SELL que no cuadran con el efectivo.
+- IDs duplicados, reversión desconocida/duplicada/retroactiva o con economía/atribución/listing alterados.
+- Transferencias incompletas, duplicadas, mal orientadas, entre la misma cuenta, con moneda/importe/fecha no coincidentes, y correcciones inválidas o no financiables.
+- Conciliación de efectivo por moneda, separación entre cuentas, cartera y legacy, aislamiento de posiciones por cuenta y listing, y agregación consolidada posterior a la proyección por cuenta.
+- Contratos de repositorio para pertenencia de cuentas a cartera, persistencia, atomicidad y reversión/corrección.
+
+PR #143 añadió un caso de regresión real para ventas de una cuenta sin redistribuir el coste de las demás. No se ha identificado otro hueco crítico de T1 que justifique añadir tests redundantes en este cierre. Esto no equivale a cobertura combinatoria exhaustiva ni a una certificación formal del motor financiero.
+
+### T2 — Room: completado
+
+PRs #144–#147 cubren la migración directa v2→v3 y la ruta histórica v1→v3, conservación de datos legacy, claves foráneas/restricciones, rollback real de transacciones, idempotencia de cuenta manual y atomicidad de reversión/transferencias. Los tests son Room/Robolectric ejecutables en el CI unitario; no sustituyen la ejecución instrumentada en dispositivo/emulador, que sigue pospuesta junto con nightly (#48).
+
+### T3 — Aplicación y transporte: pendiente de validación
+
+- PR #148 añadió pruebas Compose/Robolectric de flujos de cartera, efectivo, cuentas, transferencias/correcciones y operaciones BUY/SELL con listing, además de la frontera HTTP real y cancelación durante lectura bloqueante. Se integró por decisión explícita, pero no tuvo CI fast: GitHub Actions falló antes de crear jobs.
+- PR #149 corrige los hallazgos de revisión (import Compose, reemplazo de campos, aserciones exactas, acciones de AlertDialog y dispatcher IO para el test HTTP). Su código está pendiente de ejecución real; no se considera T3 cerrado hasta que compile y pase.
+- La prueba de cancelación caracteriza que el test no bloquea el dispatcher de la coroutine; no demuestra que `HttpURLConnection` sea interrumpible en producción.
+
+### Matriz de estado y evidencia
+
+| Bloque | Comportamiento protegido | Evidencia integrada | Estado |
+|---|---|---|---|
+| T1 | Ledger, cuentas, posiciones, listings, efectivo, reversión y transferencias | PRs #81–#93, #100, #125–#143; CI fast verde en #143 | Revisado; sin gap crítico adicional identificado |
+| T2 | Migraciones, FK, restricciones, atomicidad, rollback e idempotencia Room | PRs #144–#147; CI fast verde en #144–#147 | Completado |
+| T3 | Flujos Compose y cancelación en transporte HTTP | PR #148 sin CI; reparaciones en PR #149 sin CI por incidencia de Actions | Pendiente de CI fast |
+| T4 | Matriz comportamiento→test→evidencia y limitaciones | Este documento | Actualizado; cierre condicionado a T3 |
+
+### Limitaciones que permanecen
+
+- El CI fast ejecuta `./gradlew test :app:assembleDebug`; no ejecuta `connectedDebugAndroidTest` ni sustituye device/emulator tests.
+- Nightly/emulador (#48) sigue pospuesto.
+- La cancelación de una llamada HTTP bloqueante real no se declara garantizada.
+- Los tests autenticados de EODHD/Twelve Data y la ejecución real de brokers siguen fuera de este alcance.
+- Los fallos de arranque de GitHub Actions (#591–#593) son fallos de infraestructura sin jobs; no constituyen resultados de compilación o tests.
+
+**Criterio de cierre IP-53:** T1 revisado, T2 completado, T3 pendiente de validación de PR #149 y T4 documentado. No iniciar los refactors DRY/SOLID hasta validar T3 cuando Actions se recupere.
