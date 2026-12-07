@@ -45,9 +45,20 @@ La validación de la ventana solicitada se ha separado de la validación point-i
 - Se conserva el control independiente `observedAt <= receivedAt`.
 - Tests añadidos para ambos límites, límites inclusivos y ausencia de persistencia ante respuesta fuera de rango.
 
+## Lote 3 — invariantes de ledger por cuenta y transferencias
+
+En esta entrega de caracterización (solo tests, sin cambios de producción) se amplía la cobertura de:
+
+- Reconciliación independiente de efectivo por moneda entre cuentas, nivel cartera y eventos legacy no atribuidos.
+- Corrección de transferencias a través de `PortfolioRepository.correctTransfer`: una pareja inversa válida restaura el efectivo de ambas cuentas y mantiene el consolidado.
+- Rechazo de una corrección cuando la cuenta destino ya ha consumido parte del efectivo; el ledger persistido permanece idéntico tras el fallo.
+- Aislamiento de consultas por cuenta cuando una misma cuenta de broker está vinculada a varias carteras, y rechazo de consultas con una cuenta no vinculada.
+
+Los nuevos tests caracterizan contratos ya implementados. No se afirma que un test retrospectivo produzca un RED previo al cambio histórico ni que la cobertura instrumentada haya sido ejecutada en dispositivo.
+
 ## Pendiente de auditoría
 
-- Completar la revisión combinatoria restante de invariantes del ledger y transferencias; ya se cubren IDs duplicados, reversiones retroactivas, límites de corrección de transferencias, reversión de compras/ventas y rechazo de reversiones que cambian de cuenta.
+- La revisión combinatoria del ledger/transferencias queda ampliada con el lote 3; queda pendiente decidir si la matriz residual de escenarios contiene huecos reales antes de cerrar IP-53. Ya se cubren IDs duplicados, reversiones retroactivas, límites de corrección, correcciones de transferencias, reconciliación multimoneda y aislamiento por cuenta/cartera.
 - PR #93 caracteriza la atomicidad de `appendValidatedTransfer`: un trigger SQLite fuerza el fallo del segundo INSERT después de insertar la pata saliente y el test verifica que la transacción revierte también esa primera pata. La prueba usa Robolectric; no sustituye la ejecución instrumentada real.
 - Ejecutar en dispositivo/emulador los tests instrumentados de persistencia y migración cuando se resuelva el nightly (#48). El CI rápido no ejecuta esos tests.
 - Evaluar explícitamente la cancelación mientras una conexión HTTP bloqueante real está en curso. Los tests actuales prueban propagación de cancelación desde la frontera del proveedor, pero no afirman que `HttpURLConnection` sea interrumpible.

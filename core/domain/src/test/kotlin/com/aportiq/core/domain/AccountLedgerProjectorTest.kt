@@ -348,4 +348,22 @@ class AccountLedgerProjectorTest {
             // Expected.
         }
     }
+
+    @Test fun reconcilesAccountPortfolioAndLegacyCashIndependentlyPerCurrency() {
+        val projection = LedgerProjector.projectDetailed(listOf(
+            event(LedgerType.DEPOSIT, "125.50", 1, "eur-account", account = "broker-eur"),
+            event(LedgerType.DEPOSIT, "80.25", 2, "usd-account", account = "broker-usd").copy(currency = "USD"),
+            event(LedgerType.DEPOSIT, "20", 3, "eur-portfolio", attribution = AccountAttribution.PORTFOLIO),
+            event(LedgerType.DEPOSIT, "5.75", 4, "usd-legacy", attribution = AccountAttribution.LEGACY_UNATTRIBUTED).copy(currency = "USD")
+        ))
+
+        assertEquals(0, projection.consolidated.cashByCurrency.getValue("EUR").compareTo(d("145.50")))
+        assertEquals(0, projection.consolidated.cashByCurrency.getValue("USD").compareTo(d("86.00")))
+        assertEquals(0, projection.accounts.getValue("broker-eur").cashByCurrency.getValue("EUR").compareTo(d("125.50")))
+        assertEquals(0, projection.accounts.getValue("broker-usd").cashByCurrency.getValue("USD").compareTo(d("80.25")))
+        assertEquals(0, projection.cashByCurrencyAtPortfolioLevel.getValue("EUR").compareTo(d("20")))
+        assertEquals(0, projection.cashByCurrencyLegacyUnattributed.getValue("USD").compareTo(d("5.75")))
+    }
+
+
 }
