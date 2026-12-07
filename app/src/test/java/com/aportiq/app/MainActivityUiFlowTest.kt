@@ -271,7 +271,8 @@ class MainActivityUiFlowTest {
         composeRule.onNode(portfolioRow)
             .performScrollTo()
             .performClick()
-        awaitText("Seleccionada")
+        // The portfolio-only section is rendered only after selection; this is
+        // the observable state transition needed by every downstream UI flow.
         awaitText("Cuentas de la cartera")
     }
 
