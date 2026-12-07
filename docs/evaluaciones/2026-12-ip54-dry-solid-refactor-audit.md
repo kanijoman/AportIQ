@@ -159,3 +159,31 @@ La composición visual ya está separada de `MainActivity`; esta última queda c
 - CI post-merge de main (#683): en ejecución al actualizar esta evaluación.
 - Resultado arquitectónico: `MainActivity` es un host del ViewModel y `PortfolioScreen`; estado/consultas/operaciones residen en `PortfolioViewModel`; los elementos visuales reutilizables están extraídos en composables.
 - Limitación aceptada: no hay cobertura automatizada de interacción Compose mientras #159 permanezca en cuarentena. No se afirma que la suite fast valide interacción visual.
+
+
+## IP-61 — R3, lote 1: transporte HTTP común para FX
+
+**Rama:** `refactor/ip61-shared-http-transport`  
+**Estado:** preparado para CI y revisión; no integrado.
+
+### Hallazgo confirmado
+- Los transportes `UrlConnectionEcbFxTransport` y `UrlConnectionFrankfurterFxTransport` duplicaban la apertura de `HttpURLConnection`, GET, timeouts, Accept/User-Agent, lectura UTF-8, clasificación HTTP, tratamiento de errores y desconexión.
+- Los dos adaptadores FX diarios son los únicos proveedores HTTP concretos de referencia presentes actualmente en `core/data`. No hay todavía un adaptador concreto de precios de mercado que pueda migrarse a este cliente.
+- Los contratos externos siguen siendo distintos (`EcbFxTransport` / `FrankfurterFxTransport`) para conservar sus excepciones públicas y facilitar sustitución/fakes.
+
+### Cambio del lote
+- Añade `UrlConnectionTextHttpClient` como implementación común y acotada para GET de texto/CSV, con timeouts y User-Agent configurables.
+- Centraliza lectura de cuerpo, cierre de conexión y clasificación de HTTP 408/429/5xx como transitorios; otros estados HTTP quedan como permanentes.
+- Mantiene excepciones tipadas `EcbFxProviderException` y `FrankfurterFxProviderException`, preservando el mensaje del proveedor, el cuerpo de error truncado y el indicador retryable.
+- Mantiene los parsers, URLs, parámetros, normalización, fallback y políticas actuales sin cambios.
+- Amplía la prueba de transporte local real para ambos adaptadores: respuesta 200 y clasificación 503/400. Se conserva la prueba existente de cancelación de sync y ausencia de persistencia.
+
+### Límites demostrados
+- `EcbFxSync` ejecuta la llamada bloqueante en `Dispatchers.IO`; si se cancela el job, `withContext` impide continuar hacia persistencia una vez que la llamada retorna. La prueba existente verifica que no se persisten observaciones tras cancelar.
+- Esto **no demuestra abortar inmediatamente el socket HTTP**: `HttpURLConnection` sigue siendo bloqueante y no tiene aquí una integración con el ciclo de cancelación de coroutine. No se afirma cancelación de transporte efectiva.
+- No se cambia retry/fallback, no se añade backoff, no se introduce Ktor/OkHttp y no se crean proveedores de precios inexistentes.
+- La validación de respuestas de broker queda fuera hasta que exista un adaptador que consuma un contrato de respuesta concreto.
+
+### Validación pendiente
+- CI fast completo sobre la rama y revisión del diff.
+- Si CI pasa, integrar sin esperar tests Compose (en cuarentena) y comprobar el CI post-merge.
