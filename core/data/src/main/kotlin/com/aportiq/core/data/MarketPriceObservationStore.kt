@@ -165,7 +165,7 @@ interface MarketPriceObservationDao {
 }
 
 
-val MIGRATION_1_2 = object : Migration(1, 2) {
+val MARKET_PRICE_MIGRATION_1_2 = object : Migration(1, 2) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("""
             CREATE TABLE market_price_observations_v2 (
@@ -212,7 +212,7 @@ abstract class MarketPriceObservationDatabase : RoomDatabase() {
                 context.applicationContext,
                 MarketPriceObservationDatabase::class.java,
                 "aportiq-market-prices.db"
-            ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
+            ).addMigrations(MARKET_PRICE_MIGRATION_1_2).build().also { INSTANCE = it }
         }
     }
 }
