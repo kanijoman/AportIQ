@@ -260,19 +260,12 @@ class MainActivityUiFlowTest {
     private fun createPortfolio(name: String) {
         enter("Nombre de cartera", name)
         click("Crear cartera")
-        // The text can still be present in the input while the asynchronous create
-        // operation is running. Wait for the actual clickable portfolio row.
-        val portfolioRow = hasText(name) and hasClickAction()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            runCatching {
-                composeRule.onNode(portfolioRow).fetchSemanticsNode()
-            }.isSuccess
-        }
-        composeRule.onNode(portfolioRow)
+        awaitText(name)
+        // Select the clickable portfolio row, not just its headline text node.
+        composeRule.onNode(hasText(name) and hasClickAction())
             .performScrollTo()
             .performClick()
-        // The portfolio-only section is rendered only after selection; this is
-        // the observable state transition needed by every downstream UI flow.
+        awaitText("Seleccionada")
         awaitText("Cuentas de la cartera")
     }
 
