@@ -36,8 +36,11 @@ class PortfolioPerformanceCalculatorTest {
         fx: List<FxObservation> = emptyList(),
         base: String = "EUR",
         at: Long = 10,
-        maxAge: Long = 10
-    ) = PortfolioPerformanceCalculator.calculate(events, prices, fx, base, at, maxAge)
+        maxAge: Long = 10,
+        fxSelectionPolicy: FxRateSelectionPolicy = FxRateSelectionPolicy.DEFAULT
+    ) = PortfolioPerformanceCalculator.calculate(
+        events, prices, fx, base, at, maxAge, fxSelectionPolicy
+    )
 
     @Test
     fun separatesExternalFlowsFromRealizedAndUnrealizedInvestmentPnlAndIncludesFees() {
@@ -324,6 +327,99 @@ class PortfolioPerformanceCalculatorTest {
             at = 10
         )
         assertEquals(0, snapshot.marketValueBase.compareTo(d("100")))
+    }
+
+
+    @Test
+    fun acceptsDifferentFxRateTypesAndSelectsTheConfiguredValuationType() {
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit").copy(currency = "USD"))
+        val reference = FxObservation("USD", "EUR", d("0.90"), 10, "ecb", FxRateType.REFERENCE)
+        val mid = FxObservation("USD", "EUR", d("0.91"), 10, "market-feed", FxRateType.MID)
+
+        val first = calculate(events, fx = listOf(mid, reference), base = "EUR")
+        val reversed = calculate(events, fx = listOf(reference, mid), base = "EUR")
+
+        assertEquals(0, first.cashValueBase.compareTo(d("90")))
+        assertEquals(0, reversed.cashValueBase.compareTo(d("90")))
+        assertEquals(FxRateType.REFERENCE, first.fxDataUsed.single().rateType)
+    }
+
+    @Test
+    fun selectsConfiguredSourcePriorityForSamePairTimeAndRateType() {
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit").copy(currency = "USD"))
+        val observations = listOf(
+            FxObservation("USD", "EUR", d("0.92"), 10, "secondary", FxRateType.REFERENCE),
+            FxObservation("USD", "EUR", d("0.90"), 10, "primary", FxRateType.REFERENCE)
+        )
+        val policy = FxRateSelectionPolicy(
+            version = "test-policy-v1",
+            valuationRateTypePriority = listOf(FxRateType.REFERENCE, FxRateType.MID),
+            transactionRateTypePriority = listOf(FxRateType.EXECUTION, FxRateType.REFERENCE, FxRateType.MID),
+            sourcePriority = listOf("primary", "secondary")
+        )
+
+        val first = calculate(events, fx = observations, base = "EUR", fxSelectionPolicy = policy)
+        val reversed = calculate(events, fx = observations.reversed(), base = "EUR", fxSelectionPolicy = policy)
+
+        assertEquals(0, first.cashValueBase.compareTo(d("90")))
+        assertEquals(0, reversed.cashValueBase.compareTo(d("90")))
+        assertEquals("primary", first.fxDataUsed.single().source)
+    }
+
+    @Test
+    fun transactionConversionsPreferExecutionWhileValuationUsesReferenceRates() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "100", 2, "deposit").copy(currency = "USD")
+        )
+        val fx = listOf(
+            FxObservation("USD", "EUR", d("0.80"), 2, "reference-at-event", FxRateType.REFERENCE),
+            FxObservation("USD", "EUR", d("0.75"), 2, "execution-at-event", FxRateType.EXECUTION),
+            FxObservation("USD", "EUR", d("0.90"), 10, "reference-at-valuation", FxRateType.REFERENCE),
+            FxObservation("USD", "EUR", d("0.95"), 10, "execution-at-valuation", FxRateType.EXECUTION)
+        )
+
+        val snapshot = calculate(events, fx = fx, base = "EUR")
+
+        assertEquals(0, snapshot.externalFlowsBase.compareTo(d("75")))
+        assertEquals(0, snapshot.cashValueBase.compareTo(d("90")))
+        assertEquals(
+            setOf("execution-at-event", "reference-at-valuation"),
+            snapshot.fxDataUsed.map { it.source }.toSet()
+        )
+    }
+
+    @Test
+    fun valuationPolicyFailsClosedWhenOnlyBidAskOrExecutionRatesExist() {
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit").copy(currency = "USD"))
+        val fx = listOf(
+            FxObservation("USD", "EUR", d("0.89"), 10, "bid-feed", FxRateType.BID),
+            FxObservation("USD", "EUR", d("0.91"), 10, "ask-feed", FxRateType.ASK),
+            FxObservation("USD", "EUR", d("0.90"), 10, "execution-feed", FxRateType.EXECUTION)
+        )
+
+        try {
+            calculate(events, fx = fx, base = "EUR")
+            fail("Valuation must not silently use BID, ASK or EXECUTION rates")
+        } catch (_: LedgerException) {
+            // Expected: the valuation policy accepts REFERENCE or MID only.
+        }
+    }
+
+    @Test
+    fun acceptsSamePairAndObservationTimeAcrossSourcesAndTypesButRejectsSameIdentity() {
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit").copy(currency = "USD"))
+        val reference = FxObservation("USD", "EUR", d("0.90"), 10, "ecb", FxRateType.REFERENCE)
+        val mid = FxObservation("USD", "EUR", d("0.91"), 10, "market-feed", FxRateType.MID)
+
+        val snapshot = calculate(events, fx = listOf(reference, mid), base = "EUR")
+        assertEquals(FxRateType.REFERENCE, snapshot.fxDataUsed.single().rateType)
+
+        try {
+            calculate(events, fx = listOf(reference, reference.copy(rate = d("0.89"))), base = "EUR")
+            fail("Conflicting payloads with the same observation identity must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: identity includes pair, observedAt, receivedAt, source and rate type.
+        }
     }
 
 }
