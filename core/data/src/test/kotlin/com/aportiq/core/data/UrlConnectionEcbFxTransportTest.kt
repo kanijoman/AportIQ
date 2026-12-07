@@ -10,6 +10,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -79,7 +80,7 @@ class UrlConnectionEcbFxTransportTest {
                 Instant.parse("2026-12-05T23:31:00Z").toEpochMilli()
             }
             val sync = EcbFxSync(provider, FxObservationRepository(database.fxObservationDao()))
-            val syncJob = launch {
+            val syncJob = launch(Dispatchers.IO) {
                 sync.sync(setOf("USD"), LocalDate.parse("2026-12-01"), LocalDate.parse("2026-12-05"))
             }
 
