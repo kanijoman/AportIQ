@@ -3,10 +3,10 @@ package com.aportiq.core.data
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpHandler
-import com.sun.net.httpserver.HttpServer
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.LocalDate
@@ -54,21 +54,20 @@ class UrlConnectionEcbFxTransportTest {
             "FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE",
             "D,USD,EUR,SP00,A,2026-12-04,1.1712"
         ).joinToString("\n")
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/") { exchange ->
-            requestEntered.countDown()
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val serverThread = Thread {
             try {
-                check(releaseResponse.await(5, TimeUnit.SECONDS))
-                val bytes = csv.toByteArray(StandardCharsets.UTF_8)
-                exchange.sendResponseHeaders(200, bytes.size.toLong())
-                exchange.responseBody.use { it.write(bytes) }
+                server.accept().use { socket ->
+                    readRequestHeaders(socket)
+                    requestEntered.countDown()
+                    check(releaseResponse.await(5, TimeUnit.SECONDS))
+                    writeResponse(socket, 200, csv)
+                }
             } catch (_: Exception) {
                 // Cancellation may close the client connection before the test releases it.
-            } finally {
-                exchange.close()
             }
         }
-        server.start()
+        serverThread.start()
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.inMemoryDatabaseBuilder(
@@ -76,7 +75,7 @@ class UrlConnectionEcbFxTransportTest {
             FxObservationDatabase::class.java
         ).allowMainThreadQueries().build()
         try {
-            val endpoint = "http://127.0.0.1:${server.address.port}/"
+            val endpoint = "http://127.0.0.1:${server.localPort}/"
             val transport = EcbFxTransport { UrlConnectionEcbFxTransport(1_000, 10_000).get(endpoint) }
             val provider = EcbFxProvider(transport) {
                 Instant.parse("2026-12-05T23:31:00Z").toEpochMilli()
@@ -97,7 +96,8 @@ class UrlConnectionEcbFxTransportTest {
         } finally {
             releaseResponse.countDown()
             database.close()
-            server.stop(0)
+            server.close()
+            serverThread.join(5_000)
         }
     }
 
@@ -111,20 +111,49 @@ class UrlConnectionEcbFxTransportTest {
     }
 
     private fun withServer(status: Int, body: String, block: (String) -> Unit) {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/", HttpHandler { exchange: HttpExchange ->
-            val bytes = body.toByteArray(StandardCharsets.UTF_8)
-            exchange.sendResponseHeaders(status, bytes.size.toLong())
-            val responseBody = exchange.responseBody
-            responseBody.write(bytes)
-            responseBody.close()
-            exchange.close()
-        })
-        server.start()
-        try {
-            block("http://127.0.0.1:${server.address.port}/")
-        } finally {
-            server.stop(0)
+        val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val serverThread = Thread {
+            try {
+                server.accept().use { socket ->
+                    readRequestHeaders(socket)
+                    writeResponse(socket, status, body)
+                }
+            } catch (_: Exception) {
+                // The client may close the socket after receiving the response.
+            }
         }
+        serverThread.start()
+        try {
+            block("http://127.0.0.1:${server.localPort}/")
+        } finally {
+            server.close()
+            serverThread.join(5_000)
+        }
+    }
+
+    private fun readRequestHeaders(socket: Socket) {
+        val reader = socket.getInputStream().bufferedReader(StandardCharsets.ISO_8859_1)
+        while (true) {
+            val line = reader.readLine() ?: break
+            if (line.isEmpty()) break
+        }
+    }
+
+    private fun writeResponse(socket: Socket, status: Int, body: String) {
+        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+        val reason = when (status) {
+            200 -> "OK"
+            400 -> "Bad Request"
+            503 -> "Service Unavailable"
+            else -> "Response"
+        }
+        val headers = "HTTP/1.1 $status $reason\r\n" +
+            "Content-Type: text/plain; charset=utf-8\r\n" +
+            "Content-Length: ${bytes.size}\r\n" +
+            "Connection: close\r\n\r\n"
+        val output = socket.getOutputStream()
+        output.write(headers.toByteArray(StandardCharsets.ISO_8859_1))
+        output.write(bytes)
+        output.flush()
     }
 }
