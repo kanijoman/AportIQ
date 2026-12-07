@@ -345,7 +345,8 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 }
-                                OutlinedTextField(transferAmount, { transferAmount = it }, label = { Text("Importe en ${selected!!.baseCurrency}") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(cashFlowCurrency, { cashFlowCurrency = it.uppercase().take(3) }, label = { Text("Divisa de la transferencia (ISO 4217)") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(transferAmount, { transferAmount = it }, label = { Text("Importe en $cashFlowCurrency") }, modifier = Modifier.fillMaxWidth())
                             } else {
                                 if (eventType == "BUY" || eventType == "SELL") {
                                     Text("Cuenta de ejecución")
@@ -400,14 +401,14 @@ class MainActivity : ComponentActivity() {
                                             repository.appendTransfer(
                                                 LedgerEventEntity(
                                                     id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
-                                                    instrumentId = null, type = "TRANSFER_OUT", currency = portfolio.baseCurrency,
+                                                    instrumentId = null, type = "TRANSFER_OUT", currency = cashFlowCurrency,
                                                     quantity = "0", unitPrice = "0", fee = "0", cashAmount = amount.negate().toPlainString(),
                                                     occurredAtEpochMillis = now, brokerAccountId = sourceId,
                                                     accountAttribution = "ACCOUNT", transferId = transferId
                                                 ),
                                                 LedgerEventEntity(
                                                     id = UUID.randomUUID().toString(), portfolioId = portfolio.id,
-                                                    instrumentId = null, type = "TRANSFER_IN", currency = portfolio.baseCurrency,
+                                                    instrumentId = null, type = "TRANSFER_IN", currency = cashFlowCurrency,
                                                     quantity = "0", unitPrice = "0", fee = "0", cashAmount = amount.toPlainString(),
                                                     occurredAtEpochMillis = now, brokerAccountId = targetId,
                                                     accountAttribution = "ACCOUNT", transferId = transferId
