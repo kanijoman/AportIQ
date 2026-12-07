@@ -425,3 +425,14 @@ Estas comprobaciones deben residir en tests deterministas de dominio, repositori
 **Riesgo aceptado:** durante esta cuarentena no hay cobertura automatizada fiable de journeys visuales Compose en CI fast. La compilación de la app no demuestra que navegación, accesibilidad, layout o interacción funcionen. La verificación visual queda manual/selectiva hasta que exista una alternativa estable.
 
 **Reactivación:** solo cuando haya una estrategia reproducible, con sincronización determinista, diagnóstico útil y una prueba pequeña que demuestre estabilidad repetida. No se reactivará la clase completa por defecto ni se relajarán aserciones para conseguir CI verde.
+
+
+## IP-64 — recuperación persistente de journeys financieros (PR en preparación)
+
+Se añade una primera prueba de recuperación mediante Room persistente, sin Compose ni emulador:
+
+- **Journey positivo combinado:** crear cartera y dos cuentas, crear instrumento/listing, depositar USD, BUY y SELL listing-aware, depositar EUR, transferir entre cuentas y corregir la transferencia. Cerrar la instancia de Room, abrir la misma base de datos con una nueva instancia de repositorio y reconstruir la proyección desde el ledger recuperado.
+- **Resultado tras recuperación:** verificar identidad de cartera/cuentas, eventos y referencias de corrección; efectivo USD 158, efectivo EUR restaurado a 100 en origen y 0 en destino; una unidad del listing USD con coste medio 50.5.
+- **Journey negativo:** reabrir una cartera con 10 EUR, rechazar una retirada de 11 EUR y comprobar que el ledger persistido y el efectivo permanecen idénticos.
+
+Esta entrega prueba persistencia y recuperación a nivel Room/repositorio bajo Robolectric. No es un E2E completo de aplicación: no recrea Activity, proceso Android ni interacción visual; tampoco sustituye connectedDebugAndroidTest/device. La cuarentena Compose y el nightly/emulador #48 siguen siendo limitaciones explícitas. Se mantiene IP-64 abierta hasta añadir o habilitar una estrategia determinista para el ciclo de vida de aplicación/dispositivo.
