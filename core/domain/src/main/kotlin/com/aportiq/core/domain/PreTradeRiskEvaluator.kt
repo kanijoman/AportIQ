@@ -364,20 +364,21 @@ object PreTradeRiskEvaluator {
         val assetClassExposure = state.projectedExposureByAssetClassBaseCurrency
         if (assetClassExposure == null) {
             reasons += PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_DATA_MISSING
+        } else if (assetClassExposure.keys != AssetClass.values().toSet()) {
+            // Require a complete breakdown: omitted classes must not hide existing concentration.
+            reasons += PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_DATA_MISSING
         } else if (assetClassExposure.values.any { it < zero }) {
             reasons += PreTradeRejectionReason.INVALID_ASSET_CLASS_EXPOSURE_DATA
-        } else if (classification != null) {
-            val projectedExposure = assetClassExposure[classification.assetClass]
-            if (projectedExposure == null) {
-                reasons += PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_DATA_MISSING
-            } else if (assetClassPolicy != null &&
-                assetClassPolicy.maxExposurePct > zero &&
-                assetClassPolicy.maxExposurePct <= one &&
-                state.equityBaseCurrency > zero &&
-                projectedExposure > state.equityBaseCurrency.multiply(assetClassPolicy.maxExposurePct)
-            ) {
-                reasons += PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_LIMIT_EXCEEDED
+        } else if (assetClassPolicy != null &&
+            assetClassPolicy.maxExposurePct > zero &&
+            assetClassPolicy.maxExposurePct <= one &&
+            state.equityBaseCurrency > zero &&
+            assetClassExposure.values.any { exposure ->
+                exposure > state.equityBaseCurrency.multiply(assetClassPolicy.maxExposurePct)
             }
+        ) {
+            // A proposal in one class must not proceed while any class is already over its hard cap.
+            reasons += PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_LIMIT_EXCEEDED
         }
 
         if (state.equityBaseCurrency > zero) {
