@@ -43,7 +43,13 @@ enum class PreTradeRejectionReason {
     CURRENCY_EXPOSURE_POLICY_MISSING,
     CURRENCY_EXPOSURE_DATA_MISSING,
     CURRENCY_EXPOSURE_LIMIT_EXCEEDED,
-    INVALID_CURRENCY_EXPOSURE_DATA
+    INVALID_CURRENCY_EXPOSURE_DATA,
+    ASSET_CLASS_EXPOSURE_POLICY_MISSING,
+    ASSET_CLASS_CLASSIFICATION_MISSING,
+    ASSET_CLASS_EXPOSURE_DATA_MISSING,
+    ASSET_CLASS_EXPOSURE_LIMIT_EXCEEDED,
+    INVALID_ASSET_CLASS_CLASSIFICATION,
+    INVALID_ASSET_CLASS_EXPOSURE_DATA
 }
 
 /** Hard global percentage limit for projected exposure grouped by listing quote currency. */
@@ -92,6 +98,8 @@ data class PreTradePortfolioState(
     val availableInstrumentQuantity: BigDecimal,
     /** Projected exposure after the proposal, grouped by listing quote currency and valued in base currency. */
     val projectedExposureByQuoteCurrencyBaseCurrency: Map<String, BigDecimal>?,
+    /** Projected exposure after the proposal, grouped by canonical asset class and valued in base currency. */
+    val projectedExposureByAssetClassBaseCurrency: Map<AssetClass, BigDecimal>?,
     val projectedInstrumentExposureBaseCurrency: BigDecimal,
     val projectedPortfolioExposureBaseCurrency: BigDecimal,
     val dailyLossBaseCurrency: BigDecimal,
@@ -110,7 +118,9 @@ data class PreTradeEvaluationRequest(
     val proposal: ProposedOrder,
     val portfolioState: PreTradePortfolioState,
     val evaluatedAtEpochMillis: Long,
-    val marketQuality: MarketQualitySnapshot? = null
+    val marketQuality: MarketQualitySnapshot? = null,
+    /** Must come from a verified instrument reference, never ticker/name inference. */
+    val instrumentClassification: VerifiedAssetClassification? = null
 )
 
 /** Immutable decision record; retaining the snapshot makes policy provenance auditable. */
@@ -325,6 +335,48 @@ object PreTradeRiskEvaluator {
                 projectedExposure > state.equityBaseCurrency.multiply(exposurePolicy.maxQuoteCurrencyExposurePct)
             ) {
                 reasons += PreTradeRejectionReason.CURRENCY_EXPOSURE_LIMIT_EXCEEDED
+            }
+        }
+
+        val assetClassPolicy = snapshot.assetClassExposureGuardrails
+        if (assetClassPolicy == null) {
+            reasons += PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_POLICY_MISSING
+        } else if (assetClassPolicy.maxExposurePct <= zero ||
+            assetClassPolicy.maxExposurePct > one ||
+            assetClassPolicy.taxonomyVersion != ASSET_CLASS_TAXONOMY_VERSION
+        ) {
+            reasons += PreTradeRejectionReason.INVALID_ASSET_CLASS_EXPOSURE_DATA
+        }
+
+        val classification = request.instrumentClassification
+        if (classification == null) {
+            reasons += PreTradeRejectionReason.ASSET_CLASS_CLASSIFICATION_MISSING
+        } else if (classification.sourceId.isBlank() ||
+            classification.taxonomyVersion != ASSET_CLASS_TAXONOMY_VERSION ||
+            classification.verifiedAtEpochMillis < 0L ||
+            classification.verifiedAtEpochMillis > now ||
+            now - classification.verifiedAtEpochMillis > maxAge ||
+            (assetClassPolicy != null && classification.taxonomyVersion != assetClassPolicy.taxonomyVersion)
+        ) {
+            reasons += PreTradeRejectionReason.INVALID_ASSET_CLASS_CLASSIFICATION
+        }
+
+        val assetClassExposure = state.projectedExposureByAssetClassBaseCurrency
+        if (assetClassExposure == null) {
+            reasons += PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_DATA_MISSING
+        } else if (assetClassExposure.values.any { it < zero }) {
+            reasons += PreTradeRejectionReason.INVALID_ASSET_CLASS_EXPOSURE_DATA
+        } else if (classification != null) {
+            val projectedExposure = assetClassExposure[classification.assetClass]
+            if (projectedExposure == null) {
+                reasons += PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_DATA_MISSING
+            } else if (assetClassPolicy != null &&
+                assetClassPolicy.maxExposurePct > zero &&
+                assetClassPolicy.maxExposurePct <= one &&
+                state.equityBaseCurrency > zero &&
+                projectedExposure > state.equityBaseCurrency.multiply(assetClassPolicy.maxExposurePct)
+            ) {
+                reasons += PreTradeRejectionReason.ASSET_CLASS_EXPOSURE_LIMIT_EXCEEDED
             }
         }
 
