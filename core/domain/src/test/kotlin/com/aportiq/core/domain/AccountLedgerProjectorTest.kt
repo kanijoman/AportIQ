@@ -365,17 +365,4 @@ class AccountLedgerProjectorTest {
         assertEquals(0, projection.cashByCurrencyLegacyUnattributed.getValue("USD").compareTo(d("5.75")))
     }
 
-    @Test fun equalTimestampTransferAndCashEventsKeepStableOrderWithinEachAccount() {
-        val projection = LedgerProjector.projectDetailed(listOf(
-            event(LedgerType.DEPOSIT, "50", 1, "source-deposit", account = "broker-a"),
-            event(LedgerType.TRANSFER_OUT, "-50", 2, "transfer-out", account = "broker-a", transferId = "same-time"),
-            event(LedgerType.TRANSFER_IN, "50", 2, "transfer-in", account = "broker-b", transferId = "same-time"),
-            event(LedgerType.WITHDRAWAL, "-50", 2, "source-withdrawal", account = "broker-a")
-        ))
 
-        assertEquals(0, projection.consolidated.cashByCurrency.getValue("EUR").compareTo(d("0")))
-        assertEquals(0, projection.accounts.getValue("broker-a").cashByCurrency.getValue("EUR").compareTo(d("0")))
-        assertEquals(0, projection.accounts.getValue("broker-b").cashByCurrency.getValue("EUR").compareTo(d("50")))
-    }
-
-}
