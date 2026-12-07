@@ -78,7 +78,7 @@ class ListingMarketPriceSyncTargetResolverTest {
     }
 
     @Test
-    fun neverPairsMappingWithDifferentListingOrInstrument() {
+    fun ignoresMappingsForUnknownListingsAndTakesInstrumentIdentityFromListing() {
         val targets = ListingMarketPriceSyncTargetResolver.resolve(
             listings = listOf(listing("nasdaq", "instrument-a")),
             mappings = listOf(
@@ -91,6 +91,21 @@ class ListingMarketPriceSyncTargetResolverTest {
 
         assertEquals(listOf("nasdaq"), targets.map { it.listingId })
         assertEquals("instrument-a", targets.single().instrumentId)
+    }
+
+    @Test
+    fun rejectsAmbiguousVerifiedMappingsForOneListingAndProvider() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            ListingMarketPriceSyncTargetResolver.resolve(
+                listings = listOf(listing("nasdaq", "instrument-a")),
+                mappings = listOf(
+                    mapping("first", symbol = "ABC.US"),
+                    mapping("second", symbol = "ABC.N")
+                ),
+                providerId = "provider-a",
+                atEpochMillis = 200
+            )
+        }
     }
 
     private fun listing(
