@@ -33,6 +33,17 @@ jobs:
           python3 -m unittest discover -s tools/data-provider-poc/tests -v
       - name: Run unit tests and assemble Android app
         run: ./gradlew test :app:assembleDebug
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-reports-${{ github.run_number }}
+          path: |
+            app/build/test-results/testDebugUnitTest/
+            core/data/build/test-results/testDebugUnitTest/
+            core/data/build/test-results/testReleaseUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Upload Room schema
         uses: actions/upload-artifact@v7
         with:
