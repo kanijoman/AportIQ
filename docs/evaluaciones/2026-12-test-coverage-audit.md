@@ -325,4 +325,9 @@ Al final se vuelven a consultar las filas Room y se reconstruye la proyección c
 
 **Límites:** sigue siendo integración UI/cross-layer en Robolectric; no acredita cierre/reapertura de Activity ni device instrumentation. No cambia producción ni amplía funcionalidades.
 
-**Ajuste del propio test:** la primera ejecución detectó que `Manual` aparece dos veces en el árbol Compose (selector de cuenta de operación y filtro de movimientos). El test ahora selecciona explícitamente la primera coincidencia, que corresponde al selector de ejecución situado antes del filtro; no se modifican producción ni las expectativas de negocio. La nueva ejecución CI #643 está en curso.
+**Ajustes del propio test y evidencia CI:**
+
+- La ejecución #641 detectó que `Manual` aparece dos veces en el árbol Compose (selector de cuenta de operación y filtro de movimientos). Se intentó seleccionar la primera coincidencia.
+- La ejecución #643 no llegó a ejecutar el escenario: falló la compilación del test porque `SemanticsNodeInteractionCollection` no expone `onFirst()`. Es un error del helper de test, no una regresión productiva ni un fallo de infraestructura.
+- Se sustituyó `onFirst()` por el acceso indexado `[0]` a la colección Compose, conservando el selector y todas las aserciones financieras.
+- La ejecución CI fast #645 (head `c614ef1a7d4aec73362ba62b2955efb2fbe71721`) está en curso. No se considera validado el lote hasta que compile y pase.
