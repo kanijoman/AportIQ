@@ -364,6 +364,7 @@ class PortfolioPerformanceCalculatorTest {
         assertEquals(0, first.cashValueBase.compareTo(d("90")))
         assertEquals(0, reversed.cashValueBase.compareTo(d("90")))
         assertEquals("primary", first.fxDataUsed.single().source)
+        assertEquals("test-policy-v1", first.fxSelectionPolicyVersion)
     }
 
     @Test
@@ -421,5 +422,38 @@ class PortfolioPerformanceCalculatorTest {
             // Expected: identity includes pair, observedAt, receivedAt, source and rate type.
         }
     }
+
+
+    @Test
+    fun usesLatestReceivedRevisionOnlyAfterItsReceiptTime() {
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 10, "deposit").copy(currency = "USD"))
+        val firstRevision = FxObservation(
+            "USD", "EUR", d("0.90"), 10, "ecb", FxRateType.REFERENCE, receivedAtEpochMillis = 10
+        )
+        val revised = firstRevision.copy(rate = d("0.95"), receivedAtEpochMillis = 11)
+
+        val atOriginalReceipt = calculate(events, fx = listOf(firstRevision, revised), base = "EUR", at = 10)
+        val afterRevisionReceipt = calculate(events, fx = listOf(revised, firstRevision), base = "EUR", at = 12)
+
+        assertEquals(0, atOriginalReceipt.cashValueBase.compareTo(d("90")))
+        assertEquals(0, afterRevisionReceipt.cashValueBase.compareTo(d("95")))
+        assertEquals(10L, atOriginalReceipt.fxDataUsed.single().receivedAtEpochMillis)
+        assertEquals(11L, afterRevisionReceipt.fxDataUsed.single().receivedAtEpochMillis)
+    }
+
+    @Test
+    fun freshestEligibleObservationWinsBeforeRateTypePriority() {
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 10, "deposit").copy(currency = "USD"))
+        val fx = listOf(
+            FxObservation("USD", "EUR", d("0.90"), 9, "ecb", FxRateType.REFERENCE),
+            FxObservation("USD", "EUR", d("0.92"), 10, "market-feed", FxRateType.MID)
+        )
+
+        val snapshot = calculate(events, fx = fx, base = "EUR")
+
+        assertEquals(0, snapshot.cashValueBase.compareTo(d("92")))
+        assertEquals(FxRateType.MID, snapshot.fxDataUsed.single().rateType)
+    }
+
 
 }
