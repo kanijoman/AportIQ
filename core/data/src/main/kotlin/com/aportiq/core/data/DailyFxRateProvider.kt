@@ -3,8 +3,6 @@ package com.aportiq.core.data
 import com.aportiq.core.domain.FxObservation
 import com.aportiq.core.domain.FxRateType
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
@@ -29,34 +27,22 @@ class FrankfurterFxProviderException(
 ) : IOException(message, cause)
 
 class UrlConnectionFrankfurterFxTransport(
-    private val connectTimeoutMillis: Int = 10_000,
-    private val readTimeoutMillis: Int = 30_000
+    connectTimeoutMillis: Int = 10_000,
+    readTimeoutMillis: Int = 30_000
 ) : FrankfurterFxTransport {
-    override fun get(url: String): String {
-        val connection = URL(url).openConnection() as HttpURLConnection
-        try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = connectTimeoutMillis
-            connection.readTimeout = readTimeoutMillis
-            connection.setRequestProperty("Accept", "text/csv")
-            connection.setRequestProperty("User-Agent", "AportIQ/1.0")
-            val status = connection.responseCode
-            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (status !in 200..299) {
-                throw FrankfurterFxProviderException(
-                    "Frankfurter returned HTTP $status: ${body.take(300)}",
-                    retryable = status == 408 || status == 429 || status in 500..599
-                )
-            }
-            return body
-        } catch (error: FrankfurterFxProviderException) {
-            throw error
-        } catch (error: Exception) {
-            throw FrankfurterFxProviderException("Unable to retrieve Frankfurter FX data", error, retryable = true)
-        } finally {
-            connection.disconnect()
-        }
+    private val client = UrlConnectionTextHttpClient(
+        connectTimeoutMillis = connectTimeoutMillis,
+        readTimeoutMillis = readTimeoutMillis,
+        userAgent = "AportIQ/1.0"
+    )
+
+    override fun get(url: String): String = try {
+        client.get(url)
+    } catch (error: HttpTextTransportException) {
+        val message = error.statusCode?.let { status ->
+            "Frankfurter returned HTTP $status: ${error.responseBody.take(300)}"
+        } ?: "Unable to retrieve Frankfurter FX data"
+        throw FrankfurterFxProviderException(message, error, retryable = error.retryable)
     }
 }
 

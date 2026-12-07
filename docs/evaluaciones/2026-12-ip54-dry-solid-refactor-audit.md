@@ -141,7 +141,7 @@ La composición visual ya está separada de `MainActivity`; esta última queda c
 ## IP-60 — R2, tercer lote: separación de pantalla y componentes Compose
 
 **Rama:** `refactor/ip60-compose-screen-components`  
-**Estado:** integrado mediante squash en `ce21e746b6096b5ca59522f6c53029f7a1702a7b`; CI fast del PR #162 (#682) verde. CI post-merge #683 en ejecución.
+**Estado:** integrado mediante squash en `ce21e746b6096b5ca59522f6c53029f7a1702a7b`; CI fast del PR #162 (#682) verde. CI post-merge #683 verde.
 
 - `MainActivity` queda reducida al host Android: obtiene el `PortfolioViewModel`, configura `setContent` y presenta `PortfolioScreen`.
 - Se traslada la composición de pantalla a `PortfolioScreen.kt`, separada del ciclo de vida de la Activity.
@@ -156,6 +156,53 @@ La composición visual ya está separada de `MainActivity`; esta última queda c
 **Cierre IP-60 — 8 dic 2026**
 - PR #162 integrado mediante squash: `ce21e746b6096b5ca59522f6c53029f7a1702a7b`.
 - CI fast del PR #162 (#682): verde.
-- CI post-merge de main (#683): en ejecución al actualizar esta evaluación.
+- CI post-merge de main (#683): verde; CI de actualización documental (#684): verde.
 - Resultado arquitectónico: `MainActivity` es un host del ViewModel y `PortfolioScreen`; estado/consultas/operaciones residen en `PortfolioViewModel`; los elementos visuales reutilizables están extraídos en composables.
 - Limitación aceptada: no hay cobertura automatizada de interacción Compose mientras #159 permanezca en cuarentena. No se afirma que la suite fast valide interacción visual.
+
+
+## IP-61 — R3, lote 1: transporte HTTP común para FX
+
+**Rama:** `refactor/ip61-shared-http-transport`  
+**Estado:** preparado para CI y revisión; no integrado.
+
+### Hallazgo confirmado
+- Los transportes `UrlConnectionEcbFxTransport` y `UrlConnectionFrankfurterFxTransport` duplicaban la apertura de `HttpURLConnection`, GET, timeouts, Accept/User-Agent, lectura UTF-8, clasificación HTTP, tratamiento de errores y desconexión.
+- Los dos adaptadores FX diarios son los únicos proveedores HTTP concretos de referencia presentes actualmente en `core/data`. No hay todavía un adaptador concreto de precios de mercado que pueda migrarse a este cliente.
+- Los contratos externos siguen siendo distintos (`EcbFxTransport` / `FrankfurterFxTransport`) para conservar sus excepciones públicas y facilitar sustitución/fakes.
+
+### Cambio del lote
+- Añade `UrlConnectionTextHttpClient` como implementación común y acotada para GET de texto/CSV, con timeouts y User-Agent configurables.
+- Centraliza lectura de cuerpo, cierre de conexión y clasificación de HTTP 408/429/5xx como transitorios; otros estados HTTP quedan como permanentes.
+- Mantiene excepciones tipadas `EcbFxProviderException` y `FrankfurterFxProviderException`, preservando el mensaje del proveedor, el cuerpo de error truncado y el indicador retryable.
+- Mantiene los parsers, URLs, parámetros, normalización, fallback y políticas actuales sin cambios.
+- Amplía la prueba de transporte local real para ambos adaptadores: respuesta 200 y clasificación 503/400. Se conserva la prueba existente de cancelación de sync y ausencia de persistencia.
+
+### Límites demostrados
+- `EcbFxSync` ejecuta la llamada bloqueante en `Dispatchers.IO`; si se cancela el job, `withContext` impide continuar hacia persistencia una vez que la llamada retorna. La prueba existente verifica que no se persisten observaciones tras cancelar.
+- Esto **no demuestra abortar inmediatamente el socket HTTP**: `HttpURLConnection` sigue siendo bloqueante y no tiene aquí una integración con el ciclo de cancelación de coroutine. No se afirma cancelación de transporte efectiva.
+- No se cambia retry/fallback, no se añade backoff, no se introduce Ktor/OkHttp y no se crean proveedores de precios inexistentes.
+- La validación de respuestas de broker queda fuera hasta que exista un adaptador que consuma un contrato de respuesta concreto.
+
+### Validación pendiente
+- CI fast completo sobre la rama y revisión del diff.
+- Si CI pasa, integrar sin esperar tests Compose (en cuarentena) y comprobar el CI post-merge.
+
+
+## Política TDD operativa — 8 dic 2026
+
+A partir del siguiente lote de desarrollo, TDD es el flujo por defecto y debe quedar demostrado, no inferido a partir de que existan tests o CI verde:
+
+1. **Red:** añadir primero una prueba de comportamiento con precondiciones explícitas y resultado esperado independiente. Ejecutarla y confirmar que falla por la ausencia del comportamiento, no por compilación, configuración o defecto del test.
+2. **Green:** implementar el cambio mínimo y ejecutar la prueba focalizada hasta que pase.
+3. **Refactor:** mejorar diseño/duplicación sin cambiar el comportamiento y repetir las pruebas focalizadas.
+4. **Regresión:** ejecutar la suite relevante y CI fast; documentar qué capas y escenarios valida realmente.
+5. **Trazabilidad:** describir en el PR la prueba que precedió al cambio, el fallo RED observado, el cambio GREEN y la validación posterior. Cuando sea práctico, mantener commits separados para test RED y producción GREEN.
+
+No se considera evidencia TDD: añadir tests después de terminar producción, un commit llamado `test:` posterior al de implementación, ni un CI verde por sí solo. Los cambios exploratorios, de diagnóstico o urgentes pueden desviarse, pero deben etiquetarse expresamente como excepción/test-after y no presentarse como TDD. No se debe fabricar un fallo artificial ni rebajar una aserción para simular RED.
+
+### Desviación registrada — IP-61 lote 1 / PR #163
+
+La secuencia de commits de PR #163 muestra que `UrlConnectionTextHttpClient` y la migración de ECB/Frankfurter se implementaron antes del commit `c31c5d3` que añadió la cobertura HTTP. Por tanto, este lote es **test-after, no TDD estricto**. El CI fast #686 valida el HEAD actual, pero no cambia esa clasificación. Se acepta como excepción de refactor acotado y se conserva la cobertura añadida; no se reescribe el historial ni se afirma que hubo una fase RED previa.
+
+El siguiente lote deberá comenzar con tests de caracterización/comportamiento antes de cualquier cambio de producción. Si no puede demostrarse un RED válido, se detendrá el cambio productivo y se revisará el diseño de la prueba.
