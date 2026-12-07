@@ -390,3 +390,13 @@ Al final se vuelven a consultar las filas Room y se reconstruye la proyección c
 - Se mantiene el test Compose para flujos donde la interacción UI sí es el objeto de prueba. Esto reduce acoplamiento, no reduce cobertura financiera.
 - El helper UI mantiene una captura diagnóstica más acotada: nodos coincidentes con etiquetas relevantes se serializan en el mensaje JUnit; no se afirma que sea un volcado completo del árbol.
 - Validación del nuevo diseño pendiente del CI más reciente. PR #158 permanece abierto y no se integra hasta que pase.
+
+
+### CI #666/#667 — resultado del test financiero y flakiness restante
+
+- #666 (run ID `47934920263`, SHA `ee11e1eef1b2d964638d69687ade3df7870677c4`) pasó `verify`.
+- El HEAD actual del PR es `ccfc60d3040d594504a0ebc988c9ae39bb832ef5`. La comparación con el SHA de #666 muestra un único commit intermedio que solo modifica esta documentación.
+- #667 (run ID `47935074907`) falló en `app:testReleaseUnitTest`: `cashOperationsAndTransferCorrectionRemainAvailableThroughTheUi` expiró esperando `Cuentas de la cartera` dentro de `createPortfolio()`.
+- El nuevo test `rejectsOverdrawnWithdrawalCrossAccountBuyAndUnownedSellWithoutPartialPersistence` pasó en Debug y Release. También pasaron los dos tests Compose en Debug; el fallo Compose apareció en Release, lo que apunta a inestabilidad del helper/entorno Robolectric por variante, no a un fallo de la regla financiera recién cubierta.
+- El diagnóstico JUnit de #667 muestra cero nodos para `Cuentas de la cartera` y `Seleccionada`, y sí nodos para el formulario de creación de cartera. La causa inmediata es que la selección no se refleja en el estado Compose; no hay evidencia de un defecto contable.
+- Se ha relanzado el job fallido de #667 sin cambios de código para comprobar si el mismo SHA reproduce el fallo o si es intermitente. No integrar hasta tener resultado.
