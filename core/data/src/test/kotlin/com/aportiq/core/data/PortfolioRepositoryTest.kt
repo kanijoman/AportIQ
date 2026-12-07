@@ -4,6 +4,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import com.aportiq.core.domain.LedgerException
+import com.aportiq.core.domain.InstrumentReference
+import com.aportiq.core.domain.Listing
+import com.aportiq.core.domain.ListingStatus
 import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -498,6 +501,36 @@ class PortfolioRepositoryTest {
         assertEquals("USD", buy.currency)
         assertEquals(listing.id, buy.listingId)
         assertEquals("EUR", portfolio.baseCurrency)
+    }
+
+    @Test fun allListingCreationPathsPersistTheSameCanonicalSymbol() = runBlocking {
+        val instrument = InstrumentReference(
+            id = "instrument-canonical",
+            name = "Canonical instrument",
+            instrumentType = "equity"
+        )
+        val initialListing = Listing(
+            id = "listing-created-with-instrument",
+            instrumentId = instrument.id,
+            mic = "XNAS",
+            localSymbol = "  aapl ",
+            tradingCurrency = "USD",
+            timezone = "America/New_York",
+            calendarId = "NASDAQ",
+            status = ListingStatus.ACTIVE
+        )
+
+        val (_, createdListing) = repository.createInstrumentWithListing(instrument, initialListing)
+        val separatelyRegistered = repository.registerListing(
+            initialListing.copy(id = "listing-registered-later", localSymbol = " aApL ")
+        )
+
+        assertEquals("AAPL", createdListing.localSymbol)
+        assertEquals(createdListing.localSymbol, separatelyRegistered.localSymbol)
+        assertEquals(
+            listOf("AAPL", "AAPL"),
+            repository.listingsForInstrument(instrument.id).map { it.localSymbol }
+        )
     }
 
 }
