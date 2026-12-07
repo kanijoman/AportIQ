@@ -307,7 +307,7 @@ object PreTradeRiskEvaluator {
         }
 
         val quoteCurrencyExposure = state.projectedExposureByQuoteCurrencyBaseCurrency
-        if (quoteCurrencyExposure == null || proposal.currency !in quoteCurrencyExposure) {
+        if (quoteCurrencyExposure == null) {
             reasons += PreTradeRejectionReason.CURRENCY_EXPOSURE_DATA_MISSING
         } else {
             if (quoteCurrencyExposure.any { (currency, value) ->
@@ -316,7 +316,9 @@ object PreTradeRiskEvaluator {
                 reasons += PreTradeRejectionReason.INVALID_CURRENCY_EXPOSURE_DATA
             }
             val projectedExposure = quoteCurrencyExposure[proposal.currency]
-            if (projectedExposure != null && projectedExposure >= zero &&
+            if (projectedExposure == null) {
+                reasons += PreTradeRejectionReason.CURRENCY_EXPOSURE_DATA_MISSING
+            } else if (projectedExposure >= zero &&
                 state.equityBaseCurrency > zero && exposurePolicy != null &&
                 exposurePolicy.maxQuoteCurrencyExposurePct > zero &&
                 exposurePolicy.maxQuoteCurrencyExposurePct <= one &&
