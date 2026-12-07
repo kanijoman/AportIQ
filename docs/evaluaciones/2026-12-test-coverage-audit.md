@@ -330,4 +330,5 @@ Al final se vuelven a consultar las filas Room y se reconstruye la proyección c
 - La ejecución #641 detectó que `Manual` aparece dos veces en el árbol Compose (selector de cuenta de operación y filtro de movimientos). Se intentó seleccionar la primera coincidencia.
 - La ejecución #643 no llegó a ejecutar el escenario: falló la compilación del test porque `SemanticsNodeInteractionCollection` no expone `onFirst()`. Es un error del helper de test, no una regresión productiva ni un fallo de infraestructura.
 - Se sustituyó `onFirst()` por el acceso indexado `[0]` a la colección Compose, conservando el selector y todas las aserciones financieras.
-- La ejecución CI fast #645 (head `c614ef1a7d4aec73362ba62b2955efb2fbe71721`) está en curso. No se considera validado el lote hasta que compile y pase.
+- La ejecución CI fast #645 falló al compilar: `[0]` no es sintaxis válida para indexar la colección en esa posición de Kotlin. Se corrigió usando `.get(0)`, el acceso explícito de `SemanticsNodeInteractionCollection`.
+- Nueva ejecución PR CI #647 sobre el commit `ebb982f9a64992e91f944df7d40a5cb08082f48e`; pendiente de resultado. No se considera validado el lote hasta que compile y pase.
