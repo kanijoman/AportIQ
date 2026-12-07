@@ -54,3 +54,8 @@ No se afirma RED observado para el commit de tests: el workflow no se inició pa
 4. Integrar la valoración por listing con el flujo de snapshot/reporting.
 
 <!-- CI trigger commit -->
+
+
+## Cobertura retrospectiva posterior (PR #140)
+
+Se añaden pruebas que aseguran que una posición de un listing no puede heredar el precio de otro listing y que una posición histórica sin listing no puede usar precios atribuidos a un listing. Este lote es cobertura posterior, no se presenta como TDD de la implementación original.
