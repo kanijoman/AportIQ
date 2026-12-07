@@ -338,3 +338,8 @@ Al final se vuelven a consultar las filas Room y se reconstruye la proyección c
 - Run #648 (ID `47928303156`, job `147009518102`) confirmó el punto exacto: `performScrollTo()` no encontró el nodo `hasText(name) and hasClickAction()`. Es un defecto de sincronización del helper de test, no un fallo productivo ni de infraestructura.
 - Corrección: `createPortfolio()` ahora espera explícitamente con `waitUntil` a que exista la fila que satisface simultáneamente `hasText(name)` y `hasClickAction()`, y solo entonces la desplaza y pulsa. No se amplían timeouts ni se relajan aserciones financieras.
 - Commit de corrección: `8f4787f9987678b018a8560a820a008ccccf047e`. CI de validación pendiente.
+
+
+- CI fast #650 falló en compilación por importar `androidx.compose.ui.test.onAllNodes`, API que no está disponible en la versión Compose del proyecto. Este error se introdujo en la corrección anterior; no llegó a ejecutar el escenario.
+- Corrección: eliminar esa dependencia y esperar al nodo mediante `onNode(matcher).fetchSemanticsNode()` dentro de `waitUntil`, usando APIs que ya utiliza el test. Commit `3b94253451596c3a0ef1f405adc0d543e632a3f4`.
+- Cambio de proceso: no introducir nuevas APIs de Compose en helpers sin comprobar su disponibilidad en la versión fijada; revisar el helper completo y su secuencia asíncrona antes de relanzar CI. Validación pendiente.
