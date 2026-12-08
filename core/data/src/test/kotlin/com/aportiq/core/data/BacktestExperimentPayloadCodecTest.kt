@@ -56,7 +56,9 @@ class BacktestExperimentPayloadCodecTest {
             runId = "run-1", baseCurrency = "USD", startAtEpochMillis = 1L, endAtEpochMillis = 100L,
             initialCash = BigDecimal(cash), intents = intents, fxRates = fx,
             costs = BacktestCostModel(BigDecimal("1.00"), BigDecimal("0.01"),
-                BigDecimal("2.0"), BigDecimal("0.5"))
+                BigDecimal("2.0"), BigDecimal("0.5")),
+            maxValuationPriceAgeMillis = 86_400_000L,
+            maxValuationFxAgeMillis = 86_400_000L
         )
 
     private fun intent(id: String, quantity: String) = BacktestTradeIntent(

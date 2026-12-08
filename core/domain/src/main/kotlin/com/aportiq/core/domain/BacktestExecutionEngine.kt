@@ -86,9 +86,10 @@ data class BacktestRunRequest(
     val fxRates: List<BacktestFxRate>,
     val costs: BacktestCostModel,
     /** Maximum permitted age of the final market observation at the backtest end. */
-    val maxValuationPriceAgeMillis: Long = Long.MAX_VALUE,
+    /** Maximum permitted age of the final market-price observation at the backtest end. */
+    val maxValuationPriceAgeMillis: Long,
     /** Maximum permitted age of the final FX observation at the backtest end. */
-    val maxValuationFxAgeMillis: Long = Long.MAX_VALUE
+    val maxValuationFxAgeMillis: Long
 ) {
     init {
         require(runId.isNotBlank()) { "Backtest run ID is required" }

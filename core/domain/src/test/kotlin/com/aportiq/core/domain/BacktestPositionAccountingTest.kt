@@ -23,7 +23,9 @@ class BacktestPositionAccountingTest {
 
     private fun request(intents: List<BacktestTradeIntent>) = BacktestRunRequest(
         "run-position", "EUR", 1_000L, 4_000L, d("1000"),
-        intents, emptyList(), BacktestCostModel(d("0"), d("0"), d("0"), d("0"))
+        intents, emptyList(), BacktestCostModel(d("0"), d("0"), d("0"), d("0")),
+        maxValuationPriceAgeMillis = 2_000L,
+        maxValuationFxAgeMillis = 2_000L
     )
 
     @Test
