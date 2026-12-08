@@ -133,7 +133,7 @@ class PortfolioRiskSnapshotCaptureTest {
 
         val result = capture().captureAll()
 
-        assertEquals(1, result.captured)
+        assertEquals("Capture failures: " + result.incompleteReasons, 1, result.captured)
         assertEquals(0, result.incomplete)
         assertEquals(1, portfolioDb.portfolioValuationSnapshotDao().getHistory("p1").size)
     }
