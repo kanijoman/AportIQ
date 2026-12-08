@@ -115,6 +115,17 @@ class EodhdMarketPriceWorkerTest {
     }
 
     @Test
+    fun noVerifiedListingsIsAConfigurationOutcomeNotAnImmediateRetry() = runBlocking {
+        val result = worker(action = { _, _ ->
+            throw IllegalArgumentException("No active listing has a verified current mapping")
+        }).doWork()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        assertEquals(EodhdMarketPriceSyncOutcome.PERMANENT_FAILURE, statusStore.read().outcome)
+        assertEquals("IllegalArgumentException", statusStore.read().lastError)
+    }
+
+    @Test
     fun unexpectedIoFailureIsRetryableButErrorTextIsNeverPersisted() = runBlocking {
         val result = worker(action = { _, _ -> throw IOException("https://eodhd.com/?api_token=secret") }).doWork()
 
