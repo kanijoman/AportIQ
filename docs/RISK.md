@@ -189,3 +189,10 @@ La clasificación se guarda en `instrument_asset_classifications`, vinculada por
 La consulta bitemporal solo devuelve clasificaciones conocidas en el instante solicitado y efectivas en la fecha que se está valorando. Si existen afirmaciones incompatibles con el mismo instante de conocimiento y ventanas efectivas solapadas, la escritura se rechaza; si la consulta aún encuentra ambigüedad, también falla de forma cerrada. La reclasificación posterior no altera lo que AportIQ sabía antes de su fecha de verificación.
 
 La pantalla permite al usuario seleccionar una clase canónica y confirmarla explícitamente. Esta confirmación es una anotación manual auditable, no una clasificación automática del proveedor. Los datos no confirmados no se asignan a `OTHER`, ni se deducen de `assetType`. La conexión con la serie histórica de valoraciones y el informe de riesgo end-to-end continúa pendiente.
+
+
+### Ensamblado y concentración desde snapshots
+
+`PortfolioRiskReportBuilder` solo acepta snapshots completos que reconcilian patrimonio, efectivo y valor de mercado; requieren una única moneda base, una misma versión de política FX y una cadencia regular. Los precios deben ser RAW, frescos y recibidos no después del instante de valoración. Para cada exposición extranjera no nula debe existir procedencia FX directa o inversa, conocida en ese instante y dentro de la antigüedad máxima configurada (7 días por defecto). Las observaciones FX históricas usadas para convertir transacciones antiguas pueden permanecer en el snapshot, pero no sustituyen a una observación fresca para la exposición actual.
+
+La concentración por activo agrupa las distintas listings del mismo instrumento bajo un único identificador económico. La concentración por moneda de cotización mantiene separadas las divisas de esas listings. El efectivo se representa explícitamente como activo de clase CASH. Las listings se usan para comprobar que cada posición tiene exactamente una observación de mercado, no para contar el mismo instrumento como varios activos.

@@ -1,0 +1,352 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class PortfolioRiskReportBuilderTest {
+    private fun d(value: String) = BigDecimal(value)
+
+    private fun snapshot(
+        at: Long,
+        equity: String,
+        positionExposure: String? = null,
+        cashExposure: String = "20",
+        fxPolicy: String = "fx-selection-v1"
+    ): PortfolioPerformanceSnapshot {
+        val resolvedPositionExposure = positionExposure?.let(::d) ?: d(equity).subtract(d(cashExposure))
+        return PortfolioPerformanceSnapshot(
+        baseCurrency = "EUR",
+        valuationAtEpochMillis = at,
+        fxSelectionPolicyVersion = fxPolicy,
+        cashValueBase = d(cashExposure),
+        marketValueBase = resolvedPositionExposure,
+        totalEquityBase = d(equity),
+        openCostBasisBase = d("70"),
+        realizedPnlBase = BigDecimal.ZERO,
+        unrealizedPnlBase = d("10"),
+        feesBase = BigDecimal.ZERO,
+        externalFlowsBase = BigDecimal.ZERO,
+        marketDataUsed = listOf(
+            MarketPriceObservation("instrument-1", "USD", d("100"), at, "EODHD", listingId = "listing-1")
+        ),
+        fxDataUsed = listOf(
+            FxObservation("USD", "EUR", d("0.9"), at, "fx-usd", receivedAtEpochMillis = at)
+        ),
+        positionExposuresBase = listOf(
+            PositionExposureValue("instrument-1", "listing-1", "USD", resolvedPositionExposure)
+        ),
+        cashExposuresBase = listOf(CashExposureValue("EUR", d(cashExposure)))
+        )
+    }
+
+    private fun classification(
+        assetClass: AssetClass = AssetClass.EQUITY,
+        verifiedAt: Long = 0L,
+        validFrom: Long = 0L,
+        validTo: Long? = null
+    ) = VerifiedAssetClassification(
+        instrumentId = "instrument-1",
+        assetClass = assetClass,
+        taxonomyVersion = ASSET_CLASS_TAXONOMY_VERSION,
+        sourceId = "USER_CONFIRMATION",
+        verifiedAtEpochMillis = verifiedAt,
+        verificationMethod = ClassificationVerificationMethod.USER_CONFIRMED,
+        validFromEpochMillis = validFrom,
+        validToEpochMillis = validTo
+    )
+
+    @Test
+    fun assemblesRiskReportFromConsistentDailySnapshotsAndVerifiedCurrentExposures() {
+        val report = PortfolioRiskReportBuilder.calculate(
+            snapshots = listOf(
+                snapshot(0L, "100"),
+                snapshot(86_400_000L, "110"),
+                snapshot(172_800_000L, "99", positionExposure = "80", cashExposure = "19")
+            ),
+            classifications = mapOf("instrument-1" to classification()),
+            knowledgeAtEpochMillis = 172_800_000L
+        )
+
+        assertEquals("EUR", report.baseCurrency)
+        assertEquals(2, report.metrics.returnSampleCount)
+        assertEquals(172_800_000L, report.metrics.periodEndEpochMillis)
+        assertEquals(listOf("instrument:instrument-1", "cash:EUR"), report.concentration.byAsset.map { it.id })
+        assertEquals(setOf("EQUITY", "CASH"), report.concentration.byAssetClass.map { it.id }.toSet())
+        assertEquals(setOf("USD", "EUR"), report.concentration.byQuoteCurrency.map { it.id }.toSet())
+        assertEquals(0, report.concentration.totalExposureBase.compareTo(d("99")))
+    }
+
+    @Test
+    fun rejectsMissingClassificationForAnyOpenPosition() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100"),
+                    snapshot(86_400_000L, "110"),
+                    snapshot(172_800_000L, "99")
+                ),
+                classifications = emptyMap(),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
+    @Test
+    fun rejectsClassificationNotYetKnownAtReportKnowledgeTime() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100"),
+                    snapshot(86_400_000L, "110"),
+                    snapshot(172_800_000L, "99")
+                ),
+                classifications = mapOf("instrument-1" to classification(verifiedAt = 172_800_001L)),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
+    @Test
+    fun rejectsClassificationNotEffectiveAtCurrentValuation() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100"),
+                    snapshot(86_400_000L, "110"),
+                    snapshot(172_800_000L, "99")
+                ),
+                classifications = mapOf("instrument-1" to classification(validFrom = 172_800_001L)),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
+    @Test
+    fun rejectsIrregularValuationCadenceRatherThanMisannualizingVolatility() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100"),
+                    snapshot(86_400_000L, "110"),
+                    snapshot(259_200_000L, "99")
+                ),
+                classifications = mapOf("instrument-1" to classification()),
+                knowledgeAtEpochMillis = 259_200_000L
+            )
+        }
+    }
+
+    @Test
+    fun rejectsExposureTotalsThatDoNotReconcileWithValuation() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100"),
+                    snapshot(86_400_000L, "110"),
+                    snapshot(172_800_000L, "99", positionExposure = "79", cashExposure = "19")
+                ),
+                classifications = mapOf("instrument-1" to classification()),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
+    @Test
+    fun rejectsDifferentFxPolicyVersionsAcrossTheHistory() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100"),
+                    snapshot(86_400_000L, "110", fxPolicy = "fx-selection-v2"),
+                    snapshot(172_800_000L, "99")
+                ),
+                classifications = mapOf("instrument-1" to classification()),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
+    @Test
+    fun rejectsForeignCurrencyExposureWithoutPointInTimeFxProvenance() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100").copy(fxDataUsed = emptyList()),
+                    snapshot(86_400_000L, "110").copy(fxDataUsed = emptyList()),
+                    snapshot(172_800_000L, "99", positionExposure = "80", cashExposure = "19")
+                        .copy(fxDataUsed = emptyList())
+                ),
+                classifications = mapOf("instrument-1" to classification()),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
+    @Test
+    fun rejectsCashClassAssignedToAnInstrument() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100"),
+                    snapshot(86_400_000L, "110"),
+                    snapshot(172_800_000L, "99", positionExposure = "80", cashExposure = "19")
+                ),
+                classifications = mapOf("instrument-1" to classification(assetClass = AssetClass.CASH)),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
+
+    @Test
+    fun rejectsMarketObservationReceivedBeforeItsMarketTimestamp() {
+        val invalidMarketObservation = MarketPriceObservation(
+            instrumentId = "instrument-1",
+            currency = "USD",
+            price = d("100"),
+            observedAtEpochMillis = 10L,
+            source = "EODHD",
+            receivedAtEpochMillis = 9L,
+            listingId = "listing-1"
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100").copy(marketDataUsed = listOf(invalidMarketObservation)),
+                    snapshot(86_400_000L, "110"),
+                    snapshot(172_800_000L, "99", positionExposure = "80", cashExposure = "19")
+                ),
+                classifications = mapOf("instrument-1" to classification()),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
+
+    @Test
+    fun rejectsFxObservationReceivedBeforeItsMarketTimestamp() {
+        val invalidFx = FxObservation(
+            baseCurrency = "USD",
+            quoteCurrency = "EUR",
+            rate = d("0.9"),
+            observedAtEpochMillis = 0L,
+            source = "fx-usd",
+            receivedAtEpochMillis = -1L
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100").copy(fxDataUsed = listOf(invalidFx)),
+                    snapshot(86_400_000L, "110"),
+                    snapshot(172_800_000L, "99", positionExposure = "80", cashExposure = "19")
+                ),
+                classifications = mapOf("instrument-1" to classification()),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
+
+    @Test
+    fun rejectsStaleFxForCurrentForeignExposureEvenIfThatObservationWasUsedHistorically() {
+        val staleFx = FxObservation(
+            baseCurrency = "USD",
+            quoteCurrency = "EUR",
+            rate = d("0.9"),
+            observedAtEpochMillis = 0L,
+            source = "fx-usd-historical",
+            receivedAtEpochMillis = 0L
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100"),
+                    snapshot(86_400_000L, "110").copy(fxDataUsed = listOf(staleFx)),
+                    snapshot(172_800_000L, "99", positionExposure = "80", cashExposure = "19")
+                ),
+                classifications = mapOf("instrument-1" to classification()),
+                knowledgeAtEpochMillis = 172_800_000L,
+                maxDataAgeMillis = 1L
+            )
+        }
+    }
+
+
+    private fun multiListingSnapshot(
+        at: Long,
+        equity: String,
+        firstListing: String,
+        secondListing: String,
+        cash: String
+    ): PortfolioPerformanceSnapshot {
+        val marketTotal = d(firstListing).add(d(secondListing))
+        return snapshot(
+            at = at,
+            equity = equity,
+            positionExposure = marketTotal.toPlainString(),
+            cashExposure = cash
+        ).copy(
+            marketDataUsed = listOf(
+                MarketPriceObservation("instrument-1", "USD", d("100"), at, "EODHD", listingId = "listing-us"),
+                MarketPriceObservation("instrument-1", "GBP", d("100"), at, "EODHD", listingId = "listing-uk")
+            ),
+            fxDataUsed = listOf(
+                FxObservation("USD", "EUR", d("0.9"), at, "fx-usd", receivedAtEpochMillis = at),
+                FxObservation("GBP", "EUR", d("1.1"), at, "fx-gbp", receivedAtEpochMillis = at)
+            ),
+            positionExposuresBase = listOf(
+                PositionExposureValue("instrument-1", "listing-us", "USD", d(firstListing)),
+                PositionExposureValue("instrument-1", "listing-uk", "GBP", d(secondListing))
+            )
+        )
+    }
+
+    @Test
+    fun aggregatesOneInstrumentAcrossListingsButKeepsQuoteCurrencyConcentrationSeparate() {
+        val report = PortfolioRiskReportBuilder.calculate(
+            snapshots = listOf(
+                multiListingSnapshot(0L, "100", "60", "20", "20"),
+                multiListingSnapshot(86_400_000L, "110", "70", "20", "20"),
+                multiListingSnapshot(172_800_000L, "99", "50", "30", "19")
+            ),
+            classifications = mapOf("instrument-1" to classification()),
+            knowledgeAtEpochMillis = 172_800_000L
+        )
+
+        val asset = report.concentration.byAsset.single { it.id == "instrument:instrument-1" }
+        assertEquals(0, asset.marketValueBase.compareTo(d("80")))
+        assertEquals(2, report.concentration.byAsset.size)
+        assertEquals(
+            setOf("USD", "GBP", "EUR"),
+            report.concentration.byQuoteCurrency.map { it.id }.toSet()
+        )
+        assertEquals(
+            0,
+            report.concentration.byQuoteCurrency.single { it.id == "USD" }.marketValueBase.compareTo(d("50"))
+        )
+        assertEquals(
+            0,
+            report.concentration.byQuoteCurrency.single { it.id == "GBP" }.marketValueBase.compareTo(d("30"))
+        )
+    }
+
+
+    @Test
+    fun usesFlowAdjustedTwrReturnsForRiskMetrics() {
+        val report = PortfolioRiskReportBuilder.calculate(
+            snapshots = listOf(
+                snapshot(0L, "100").copy(externalFlowsBase = BigDecimal.ZERO),
+                snapshot(86_400_000L, "200").copy(externalFlowsBase = d("100")),
+                snapshot(172_800_000L, "200").copy(externalFlowsBase = d("100"))
+            ),
+            classifications = mapOf("instrument-1" to classification()),
+            knowledgeAtEpochMillis = 172_800_000L
+        )
+
+        assertEquals(0, report.metrics.annualizedVolatility.compareTo(BigDecimal.ZERO))
+        assertEquals(0, report.metrics.maximumDrawdown.compareTo(BigDecimal.ZERO))
+    }
+
+}

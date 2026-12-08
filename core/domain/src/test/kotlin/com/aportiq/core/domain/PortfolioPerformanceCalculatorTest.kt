@@ -541,4 +541,67 @@ class PortfolioPerformanceCalculatorTest {
         }
     }
 
+
+    @Test
+    fun returnsPerPositionBaseCurrencyExposureWithListingIdentity() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "100", 1, "deposit-usd").copy(currency = "USD"),
+            event(LedgerType.DEPOSIT, "100", 1, "deposit-gbp").copy(currency = "GBP"),
+            event(LedgerType.BUY, "-20", 2, "buy-us", "ABC", "2", "10")
+                .copy(currency = "USD", listingId = "listing-xnas"),
+            event(LedgerType.BUY, "-20", 3, "buy-uk", "ABC", "1", "20")
+                .copy(currency = "GBP", listingId = "listing-xlON")
+        )
+        val snapshot = calculate(
+            events = events,
+            base = "EUR",
+            prices = listOf(
+                MarketPriceObservation("ABC", "USD", d("11"), 10, "feed-us", listingId = "listing-xnas"),
+                MarketPriceObservation("ABC", "GBP", d("22"), 10, "feed-uk", listingId = "listing-xlON")
+            ),
+            fx = listOf(
+                FxObservation("USD", "EUR", d("0.9"), 1, "fx-us-deposit", receivedAtEpochMillis = 1),
+                FxObservation("USD", "EUR", d("0.9"), 2, "fx-us-buy", receivedAtEpochMillis = 2),
+                FxObservation("USD", "EUR", d("0.9"), 10, "fx-us", receivedAtEpochMillis = 10),
+                FxObservation("GBP", "EUR", d("1.1"), 1, "fx-gbp-deposit", receivedAtEpochMillis = 1),
+                FxObservation("GBP", "EUR", d("1.1"), 3, "fx-gbp-buy", receivedAtEpochMillis = 3),
+                FxObservation("GBP", "EUR", d("1.1"), 10, "fx-gbp", receivedAtEpochMillis = 10)
+            )
+        )
+
+        val byListing = snapshot.positionExposuresBase.associateBy { it.listingId }
+        assertEquals(2, byListing.size)
+        assertEquals(0, byListing.getValue("listing-xnas").marketValueBase.compareTo(d("19.8")))
+        assertEquals(0, byListing.getValue("listing-xlON").marketValueBase.compareTo(d("24.2")))
+        assertEquals("USD", byListing.getValue("listing-xnas").quoteCurrency)
+        assertEquals("GBP", byListing.getValue("listing-xlON").quoteCurrency)
+        assertEquals(0, snapshot.positionExposuresBase.fold(BigDecimal.ZERO) { sum, exposure ->
+            sum.add(exposure.marketValueBase)
+        }.compareTo(snapshot.marketValueBase))
+    }
+
+    @Test
+    fun returnsCashExposureByOriginalCurrencyConvertedToBaseCurrency() {
+        val events = listOf(
+            event(LedgerType.DEPOSIT, "100", 1, "deposit-eur"),
+            event(LedgerType.DEPOSIT, "50", 2, "deposit-usd").copy(currency = "USD")
+        )
+        val snapshot = calculate(
+            events = events,
+            base = "EUR",
+            fx = listOf(
+                FxObservation("USD", "EUR", d("0.9"), 2, "fx-usd-at-deposit", receivedAtEpochMillis = 2),
+                FxObservation("USD", "EUR", d("0.9"), 10, "fx-usd-at-valuation", receivedAtEpochMillis = 10)
+            )
+        )
+
+        val cashByCurrency = snapshot.cashExposuresBase.associateBy { it.currency }
+        assertEquals(2, cashByCurrency.size)
+        assertEquals(0, cashByCurrency.getValue("EUR").marketValueBase.compareTo(d("100")))
+        assertEquals(0, cashByCurrency.getValue("USD").marketValueBase.compareTo(d("45")))
+        assertEquals(0, snapshot.cashExposuresBase.fold(BigDecimal.ZERO) { sum, exposure ->
+            sum.add(exposure.marketValueBase)
+        }.compareTo(snapshot.cashValueBase))
+    }
+
 }

@@ -94,6 +94,20 @@ data class FxObservation(
     val receivedAtEpochMillis: Long
 )
 
+/** Base-currency market value of one held listing at a valuation instant. */
+data class PositionExposureValue(
+    val instrumentId: String,
+    val listingId: String?,
+    val quoteCurrency: String,
+    val marketValueBase: BigDecimal
+)
+
+/** Base-currency value of cash held in its original currency. */
+data class CashExposureValue(
+    val currency: String,
+    val marketValueBase: BigDecimal
+)
+
 data class PortfolioPerformanceSnapshot(
     val baseCurrency: String,
     val valuationAtEpochMillis: Long,
@@ -113,7 +127,11 @@ data class PortfolioPerformanceSnapshot(
     /** Signed external deposits (+) and withdrawals (-), translated at their event FX timestamps. */
     val externalFlowsBase: BigDecimal,
     val marketDataUsed: List<MarketPriceObservation>,
-    val fxDataUsed: List<FxObservation>
+    val fxDataUsed: List<FxObservation>,
+    /** Complete position-level exposure values, retaining listing identity and quote currency. */
+    val positionExposuresBase: List<PositionExposureValue> = emptyList(),
+    /** Cash exposure split by original currency, already converted to base currency. */
+    val cashExposuresBase: List<CashExposureValue> = emptyList()
 ) {
     /** Security P&L, excluding FX changes on cash balances. */
     val securityPnlBase: BigDecimal get() = realizedPnlBase.add(unrealizedPnlBase)
@@ -279,15 +297,25 @@ object PortfolioPerformanceCalculator {
 
         val openCostBasisBase = positionCostBaseByAccount.values.fold(BigDecimal.ZERO, BigDecimal::add)
 
-        var cashValueBase = BigDecimal.ZERO
-        projection.consolidated.cashByCurrency.forEach { (currency, amount) ->
-            cashValueBase = cashValueBase.add(
-                convert(amount, currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION)
-            )
+        val cashExposuresBase = projection.consolidated.cashByCurrency.entries
+            .sortedBy { it.key }
+            .map { (currency, amount) ->
+                CashExposureValue(
+                    currency = currency,
+                    marketValueBase = convert(
+                        amount, currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION
+                    )
+                )
+            }
+        val cashValueBase = cashExposuresBase.fold(BigDecimal.ZERO) { total, exposure ->
+            total.add(exposure.marketValueBase)
         }
 
         var marketValueBase = BigDecimal.ZERO
-        projection.consolidated.positions.values.forEach { position ->
+        val positionExposuresBase = mutableListOf<PositionExposureValue>()
+        projection.consolidated.positions.values
+            .sortedWith(compareBy({ it.instrumentId }, { it.listingId ?: "" }))
+            .forEach { position ->
             val price = marketPrices.asSequence()
                 .filter {
                     it.instrumentId == position.instrumentId &&
@@ -306,9 +334,16 @@ object PortfolioPerformanceCalculator {
             }
             usedPrices += price
             val marketValue = position.quantity.multiply(price.price)
-            marketValueBase = marketValueBase.add(
-                convert(marketValue, position.currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION)
+            val marketValueBaseForPosition = convert(
+                marketValue, position.currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION
             )
+            positionExposuresBase += PositionExposureValue(
+                instrumentId = position.instrumentId,
+                listingId = position.listingId,
+                quoteCurrency = position.currency,
+                marketValueBase = marketValueBaseForPosition
+            )
+            marketValueBase = marketValueBase.add(marketValueBaseForPosition)
         }
 
         val unrealizedPnlBase = marketValueBase.subtract(openCostBasisBase)
@@ -327,7 +362,9 @@ object PortfolioPerformanceCalculator {
             feesBase = feesBase,
             externalFlowsBase = externalFlowsBase,
             marketDataUsed = usedPrices.distinctBy { Triple(it.instrumentId, it.listingId, it.currency) },
-            fxDataUsed = usedFx.toList()
+            fxDataUsed = usedFx.toList(),
+            positionExposuresBase = positionExposuresBase,
+            cashExposuresBase = cashExposuresBase
         )
     }
 

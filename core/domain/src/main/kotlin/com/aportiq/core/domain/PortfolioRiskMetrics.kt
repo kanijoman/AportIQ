@@ -7,7 +7,9 @@ import kotlin.math.sqrt
 /** Equity observation at a reporting boundary, already expressed in one base currency. */
 data class RiskValuationPoint(
     val observedAtEpochMillis: Long,
-    val equityBase: BigDecimal
+    val equityBase: BigDecimal,
+    /** Net external deposit (+) / withdrawal (-) since the previous valuation. */
+    val externalFlowSincePrevious: BigDecimal = BigDecimal.ZERO
 )
 
 data class PortfolioRiskMetrics(
@@ -29,10 +31,13 @@ data class PortfolioRiskMetrics(
 )
 
 data class RiskExposureInput(
+    /** Economic instrument identity; multiple listings may contribute to this asset. */
     val assetId: String,
     val assetClassId: String,
     val quoteCurrency: String,
-    val marketValueBase: BigDecimal
+    val marketValueBase: BigDecimal,
+    /** Optional listing identity distinguishes multiple quote currencies for one instrument. */
+    val listingId: String? = null
 )
 
 data class ExposureShare(
@@ -76,6 +81,9 @@ object PortfolioRiskMetricsCalculator {
             "Risk volatility requires at least three valuations (two return observations)"
         }
 
+        require(valuations.first().externalFlowSincePrevious.compareTo(BigDecimal.ZERO) == 0) {
+            "The first risk valuation cannot include a preceding external flow"
+        }
         valuations.forEachIndexed { index, point ->
             require(point.observedAtEpochMillis >= 0L) { "Valuation timestamps cannot be negative" }
             require(point.equityBase.signum() > 0) { "Portfolio equity must be positive" }
@@ -86,12 +94,19 @@ object PortfolioRiskMetricsCalculator {
             }
         }
 
-        val returns = valuations.zipWithNext { previous, current ->
-            current.equityBase.subtract(previous.equityBase)
-                .divide(previous.equityBase, mathContext)
-                .toDouble()
+        val subperiodFactors = valuations.zipWithNext { previous, current ->
+            val investmentValue = current.equityBase.subtract(current.externalFlowSincePrevious)
+            require(investmentValue.signum() >= 0) {
+                "External flows cannot exceed the ending portfolio equity"
+            }
+            investmentValue.divide(previous.equityBase, mathContext)
         }
+        val returns = subperiodFactors.map { it.toDouble() - 1.0 }
         require(returns.all(Double::isFinite)) { "Periodic returns exceed supported numeric range" }
+        val wealthIndex = mutableListOf(BigDecimal.ONE)
+        subperiodFactors.forEach { factor ->
+            wealthIndex += wealthIndex.last().multiply(factor, mathContext)
+        }
 
         val mean = returns.average()
         val squaredDeviationSum = returns.sumOf { (it - mean) * (it - mean) }
@@ -99,19 +114,19 @@ object PortfolioRiskMetricsCalculator {
         val annualizedVolatility = sqrt(sampleVariance * periodsPerYear)
         require(annualizedVolatility.isFinite()) { "Annualized volatility exceeds supported numeric range" }
 
-        var peakEquity = valuations.first().equityBase
+        var peakEquity = wealthIndex.first()
         var peakAt = valuations.first().observedAtEpochMillis
         var maximumDrawdown = BigDecimal.ZERO
         var maximumPeakAt: Long? = null
         var maximumTroughIndex: Int? = null
         var maximumPeakEquity: BigDecimal? = null
 
-        valuations.forEachIndexed { index, point ->
-            if (point.equityBase > peakEquity) {
-                peakEquity = point.equityBase
-                peakAt = point.observedAtEpochMillis
+        wealthIndex.forEachIndexed { index, value ->
+            if (value > peakEquity) {
+                peakEquity = value
+                peakAt = valuations[index].observedAtEpochMillis
             } else {
-                val drawdown = peakEquity.subtract(point.equityBase)
+                val drawdown = peakEquity.subtract(value)
                     .divide(peakEquity, mathContext)
                 if (drawdown > maximumDrawdown) {
                     maximumDrawdown = drawdown
@@ -127,9 +142,9 @@ object PortfolioRiskMetricsCalculator {
             null
         } else {
             val peakValue = requireNotNull(maximumPeakEquity)
-            valuations.drop(troughIndex + 1)
-                .firstOrNull { it.equityBase >= peakValue }
-                ?.observedAtEpochMillis
+            (troughIndex + 1 until wealthIndex.size)
+                .firstOrNull { index -> wealthIndex[index] >= peakValue }
+                ?.let { index -> valuations[index].observedAtEpochMillis }
         }
         val recoveryDuration = if (recoveryAt == null) {
             null
@@ -160,13 +175,17 @@ object PortfolioRiskMetricsCalculator {
         exposures.forEach { exposure ->
             require(exposure.assetId.isNotBlank()) { "Asset ID is required" }
             require(exposure.assetClassId.isNotBlank()) { "Verified asset classification is required" }
+            require(exposure.listingId == null || exposure.listingId.isNotBlank()) {
+                "Listing ID cannot be blank when supplied"
+            }
             require(exposure.quoteCurrency.matches(currencyPattern)) {
                 "Quote currency must be an uppercase ISO currency code"
             }
             require(exposure.marketValueBase.signum() >= 0) { "Exposure cannot be negative" }
         }
-        require(exposures.map(RiskExposureInput::assetId).distinct().size == exposures.size) {
-            "Each asset must have exactly one exposure observation"
+        val exposureIdentities = exposures.map { it.assetId to it.listingId }
+        require(exposureIdentities.distinct().size == exposures.size) {
+            "Each asset/listing pair must have exactly one exposure observation"
         }
 
         val total = exposures.fold(BigDecimal.ZERO) { sum, exposure ->
@@ -198,7 +217,7 @@ object PortfolioRiskMetricsCalculator {
                 sum.add(row.weight.multiply(row.weight, mathContext), mathContext)
             }
 
-        val byAsset = shares(exposures.associate { it.assetId to it.marketValueBase })
+        val byAsset = aggregate(RiskExposureInput::assetId)
         val byAssetClass = aggregate(RiskExposureInput::assetClassId)
         val byQuoteCurrency = aggregate(RiskExposureInput::quoteCurrency)
 

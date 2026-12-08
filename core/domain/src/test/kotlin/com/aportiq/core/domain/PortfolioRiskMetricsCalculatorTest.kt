@@ -230,4 +230,57 @@ class PortfolioRiskMetricsCalculatorTest {
         )
     }
 
+
+    @Test
+    fun externalDepositDoesNotCreateArtificialVolatilityOrDrawdown() {
+        val result = PortfolioRiskMetricsCalculator.calculate(
+            listOf(
+                RiskValuationPoint(0L, d("100")),
+                RiskValuationPoint(1L, d("200"), externalFlowSincePrevious = d("100")),
+                RiskValuationPoint(2L, d("200"))
+            )
+        )
+
+        assertEquals(0, result.annualizedVolatility.compareTo(BigDecimal.ZERO))
+        assertEquals(0, result.maximumDrawdown.compareTo(BigDecimal.ZERO))
+        assertNull(result.maximumDrawdownPeakAtEpochMillis)
+        assertNull(result.maximumDrawdownTroughAtEpochMillis)
+    }
+
+    @Test
+    fun externalWithdrawalDoesNotCreateArtificialDrawdown() {
+        val result = PortfolioRiskMetricsCalculator.calculate(
+            listOf(
+                RiskValuationPoint(0L, d("100")),
+                RiskValuationPoint(1L, d("50"), externalFlowSincePrevious = d("-50")),
+                RiskValuationPoint(2L, d("50"))
+            )
+        )
+
+        assertEquals(0, result.annualizedVolatility.compareTo(BigDecimal.ZERO))
+        assertEquals(0, result.maximumDrawdown.compareTo(BigDecimal.ZERO))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsExternalFlowOnFirstRiskValuation() {
+        PortfolioRiskMetricsCalculator.calculate(
+            listOf(
+                RiskValuationPoint(0L, d("100"), externalFlowSincePrevious = d("10")),
+                RiskValuationPoint(1L, d("110")),
+                RiskValuationPoint(2L, d("105"))
+            )
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsExternalFlowThatExceedsClosingEquity() {
+        PortfolioRiskMetricsCalculator.calculate(
+            listOf(
+                RiskValuationPoint(0L, d("100")),
+                RiskValuationPoint(1L, d("50"), externalFlowSincePrevious = d("60")),
+                RiskValuationPoint(2L, d("55"))
+            )
+        )
+    }
+
 }
