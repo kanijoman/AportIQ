@@ -101,7 +101,27 @@ class EodhdMarketPriceProvider(
             }
 
             bars.forEach { bar ->
-                val closeTime = exchange.closeTimeFor(bar.sessionDate) ?: return@forEach
+                val override = sessionOverrideLookup(exchangeCode, bar.sessionDate)
+                if (override != null &&
+                    (override.exchangeCode != exchangeCode || override.sessionDate != bar.sessionDate)
+                ) {
+                    throw MarketPriceProviderException(
+                        "Market session override does not match exchange $exchangeCode and session ${bar.sessionDate}",
+                        retryable = false
+                    )
+                }
+                // An official operator bulletin overrides EODHD's normal calendar,
+                // including a conflicting scheduled holiday/early-close entry.
+                val closeTime = if (override == null) {
+                    exchange.closeTimeFor(bar.sessionDate)
+                } else {
+                    when (override.type) {
+                        com.aportiq.core.domain.MarketSessionOverrideType.FULL_CLOSURE -> null
+                        com.aportiq.core.domain.MarketSessionOverrideType.EARLY_CLOSE,
+                        com.aportiq.core.domain.MarketSessionOverrideType.SUSPENSION ->
+                            override.finalCloseTimeLocal
+                    }
+                } ?: return@forEach
                 val observedAt = bar.sessionDate.atTime(closeTime)
                     .atZone(zone)
                     .toInstant()
