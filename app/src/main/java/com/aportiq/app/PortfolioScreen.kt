@@ -216,14 +216,22 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                         Text("Creada: ${proposal.createdAtEpochMillis}")
                                         if (proposal.status == "PENDING") {
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Button(onClick = { portfolioViewModel.approvePaperProposal(proposal.id) }) { Text("Aprobar") }
+                                                Button(
+                                                    onClick = { portfolioViewModel.approvePaperProposal(proposal.id) },
+                                                    enabled = selectedListingId == proposal.listingId &&
+                                                        screenState.paperQuoteSummary.startsWith("EODHD delayed")
+                                                ) { Text("Aprobar y ejecutar paper") }
                                                 OutlinedButton(onClick = { portfolioViewModel.rejectPaperProposal(proposal.id) }) { Text("Rechazar") }
                                             }
                                         } else {
                                             Text("Decisión: ${proposal.decidedBy ?: "—"} · ${proposal.decidedAtEpochMillis ?: "—"}")
                                             proposal.decisionNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                                             if (proposal.status == "APPROVED" && screenState.paperOrders.none { it.proposalId == proposal.id }) {
-                                                OutlinedButton(onClick = { portfolioViewModel.executeApprovedPaperProposal(proposal.id) }) {
+                                                OutlinedButton(
+                                                    onClick = { portfolioViewModel.executeApprovedPaperProposal(proposal.id) },
+                                                    enabled = selectedListingId == proposal.listingId &&
+                                                        screenState.paperQuoteSummary.startsWith("EODHD delayed")
+                                                ) {
                                                     Text("Reintentar ejecución paper")
                                                 }
                                             }
