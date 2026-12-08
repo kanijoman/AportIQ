@@ -75,7 +75,7 @@ class PaperTradingRepositoryTest {
             paper.persistApprovedOrder("proposal-1", order(), "order-v1", now)
             fail("Unapproved proposal must not produce a persisted order")
         } catch (_: IllegalArgumentException) { }
-        paper.approveProposal("proposal-1", "operator-1", now + 1, "reviewed")
+        paper.approveProposal("proposal-1", "operator-1", now + 1, approvedQuotePayload = "quote-v1", note = "reviewed")
         paper.persistApprovedOrder("proposal-1", order(), "order-v1", now + 2)
         assertTrue(paper.recordExecution("paper-order-1", fill()))
         assertEquals(1, paper.executionsForOrder("paper-order-1").size)
@@ -83,7 +83,7 @@ class PaperTradingRepositoryTest {
 
     @Test fun executionAndLedgerAreAtomicAndIdempotent() = runBlocking {
         proposal()
-        paper.approveProposal("proposal-1", "operator-1", now + 1)
+        paper.approveProposal("proposal-1", "operator-1", now + 1, approvedQuotePayload = "quote-v1")
         paper.persistApprovedOrder("proposal-1", order(), "order-v1", now + 2)
         assertTrue(paper.recordExecution("paper-order-1", fill()))
         assertFalse(paper.recordExecution("paper-order-1", fill()))
@@ -95,7 +95,7 @@ class PaperTradingRepositoryTest {
 
     @Test fun reusedExecutionIdWithDifferentEconomicsIsRejectedWithoutLedgerMutation() = runBlocking {
         proposal()
-        paper.approveProposal("proposal-1", "operator-1", now + 1)
+        paper.approveProposal("proposal-1", "operator-1", now + 1, approvedQuotePayload = "quote-v1")
         paper.persistApprovedOrder("proposal-1", order(), "order-v1", now + 2)
         assertTrue(paper.recordExecution("paper-order-1", fill()))
         try {
@@ -118,12 +118,31 @@ class PaperTradingRepositoryTest {
 
     @Test fun approvedProposalCannotBeSubmittedWithChangedEconomicRequest() = runBlocking {
         proposal()
-        paper.approveProposal("proposal-1", "operator-1", now + 1, "reviewed")
+        paper.approveProposal("proposal-1", "operator-1", now + 1, approvedQuotePayload = "quote-v1", note = "reviewed")
         paper.validateApprovedRequest("proposal-1", "request-v1")
         try {
             paper.validateApprovedRequest("proposal-1", "request-v2")
             fail("Approval must be bound to the exact approved request payload")
         } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun approvalIsBoundToTheExactObservedQuotePayload() = runBlocking {
+        proposal()
+        paper.approveProposal("proposal-1", "operator-1", now + 1, approvedQuotePayload = "quote-v1")
+        paper.validateApprovedQuote("proposal-1", "quote-v1")
+        try {
+            paper.validateApprovedQuote("proposal-1", "quote-v2")
+            fail("A changed quote must require a fresh human approval")
+        } catch (_: IllegalArgumentException) { }
+    }
+
+    @Test fun approvalCannotBeRecordedWithoutAQuoteSnapshot() = runBlocking {
+        proposal()
+        try {
+            paper.approveProposal("proposal-1", "operator-1", now + 1, approvedQuotePayload = "")
+            fail("Approval without a quote snapshot must be rejected")
+        } catch (_: IllegalArgumentException) { }
+        assertEquals("PENDING", paper.proposalsForPortfolio(portfolioId).single().status)
     }
 
     @Test fun rejectedProposalCannotPersistOrders() = runBlocking {
