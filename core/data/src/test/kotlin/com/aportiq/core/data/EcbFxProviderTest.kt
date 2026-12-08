@@ -84,12 +84,18 @@ class EcbFxProviderTest {
         val firstReceivedAt = Instant.parse("2024-01-03T10:00:00Z").toEpochMilli()
         val secondReceivedAt = Instant.parse("2024-01-04T10:00:00Z").toEpochMilli()
 
-        val first = EcbFxProvider(FakeTransport(firstCsv)) { firstReceivedAt }
-            .fetchDailyReferenceRates(setOf("USD"), LocalDate.parse("2024-01-02"), LocalDate.parse("2024-01-02"))
-            .single()
-        val second = EcbFxProvider(FakeTransport(secondCsv)) { secondReceivedAt }
-            .fetchDailyReferenceRates(setOf("USD"), LocalDate.parse("2024-01-02"), LocalDate.parse("2024-01-02"))
-            .single()
+        val first = fetchRates(
+            EcbFxProvider(FakeTransport(firstCsv)) { firstReceivedAt },
+            setOf("USD"),
+            LocalDate.parse("2024-01-02"),
+            LocalDate.parse("2024-01-02")
+        ).single()
+        val second = fetchRates(
+            EcbFxProvider(FakeTransport(secondCsv)) { secondReceivedAt },
+            setOf("USD"),
+            LocalDate.parse("2024-01-02"),
+            LocalDate.parse("2024-01-02")
+        ).single()
 
         assertEquals("1.0912", first.rate.toPlainString())
         assertEquals("1.0913", second.rate.toPlainString())
