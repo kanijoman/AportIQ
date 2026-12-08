@@ -1,6 +1,8 @@
 package com.aportiq.core.domain
 
 import java.math.BigDecimal
+import java.time.Instant
+import java.time.ZoneOffset
 
 /**
  * Inputs for a single-portfolio periodic report. Ledger events must come from
@@ -162,11 +164,18 @@ object PortfolioPeriodicReportCollectionCalculator {
         require(inputs.map { it.portfolioId }.distinct().size == inputs.size) {
             "A portfolio can appear only once in a global report"
         }
+        fun utcDate(epochMillis: Long) =
+            Instant.ofEpochMilli(epochMillis).atZone(ZoneOffset.UTC).toLocalDate()
+        val startDate = utcDate(inputs.first().periodStartEpochMillis)
+        val endDate = utcDate(inputs.first().periodEndEpochMillis)
+        require(inputs.all {
+            utcDate(it.periodStartEpochMillis) == startDate &&
+                utcDate(it.periodEndEpochMillis) == endDate
+        }) {
+            "Global report portfolios must use the same UTC start and end dates"
+        }
         val start = inputs.first().periodStartEpochMillis
         val end = inputs.first().periodEndEpochMillis
-        require(inputs.all { it.periodStartEpochMillis == start && it.periodEndEpochMillis == end }) {
-            "Global report portfolios must use the same reporting period"
-        }
         return PortfolioPeriodicReportCollection(
             periodStartEpochMillis = start,
             periodEndEpochMillis = end,
