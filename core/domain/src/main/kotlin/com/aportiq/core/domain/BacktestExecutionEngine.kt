@@ -273,6 +273,43 @@ object BacktestExecutionEngine {
                     it.currency == action.currency
             }) { "Corporate action does not match a dataset listing and currency" }
         }
+        require(dataset.universeMembership.map(BacktestUniverseMembership::membershipId).distinct().size ==
+            dataset.universeMembership.size) { "Universe membership IDs must be unique" }
+        dataset.universeMembership.forEach { membership ->
+            require(dataset.bars.any {
+                it.instrumentId == membership.instrumentId && it.listingId == membership.listingId
+            }) { "Universe membership does not match a dataset listing" }
+        }
+        dataset.universeMembership.groupBy { it.instrumentId to it.listingId }.values.forEach { intervals ->
+            val ordered = intervals.sortedBy(BacktestUniverseMembership::validFromEpochMillis)
+            ordered.zipWithNext().forEach { (first, second) ->
+                require(first.validUntilEpochMillis != null &&
+                    first.validUntilEpochMillis <= second.validFromEpochMillis) {
+                    "Universe membership intervals overlap"
+                }
+            }
+        }
+        val pointInTimeUniverse = dataset.manifest.universeBasis == BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP
+        if (request.requirePointInTimeUniverse) {
+            require(pointInTimeUniverse) { "A point-in-time universe is required for this backtest" }
+        }
+        if (pointInTimeUniverse) {
+            val coverageStart = requireNotNull(dataset.manifest.universeCoverageStartAtEpochMillis)
+            val coverageEnd = requireNotNull(dataset.manifest.universeCoverageEndExclusiveEpochMillis)
+            require(coverageStart <= request.startAtEpochMillis &&
+                coverageEnd > request.endAtEpochMillis) {
+                "Point-in-time universe history does not cover the requested backtest period"
+            }
+            require(dataset.universeMembership.isNotEmpty()) { "Point-in-time universe membership history is empty" }
+            request.intents.forEach { intent ->
+                require(dataset.universeMembership.any {
+                    it.instrumentId == intent.instrumentId && it.listingId == intent.listingId &&
+                        it.isActiveAndKnownAt(intent.generatedAtEpochMillis)
+                }) {
+                    "Trade intent was generated outside its known point-in-time universe membership"
+                }
+            }
+        }
 
         var cash = request.initialCash
         var dividendReceivablesBase = BigDecimal.ZERO
@@ -301,10 +338,17 @@ object BacktestExecutionEngine {
         val actions = dataset.corporateActions
             .filter { it.effectiveAtEpochMillis in request.startAtEpochMillis..request.endAtEpochMillis }
             .sortedWith(compareBy<BacktestCorporateAction> { it.effectiveAtEpochMillis }
-                .thenBy { if (it is BacktestStockSplit) 0 else 1 }.thenBy { it.actionId })
+                .thenBy {
+                    when (it) {
+                        is BacktestStockSplit -> 0
+                        is BacktestCashDividend -> 1
+                        is BacktestDelistingSettlement -> 2
+                    }
+                }.thenBy { it.actionId })
         val pendingQuantities = request.intents.associate { it.intentId to it.quantity }.toMutableMap()
         val actionEffects = mutableListOf<BacktestCorporateActionEffect>()
         val consumedLiquidity = mutableMapOf<Triple<String, Long, String>, BigDecimal>()
+        val delistedListings = mutableSetOf<Pair<String, String>>()
         var actionIndex = 0
 
         fun corporateActionFx(currency: String, atEpochMillis: Long): BigDecimal {
@@ -368,6 +412,24 @@ object BacktestExecutionEngine {
                             payableAtEpochMillis = action.payableAtEpochMillis
                         )
                     }
+                    is BacktestDelistingSettlement -> {
+                        delistedListings += key
+                        val settlementProceeds = if (held == null) BigDecimal.ZERO else
+                            entitledQuantity.multiply(action.settlementPrice, mc)
+                                .multiply(corporateActionFx(action.currency, action.effectiveAtEpochMillis), mc)
+                        if (held != null) {
+                            cash = cash.add(settlementProceeds, mc)
+                            realizedPnl = realizedPnl.add(settlementProceeds.subtract(held.costBasisBase, mc), mc)
+                            positions.remove(key)
+                        }
+                        actionEffects += BacktestCorporateActionEffect(
+                            action.actionId, BacktestCorporateActionType.DELISTING_SETTLEMENT,
+                            action.instrumentId, action.listingId, action.currency,
+                            action.effectiveAtEpochMillis, entitledQuantity,
+                            settlementPrice = action.settlementPrice,
+                            settlementProceedsBase = settlementProceeds
+                        )
+                    }
                 }
             }
             val duePayments = pendingDividendPayments
@@ -384,6 +446,18 @@ object BacktestExecutionEngine {
             val intent = scheduledIntent.intent
             val bar = scheduledIntent.bar
             applyActionsThrough(bar.openAtEpochMillis)
+            val positionKey = intent.instrumentId to intent.listingId
+            if (positionKey in delistedListings) {
+                unfilled += intent.intentId
+                return@forEach
+            }
+            if (pointInTimeUniverse && !dataset.universeMembership.any {
+                    it.instrumentId == intent.instrumentId && it.listingId == intent.listingId &&
+                        it.isActiveAndKnownAt(bar.openAtEpochMillis)
+                }) {
+                unfilled += intent.intentId
+                return@forEach
+            }
             val liquidityKey = Triple(bar.listingId, bar.openAtEpochMillis, bar.instrumentId)
             val remainingLiquidity = bar.availableQuantity.subtract(consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO)
             val requestedQuantity = requireNotNull(pendingQuantities[intent.intentId])
@@ -415,7 +489,6 @@ object BacktestExecutionEngine {
             val executionCost = executionPrice.subtract(bar.openPrice).abs()
                 .multiply(fillQuantity, mc).multiply(fx, mc)
             val fillCosts = commission.add(executionCost, mc)
-            val positionKey = intent.instrumentId to intent.listingId
             val existingPosition = positions[positionKey]
             if (intent.side == BacktestSide.SELL) {
                 require(existingPosition != null && existingPosition.quantity >= requestedQuantity) {
@@ -539,7 +612,9 @@ object BacktestExecutionEngine {
             endingEquityBase = endingEquity,
             totalPnlBase = totalPnl,
             corporateActionEffects = actionEffects,
-            dividendReceivablesBase = dividendReceivablesBase
+            dividendReceivablesBase = dividendReceivablesBase,
+            universeBasis = dataset.manifest.universeBasis,
+            survivorshipBiasRisk = !pointInTimeUniverse
         )
     }
 }
