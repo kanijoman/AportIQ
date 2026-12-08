@@ -43,6 +43,15 @@ Las operaciones de red del puerto son suspendibles. Los adaptadores deben ejecut
 - Un adaptador real debe documentar garantías de idempotencia del proveedor. Si el proveedor no ofrece idempotencia, el adaptador debe resolver ambigüedades consultando órdenes por referencia externa; nunca reintentar a ciegas.
 - El contrato no incluye todavía streaming, eventos push, corporate actions ni transferencia de efectivo entre brokers.
 
+
+## Paper broker de dominio (IP-20, primera entrega)
+
+`PaperBroker` es una implementación concreta y aislada del puerto, no el fake de contrato. No contiene rutas de red ni credenciales y anuncia siempre `liveTrading=false`. La fuente de cotizaciones y la política de ejecución se inyectan, permitiendo tests deterministas y supuestos transparentes. La liquidez de cada snapshot de cotización se comparte entre todas las órdenes y se consume una sola vez; una cotización con timestamp anterior al último observado se rechaza. Los fills se reflejan en saldos/posiciones y aparecen en `listExecutions`; `reconcile` devuelve el snapshot local. La simulación liquida efectivo/posiciones inmediatamente y no modela latencia, prioridad de cola, impacto de mercado, impuestos, custodia, FX ni settlement diferido; la liquidez disponible procede solo de la cotización inyectada y la comisión fija se aplica por fill.
+
+La simulación incluye MARKET/LIMIT, liquidez bid/ask, slippage y comisión fija/proporcional, fills parciales, IOC/FOK, cancelación, expiración DAY y reservas de buying power/cantidad. STOP y replace no están soportados. Los IDs de cliente se deduplican por cuenta y un payload distinto con la misma clave se rechaza.
+
+La implementación actual es **en memoria**: el proceso mantiene el estado mientras vive, pero no hay recuperación tras reinicio ni integración Room/UI. No usarla como paper trading persistente hasta cerrar esa integración. No transmite órdenes reales bajo ninguna circunstancia.
+
 ## Fake broker y seguridad
 
 Las pruebas de contrato incluyen un fake en memoria sin cliente HTTP, URL, credenciales ni ruta real. Expone `paperTrading=true` y `liveTrading=false`. Comprueba idempotencia, conflicto por reutilización de clave, cancelación idempotente, rechazo de cancelación tras fill, operación no soportada y resultado desconocido tras pérdida de respuesta.
