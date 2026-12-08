@@ -4,6 +4,7 @@ import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class EcbFxProviderBoundaryTest {
     private val header =
@@ -22,7 +23,7 @@ class EcbFxProviderBoundaryTest {
             .toInstant(java.time.ZoneOffset.UTC).toEpochMilli() } to transport
 
     private fun fetch(provider: EcbFxProvider, currencies: Set<String> = setOf("USD")) =
-        provider.fetchDailyReferenceRates(
+        fetchRates(provider, 
             currencies,
             LocalDate.parse("2024-01-01"),
             LocalDate.parse("2024-01-05")
@@ -145,7 +146,7 @@ class EcbFxProviderBoundaryTest {
     fun rejectsInvertedDateRangeBeforeCallingTransport() {
         val (subject, transport) = provider()
         try {
-            subject.fetchDailyReferenceRates(
+            fetchRates(subject, 
                 setOf("USD"),
                 LocalDate.parse("2024-01-06"),
                 LocalDate.parse("2024-01-05")
@@ -169,4 +170,14 @@ class EcbFxProviderBoundaryTest {
         assertEquals(1, transport.calls)
     }
 
+}
+
+
+private fun fetchRates(
+    provider: DailyFxRateProvider,
+    currencies: Set<String>,
+    startDate: LocalDate,
+    endDate: LocalDate
+) = runBlocking {
+    provider.fetchDailyReferenceRates(currencies, startDate, endDate)
 }
