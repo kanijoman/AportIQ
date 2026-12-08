@@ -95,7 +95,11 @@ class EodhdPaperQuoteProvider(
 
         return try {
             val root = JSONObject(body)
-            val data = root.optJSONObject("data") ?: throw IllegalArgumentException("Quote response has no data object")
+            val data = root.optJSONObject("data") ?: run {
+                val unresolved = root.optJSONArray("data")
+                if (unresolved != null && unresolved.length() == 0) return null
+                throw IllegalArgumentException("Quote response has no data object")
+            }
             val quote = data.optJSONObject(target.providerSymbol) ?: return null
             require(quote.getString("symbol") == target.providerSymbol) { "Quote symbol does not match the requested mapping" }
             require(quote.getString("exchange") == target.mic) { "Quote MIC does not match the selected listing" }
