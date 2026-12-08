@@ -61,6 +61,7 @@ class UrlConnectionEcbFxTransportTest {
     @Test
     fun cancellationDuringAnActualBlockingHttpReadPreventsPersistenceAfterResponse() = runBlocking {
         val requestEntered = CountDownLatch(1)
+        val clientDisconnected = CountDownLatch(1)
         val releaseResponse = CountDownLatch(1)
         val csv = listOf(
             "FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE",
@@ -71,7 +72,14 @@ class UrlConnectionEcbFxTransportTest {
             try {
                 server.accept().use { socket ->
                     readRequestHeaders(socket)
+                    socket.soTimeout = 1_500
                     requestEntered.countDown()
+                    val firstClientByte = try {
+                        socket.getInputStream().read()
+                    } catch (_: java.net.SocketTimeoutException) {
+                        0
+                    }
+                    if (firstClientByte == -1) clientDisconnected.countDown()
                     check(releaseResponse.await(5, TimeUnit.SECONDS))
                     writeResponse(socket, 200, csv)
                 }
@@ -99,10 +107,11 @@ class UrlConnectionEcbFxTransportTest {
 
             assertTrue("The HTTP request did not reach the local server", requestEntered.await(5, TimeUnit.SECONDS))
             syncJob.cancel()
-            assertFalse("The blocking HTTP call unexpectedly completed before a response", syncJob.isCompleted)
+            val disconnected = clientDisconnected.await(1, TimeUnit.SECONDS)
             releaseResponse.countDown()
             syncJob.join()
 
+            assertTrue("Cancellation must close the active HTTP socket before a response arrives", disconnected)
             assertTrue(syncJob.isCancelled)
             assertEquals(0, database.fxObservationDao().count())
         } finally {
