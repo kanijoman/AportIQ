@@ -46,6 +46,94 @@ data class CompletePortfolioValuationSnapshot(
     }
 }
 
+
+object CompletePortfolioValuationSnapshotValidator {
+    fun validate(value: CompletePortfolioValuationSnapshot) {
+        val metadata = value.metadata
+        val performance = value.performance
+        PortfolioValuationSnapshotValidator.validate(metadata)
+        require(performance.baseCurrency == metadata.baseCurrency)
+        require(performance.valuationAtEpochMillis == metadata.valuationAtEpochMillis)
+        require(performance.fxSelectionPolicyVersion == metadata.fxSelectionPolicyVersion)
+        require(performance.totalEquityBase.compareTo(metadata.totalEquityBase) == 0)
+        require(performance.marketValueBase.compareTo(metadata.marketValueBase) == 0)
+        require(performance.cashValueBase.compareTo(metadata.cashValueBase) == 0)
+        require(performance.externalFlowsBase.compareTo(metadata.externalFlowsBase) == 0)
+
+        val positionTotal = performance.positionExposuresBase.fold(BigDecimal.ZERO) { total, row ->
+            require(row.instrumentId.isNotBlank())
+            require(row.listingId == null || row.listingId.isNotBlank())
+            require(row.quoteCurrency.matches(Regex("[A-Z]{3}")))
+            require(row.marketValueBase.signum() >= 0)
+            total.add(row.marketValueBase)
+        }
+        require(positionTotal.compareTo(metadata.marketValueBase) == 0) {
+            "Position exposures do not reconcile with snapshot market value"
+        }
+        val cashTotal = performance.cashExposuresBase.fold(BigDecimal.ZERO) { total, row ->
+            require(row.currency.matches(Regex("[A-Z]{3}")))
+            require(row.marketValueBase.signum() >= 0)
+            total.add(row.marketValueBase)
+        }
+        require(cashTotal.compareTo(metadata.cashValueBase) == 0) {
+            "Cash exposures do not reconcile with snapshot cash value"
+        }
+        require(performance.cashExposuresBase.map { it.currency }.distinct().size ==
+            performance.cashExposuresBase.size) { "Duplicate cash currency exposure" }
+
+        val positionKeys = performance.positionExposuresBase.map {
+            Triple(it.instrumentId, it.listingId, it.quoteCurrency)
+        }
+        require(positionKeys.size == positionKeys.toSet().size) { "Duplicate position exposure identity" }
+        val priceKeys = performance.marketDataUsed.map {
+            Triple(it.instrumentId, it.listingId, it.currency)
+        }
+        require(positionKeys.toSet() == priceKeys.toSet()) {
+            "Position exposures and RAW market observations do not cover the same listings"
+        }
+        performance.marketDataUsed.forEach { price ->
+            require(price.basis == MarketPriceBasis.RAW) { "Only RAW market prices may be persisted" }
+            require(price.price.signum() > 0 && price.source.isNotBlank())
+            require(price.observedAtEpochMillis >= 0L &&
+                price.receivedAtEpochMillis >= price.observedAtEpochMillis)
+            require(price.observedAtEpochMillis <= metadata.valuationAtEpochMillis &&
+                price.receivedAtEpochMillis <= metadata.valuationAtEpochMillis) {
+                "Market observation was not known at valuation time"
+            }
+            require(metadata.valuationAtEpochMillis - price.observedAtEpochMillis <= metadata.maxDataAgeMillis) {
+                "Market observation is stale"
+            }
+        }
+        performance.fxDataUsed.forEach { fx ->
+            require(fx.baseCurrency.matches(Regex("[A-Z]{3}")) &&
+                fx.quoteCurrency.matches(Regex("[A-Z]{3}")) &&
+                fx.baseCurrency != fx.quoteCurrency &&
+                fx.rate.signum() > 0 && fx.source.isNotBlank() &&
+                fx.observedAtEpochMillis >= 0L &&
+                fx.receivedAtEpochMillis >= fx.observedAtEpochMillis)
+            require(fx.observedAtEpochMillis <= metadata.valuationAtEpochMillis &&
+                fx.receivedAtEpochMillis <= metadata.valuationAtEpochMillis) {
+                "FX observation was not known at valuation time"
+            }
+        }
+        val foreignCurrencies = (
+            performance.positionExposuresBase.filter { it.marketValueBase.signum() > 0 }
+                .map { it.quoteCurrency } +
+                performance.cashExposuresBase.filter { it.marketValueBase.signum() > 0 }
+                    .map { it.currency }
+            ).filter { it != metadata.baseCurrency }.toSet()
+        foreignCurrencies.forEach { currency ->
+            require(performance.fxDataUsed.any { fx ->
+                ((fx.baseCurrency == currency && fx.quoteCurrency == metadata.baseCurrency) ||
+                    (fx.baseCurrency == metadata.baseCurrency && fx.quoteCurrency == currency)) &&
+                    fx.observedAtEpochMillis <= metadata.valuationAtEpochMillis &&
+                    fx.receivedAtEpochMillis <= metadata.valuationAtEpochMillis &&
+                    metadata.valuationAtEpochMillis - fx.observedAtEpochMillis <= metadata.maxDataAgeMillis
+            }) { "Missing fresh point-in-time FX observation for " + currency }
+        }
+    }
+}
+
 object PortfolioValuationSnapshotValidator {
     private val currencyPattern = Regex("[A-Z]{3}")
     private val digestPattern = Regex("[a-f0-9]{64}")
