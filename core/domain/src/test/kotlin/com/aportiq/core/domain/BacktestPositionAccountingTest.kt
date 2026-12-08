@@ -32,8 +32,13 @@ class BacktestPositionAccountingTest {
             intent("buy", BacktestSide.BUY, "1", 1_500L),
             intent("oversell", BacktestSide.SELL, "2", 2_500L)
         ))
+        val constrainedLiquidity = dataset().copy(
+            bars = dataset().bars.mapIndexed { index, bar ->
+                if (index == 1) bar.copy(availableQuantity = d("0.5")) else bar
+            }
+        )
         assertThrows(IllegalArgumentException::class.java) {
-            BacktestExecutionEngine.run(dataset(), request)
+            BacktestExecutionEngine.run(constrainedLiquidity, request)
         }
     }
 
