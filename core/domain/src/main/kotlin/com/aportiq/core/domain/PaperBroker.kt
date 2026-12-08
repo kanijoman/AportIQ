@@ -84,6 +84,7 @@ class PaperBroker(
 ) : BrokerPort {
     override val providerId: String = "aportiq-paper"
 
+    private val stateLock = Any()
     private val accountStates = linkedMapOf<String, PaperAccountState>()
     private val requests = mutableMapOf<Pair<String, String>, BrokerOrderRequest>()
     private val orders = linkedMapOf<String, BrokerOrder>()
@@ -132,8 +133,7 @@ class PaperBroker(
         }
     }
 
-    @Synchronized
-    override suspend fun capabilities() = BrokerCapabilities(
+    override suspend fun capabilities() = synchronized(stateLock) { BrokerCapabilities(
         paperTrading = true,
         liveTrading = false,
         supportsMarketOrders = true,
@@ -149,10 +149,9 @@ class PaperBroker(
         ),
         supportedCurrencies = accountStates.values.map { it.config.currency }.toSet(),
         supportedMarkets = supportedMarkets
-    )
+    ) }
 
-    @Synchronized
-    override suspend fun listAccounts(): List<BrokerAccount> =
+    override suspend fun listAccounts(): List<BrokerAccount> = synchronized(stateLock) {
         accountStates.values.map { state ->
             BrokerAccount(
                 accountId = state.config.accountId,
@@ -161,41 +160,38 @@ class PaperBroker(
                 status = BrokerAccountStatus.ACTIVE
             )
         }
+    }
 
-    @Synchronized
     override suspend fun getAccountSnapshot(accountId: String): BrokerAccountSnapshot =
-        snapshot(requireAccount(accountId))
+        synchronized(stateLock) { snapshot(requireAccount(accountId)) }
 
-    @Synchronized
     override suspend fun listOrders(
         accountId: String,
         status: Set<BrokerOrderStatus>
-    ): List<BrokerOrder> {
+    ): List<BrokerOrder> = synchronized(stateLock) {
         requireAccount(accountId)
-        return orders.values.filter {
+        orders.values.filter {
             it.accountId == accountId && (status.isEmpty() || it.status in status)
         }
     }
 
-    @Synchronized
     override suspend fun findOrderByClientOrderId(
         accountId: String,
         clientOrderId: String
-    ): BrokerOrder? {
+    ): BrokerOrder? = synchronized(stateLock) {
         requireAccount(accountId)
-        return orders.values.singleOrNull {
+        orders.values.singleOrNull {
             it.accountId == accountId && it.clientOrderId == clientOrderId
         }
     }
 
-    @Synchronized
-    override suspend fun submitOrder(request: BrokerOrderRequest): BrokerOrderSubmission {
+    override suspend fun submitOrder(request: BrokerOrderRequest): BrokerOrderSubmission = synchronized(stateLock) {
         val account = accountStates[request.accountId]
-            ?: return rejected(BrokerErrorCategory.NOT_FOUND, "Paper account not found")
+            ?: return@synchronized rejected(BrokerErrorCategory.NOT_FOUND, "Paper account not found")
         val key = request.accountId to request.clientOrderId
         requests[key]?.let { previous ->
             if (previous != request) {
-                return rejected(
+                return@synchronized rejected(
                     BrokerErrorCategory.IDEMPOTENCY_CONFLICT,
                     "clientOrderId was already used with a different order payload"
                 )
@@ -203,32 +199,32 @@ class PaperBroker(
             val existing = orders.values.single {
                 it.accountId == request.accountId && it.clientOrderId == request.clientOrderId
             }
-            return BrokerOrderSubmission.Accepted(existing)
+            return@synchronized BrokerOrderSubmission.Accepted(existing)
         }
 
         if (request.orderType == BrokerOrderType.STOP) {
-            return rejected(BrokerErrorCategory.UNSUPPORTED_OPERATION, "Paper broker does not support stop orders")
+            return@synchronized rejected(BrokerErrorCategory.UNSUPPORTED_OPERATION, "Paper broker does not support stop orders")
         }
         if (request.currency != account.config.currency) {
-            return rejected(BrokerErrorCategory.VALIDATION, "Order currency must match the paper account currency")
+            return@synchronized rejected(BrokerErrorCategory.VALIDATION, "Order currency must match the paper account currency")
         }
         val evaluatedAt = now()
         if (evaluatedAt < 0L) {
-            return rejected(BrokerErrorCategory.VALIDATION, "Paper broker clock must be non-negative")
+            return@synchronized rejected(BrokerErrorCategory.VALIDATION, "Paper broker clock must be non-negative")
         }
         val quoteResult = validatedQuote(request.instrumentId, request.currency, evaluatedAt)
         val quote = quoteResult.first
-            ?: return BrokerOrderSubmission.Rejected(requireNotNull(quoteResult.second))
+            ?: return@synchronized BrokerOrderSubmission.Rejected(requireNotNull(quoteResult.second))
         if (!quote.sessionOpen || quote.sessionClosesAtEpochMillis <= evaluatedAt) {
-            return rejected(BrokerErrorCategory.VALIDATION, "Market session is closed")
+            return@synchronized rejected(BrokerErrorCategory.VALIDATION, "Market session is closed")
         }
 
         if (request.side == BrokerOrderSide.SELL) {
             val position = account.positions[request.instrumentId]
-                ?: return rejected(BrokerErrorCategory.VALIDATION, "No paper position is available to sell")
+                ?: return@synchronized rejected(BrokerErrorCategory.VALIDATION, "No paper position is available to sell")
             val reserved = reservedSellQuantity(request.accountId, request.instrumentId)
             if (position.quantity.subtract(reserved) < request.quantity) {
-                return rejected(BrokerErrorCategory.VALIDATION, "Insufficient unreserved paper position quantity")
+                return@synchronized rejected(BrokerErrorCategory.VALIDATION, "Insufficient unreserved paper position quantity")
             }
         } else {
             val worstPrice = if (request.orderType == BrokerOrderType.LIMIT) {
@@ -238,7 +234,7 @@ class PaperBroker(
             val estimatedFee = feeFor(estimatedNotional)
             val availableCash = account.cash.subtract(reservedBuyCash(request.accountId))
             if (estimatedNotional.add(estimatedFee) > availableCash) {
-                return rejected(BrokerErrorCategory.VALIDATION, "Insufficient unreserved paper cash for order and estimated fees")
+                return@synchronized rejected(BrokerErrorCategory.VALIDATION, "Insufficient unreserved paper cash for order and estimated fees")
             }
         }
 
@@ -248,7 +244,7 @@ class PaperBroker(
         if (request.timeInForce == BrokerTimeInForce.FILL_OR_KILL &&
             (!marketable || available < request.quantity)
         ) {
-            return rejected(BrokerErrorCategory.VALIDATION, "FILL_OR_KILL order cannot be filled completely")
+            return@synchronized rejected(BrokerErrorCategory.VALIDATION, "FILL_OR_KILL order cannot be filled completely")
         }
 
         val submitted = BrokerOrder(
@@ -287,53 +283,51 @@ class PaperBroker(
         ) {
             buyReservationPrices[result.brokerOrderId] = requireNotNull(request.limitPrice)
         }
-        return BrokerOrderSubmission.Accepted(result)
+        return@synchronized BrokerOrderSubmission.Accepted(result)
     }
 
-    @Synchronized
-    override suspend fun cancelOrder(brokerOrderId: String): BrokerCancellationResult {
-        val order = orders[brokerOrderId] ?: return BrokerCancellationResult.Unknown(
+    override suspend fun cancelOrder(brokerOrderId: String): BrokerCancellationResult = synchronized(stateLock) {
+        val order = orders[brokerOrderId] ?: return@synchronized BrokerCancellationResult.Unknown(
             brokerOrderId,
             BrokerError(BrokerErrorCategory.NOT_FOUND, "Paper order not found")
         )
         if (order.status == BrokerOrderStatus.CANCELLED) {
-            return BrokerCancellationResult.Cancelled(order)
+            return@synchronized BrokerCancellationResult.Cancelled(order)
         }
         if (order.status in terminalStatuses) {
-            return BrokerCancellationResult.Rejected(
+            return@synchronized BrokerCancellationResult.Rejected(
                 order,
                 BrokerError(BrokerErrorCategory.PERMANENT, "Paper order is already terminal")
             )
         }
         val cancelled = order.copy(status = BrokerOrderStatus.CANCELLED, updatedAtEpochMillis = now())
         orders[brokerOrderId] = cancelled
-        return BrokerCancellationResult.Cancelled(cancelled)
+        return@synchronized BrokerCancellationResult.Cancelled(cancelled)
     }
 
-    @Synchronized
     override suspend fun replaceOrder(
         brokerOrderId: String,
         newLimitPrice: BigDecimal
-    ): BrokerReplaceResult = BrokerReplaceResult.Rejected(
-        orders[brokerOrderId],
-        BrokerError(BrokerErrorCategory.UNSUPPORTED_OPERATION, "Paper order replacement is not supported")
-    )
+    ): BrokerReplaceResult = synchronized(stateLock) {
+        BrokerReplaceResult.Rejected(
+            orders[brokerOrderId],
+            BrokerError(BrokerErrorCategory.UNSUPPORTED_OPERATION, "Paper order replacement is not supported")
+        )
+    }
 
-    @Synchronized
     override suspend fun listExecutions(
         accountId: String,
         sinceEpochMillis: Long?
-    ): List<BrokerExecution> {
+    ): List<BrokerExecution> = synchronized(stateLock) {
         requireAccount(accountId)
-        return executions.filter {
+        executions.filter {
             it.accountId == accountId && (sinceEpochMillis == null || it.executedAtEpochMillis >= sinceEpochMillis)
         }
     }
 
-    @Synchronized
-    override suspend fun reconcile(accountId: String): BrokerReconciliation {
+    override suspend fun reconcile(accountId: String): BrokerReconciliation = synchronized(stateLock) {
         val snapshot = snapshot(requireAccount(accountId))
-        return BrokerReconciliation(
+        BrokerReconciliation(
             accountId = accountId,
             reconciledAtEpochMillis = now(),
             snapshot = snapshot,
@@ -343,8 +337,7 @@ class PaperBroker(
     }
 
     /** Re-evaluates resting DAY/GTC orders against the latest local quotes. */
-    @Synchronized
-    suspend fun processPendingOrders(): List<BrokerOrder> {
+    suspend fun processPendingOrders(): List<BrokerOrder> = synchronized(stateLock) {
         val evaluatedAt = now()
         val updated = mutableListOf<BrokerOrder>()
         val pending = orders.values.filter { it.status in openStatuses }
@@ -377,12 +370,11 @@ class PaperBroker(
                 updated += result
             }
         }
-        return updated
+        updated
     }
 
     /** Expires resting DAY orders at/after their quoted session close. */
-    @Synchronized
-    suspend fun expireDayOrders(atEpochMillis: Long): List<BrokerOrder> {
+    suspend fun expireDayOrders(atEpochMillis: Long): List<BrokerOrder> = synchronized(stateLock) {
         require(atEpochMillis >= 0L) { "Expiry timestamp cannot be negative" }
         val expired = orders.values.filter { order ->
             order.timeInForce == BrokerTimeInForce.DAY &&
@@ -392,7 +384,7 @@ class PaperBroker(
             order.copy(status = BrokerOrderStatus.EXPIRED, updatedAtEpochMillis = atEpochMillis)
         }
         expired.forEach { orders[it.brokerOrderId] = it }
-        return expired
+        expired
     }
 
     private fun executeAvailable(
