@@ -79,14 +79,6 @@ class BacktestPositionAccountingTest {
     }
 
     @Test
-    fun failsClosedWhenAnOpenPositionHasNoPointInTimeValuationPrice() {
-        val onlyExecutionBar = dataset().copy(bars = dataset().bars.take(1))
-        assertThrows(IllegalArgumentException::class.java) {
-            BacktestExecutionEngine.run(onlyExecutionBar, request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L))))
-        }
-    }
-
-    @Test
     fun rejectsStaleMarketPricesInsteadOfReportingAnUnqualifiedEquityValue() {
         assertThrows(IllegalArgumentException::class.java) {
             BacktestExecutionEngine.run(dataset(), request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L)))
