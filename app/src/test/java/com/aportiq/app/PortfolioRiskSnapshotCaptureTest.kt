@@ -4,14 +4,21 @@ import android.content.Context
 import android.app.Application
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.aportiq.core.data.AssetClassificationEntity
+import com.aportiq.core.data.BrokerAccountEntity
 import com.aportiq.core.data.FxObservationDatabase
 import com.aportiq.core.data.FxObservationRepository
 import com.aportiq.core.data.InstrumentEntity
+import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.MarketPriceObservationDatabase
 import com.aportiq.core.data.MarketPriceObservationRepository
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
+import com.aportiq.core.domain.ASSET_CLASS_TAXONOMY_VERSION
+import com.aportiq.core.domain.AssetClass
+import com.aportiq.core.domain.ClassificationVerificationMethod
+import com.aportiq.core.domain.VerifiedAssetClassification
 import com.aportiq.core.domain.MarketPriceBasis
 import com.aportiq.core.domain.MarketPriceObservation
 import java.math.BigDecimal
@@ -110,6 +117,28 @@ class PortfolioRiskSnapshotCaptureTest {
     }
 
     @Test
+    fun skipsPositionSnapshotWhenNoClassificationWasVerifiedAtValuationTime() = runBlocking {
+        seedPricedPosition(withClassification = false)
+
+        val result = capture().captureAll()
+
+        assertEquals(0, result.captured)
+        assertEquals(1, result.incomplete)
+        assertTrue(portfolioDb.portfolioValuationSnapshotDao().getHistory("p1").isEmpty())
+    }
+
+    @Test
+    fun capturesPositionWhenClassificationWasVerifiedAndEffectiveAtValuationTime() = runBlocking {
+        seedPricedPosition(withClassification = true)
+
+        val result = capture().captureAll()
+
+        assertEquals("Capture failures: " + result.incompleteReasons, 1, result.captured)
+        assertEquals(0, result.incomplete)
+        assertEquals(1, portfolioDb.portfolioValuationSnapshotDao().getHistory("p1").size)
+    }
+
+    @Test
     fun skipsPositionWhenOnlyPriceWasReceivedAfterValuationInstant() = runBlocking {
         val dao = portfolioDb.portfolioDao()
         dao.insertPortfolio(PortfolioEntity("p1", "Portfolio", "EUR", 1L))
@@ -141,6 +170,72 @@ class PortfolioRiskSnapshotCaptureTest {
         assertEquals(0, result.captured)
         assertEquals(1, result.incomplete)
         assertTrue(portfolioDb.portfolioValuationSnapshotDao().getHistory("p1").isEmpty())
+    }
+
+
+    private suspend fun seedPricedPosition(withClassification: Boolean) {
+        val dao = portfolioDb.portfolioDao()
+        dao.insertPortfolio(PortfolioEntity("p1", "Portfolio", "EUR", 1L))
+        dao.createBrokerAccountForPortfolio("p1", BrokerAccountEntity("account-1", "TEST", "Account"))
+        dao.insertInstrument(InstrumentEntity("asset-1", "A1", "Asset", "EUR", "EQUITY"))
+        dao.insertListing(
+            ListingEntity(
+                id = "listing-1",
+                instrumentId = "asset-1",
+                mic = "XNAS",
+                localSymbol = "A1",
+                tradingCurrency = "EUR",
+                timezone = "Europe/Madrid",
+                calendarId = "XNAS",
+                status = "ACTIVE"
+            )
+        )
+        dao.appendValidatedLedgerEvent(
+            LedgerEventEntity(
+                id = "deposit-1", portfolioId = "p1", instrumentId = null, type = "DEPOSIT",
+                currency = "EUR", quantity = "0", unitPrice = "0", fee = "0",
+                cashAmount = "100", occurredAtEpochMillis = valuationAt - 20_000L,
+                brokerAccountId = "account-1", accountAttribution = "ACCOUNT"
+            )
+        )
+        dao.appendValidatedLedgerEvent(
+            LedgerEventEntity(
+                id = "buy-1", portfolioId = "p1", instrumentId = "asset-1", type = "BUY",
+                currency = "EUR", quantity = "1", unitPrice = "10", fee = "0",
+                cashAmount = "-10", occurredAtEpochMillis = valuationAt - 10_000L,
+                brokerAccountId = "account-1", accountAttribution = "ACCOUNT", listingId = "listing-1"
+            )
+        )
+        if (withClassification) {
+            dao.insertVerifiedAssetClassification(
+                AssetClassificationEntity.fromDomain(
+                    "classification-1",
+                    VerifiedAssetClassification(
+                        instrumentId = "asset-1",
+                        assetClass = AssetClass.EQUITY,
+                        taxonomyVersion = ASSET_CLASS_TAXONOMY_VERSION,
+                        sourceId = "USER_CONFIRMATION",
+                        verifiedAtEpochMillis = valuationAt - 2_000L,
+                        verificationMethod = ClassificationVerificationMethod.USER_CONFIRMED,
+                        validFromEpochMillis = valuationAt - 2_000L
+                    )
+                )
+            )
+        }
+        MarketPriceObservationRepository(marketDb.marketPriceObservationDao()).save(
+            listOf(
+                MarketPriceObservation(
+                    instrumentId = "asset-1",
+                    listingId = "listing-1",
+                    currency = "EUR",
+                    price = BigDecimal("10"),
+                    observedAtEpochMillis = valuationAt - 5_000L,
+                    receivedAtEpochMillis = valuationAt - 1_000L,
+                    source = "EODHD",
+                    basis = MarketPriceBasis.RAW
+                )
+            )
+        )
     }
 
     private fun capture() = PortfolioRiskSnapshotCapture(

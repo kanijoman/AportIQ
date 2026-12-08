@@ -4,6 +4,7 @@ import com.aportiq.core.data.FxObservationRepository
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.MarketPriceObservationRepository
 import com.aportiq.core.data.PortfolioDao
+import com.aportiq.core.data.PortfolioRepository
 import com.aportiq.core.data.PortfolioValuationSnapshotDao
 import com.aportiq.core.data.PortfolioValuationSnapshotEntity
 import com.aportiq.core.data.PortfolioValuationSnapshotProvenance
@@ -23,7 +24,8 @@ import kotlinx.coroutines.CancellationException
 data class SnapshotCaptureResult(
     val captured: Int,
     val alreadyCaptured: Int,
-    val incomplete: Int
+    val incomplete: Int,
+    val incompleteReasons: List<String> = emptyList()
 )
 
 /**
@@ -40,6 +42,8 @@ class PortfolioRiskSnapshotCapture(
     private val fxObservations: FxObservationRepository,
     private val now: () -> Long = System::currentTimeMillis
 ) {
+    private val portfolioRepository = PortfolioRepository(portfolios)
+
     companion object {
         const val MAX_DATA_AGE_MILLIS = 7L * 24L * 60L * 60L * 1000L
     }
@@ -51,6 +55,7 @@ class PortfolioRiskSnapshotCapture(
         var captured = 0
         var alreadyCaptured = 0
         var incomplete = 0
+        val incompleteReasons = mutableListOf<String>()
 
         val market = marketPrices.observationsAsOf("EODHD", valuationAt, MAX_DATA_AGE_MILLIS)
         // Include locally retained historical FX so past trades/flows can be translated
@@ -75,6 +80,17 @@ class PortfolioRiskSnapshotCapture(
                     maxDataAgeMillis = MAX_DATA_AGE_MILLIS,
                     fxSelectionPolicy = FxRateSelectionPolicy.DEFAULT
                 )
+                performance.positionExposuresBase.map { it.instrumentId }.distinct().forEach { instrumentId ->
+                    requireNotNull(
+                        portfolioRepository.assetClassificationAsOf(
+                            instrumentId = instrumentId,
+                            effectiveAtEpochMillis = valuationAt,
+                            knowledgeAtEpochMillis = valuationAt
+                        )
+                    ) {
+                        "Missing verified point-in-time asset classification for " + instrumentId
+                    }
+                }
                 val payload = PortfolioPerformanceSnapshotCodec.encode(performance)
                 val digest = PortfolioValuationSnapshotProvenance.digest(
                     portfolio.id, valuationAt, ledgerRows, payload
@@ -114,12 +130,13 @@ class PortfolioRiskSnapshotCapture(
                 captured++
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 // Incomplete or stale input sets are deliberately not persisted.
                 incomplete++
+                incompleteReasons += portfolio.id + ": " + failure::class.simpleName.orEmpty() + ": " + failure.message.orEmpty()
             }
         }
-        return SnapshotCaptureResult(captured, alreadyCaptured, incomplete)
+        return SnapshotCaptureResult(captured, alreadyCaptured, incomplete, incompleteReasons)
     }
 
 
