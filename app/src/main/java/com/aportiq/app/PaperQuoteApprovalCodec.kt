@@ -12,6 +12,18 @@ import org.json.JSONObject
 object PaperQuoteApprovalCodec {
     const val SCHEMA_VERSION = 1
 
+    fun matchesPolicy(payload: String?, policy: PaperExecutionPolicy): Boolean {
+        if (payload.isNullOrBlank()) return false
+        return runCatching {
+            val value = JSONObject(payload)
+            value.getInt("schemaVersion") == SCHEMA_VERSION &&
+                value.getLong("maxQuoteAgeMillis") == policy.maxQuoteAgeMillis &&
+                value.getString("slippageBps") == policy.slippageBps.toPlainString() &&
+                value.getString("fixedFee") == policy.fixedFee.toPlainString() &&
+                value.getString("proportionalFeeRate") == policy.proportionalFeeRate.toPlainString()
+        }.getOrDefault(false)
+    }
+
     fun matchesListingMapping(payload: String?, target: PaperQuoteTarget): Boolean {
         if (payload.isNullOrBlank()) return false
         return runCatching {
