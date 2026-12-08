@@ -10,6 +10,10 @@ enum class PreTradeDecisionStatus { APPROVED, REJECTED }
 enum class PreTradeRejectionReason {
     INVALID_EVALUATION_TIME,
     INVALID_SIGNAL,
+    INVALID_MANUAL_INTENT,
+    INVALID_TRADE_INTENT,
+    MANUAL_INTENT_EXPIRED,
+    MANUAL_INTENT_STRATEGY_SCOPE_MISMATCH,
     SIGNAL_EXPIRED,
     SIGNAL_SCOPE_MISMATCH,
     PORTFOLIO_SCOPE_MISMATCH,
@@ -128,8 +132,27 @@ data class PreTradePortfolioState(
     val marketOpen: Boolean
 )
 
+/**
+ * Explicit user-originated trade request. It is not a strategy signal and
+ * carries no invented strategy/evaluation identifiers.
+ */
+data class ManualTradeIntent(
+    val intentId: String,
+    val portfolioId: String,
+    val instrumentId: String,
+    val side: ProposedOrderSide,
+    val createdAtEpochMillis: Long,
+    val validUntilEpochMillis: Long,
+    val referencePrice: BigDecimal,
+    val currency: String,
+    val priceObservedAtEpochMillis: Long,
+    val rationale: String
+)
+
 data class PreTradeEvaluationRequest(
-    val signal: StrategySignal,
+    /** Exactly one of signal or manualIntent must be supplied. */
+    val signal: StrategySignal? = null,
+    val manualIntent: ManualTradeIntent? = null,
     val riskSnapshot: RiskProfileSnapshot,
     val proposal: ProposedOrder,
     val portfolioState: PreTradePortfolioState,
@@ -166,6 +189,23 @@ object PreTradeRiskEvaluator {
     fun evaluate(request: PreTradeEvaluationRequest): PreTradeDecision {
         val reasons = linkedSetOf<PreTradeRejectionReason>()
         val signal = request.signal
+        val manualIntent = request.manualIntent
+        val exactlyOneIntent = (signal == null) xor (manualIntent == null)
+        if (!exactlyOneIntent) reasons += PreTradeRejectionReason.INVALID_TRADE_INTENT
+        val intentPortfolioId = signal?.portfolioId ?: manualIntent?.portfolioId.orEmpty()
+        val intentInstrumentId = signal?.instrumentId ?: manualIntent?.instrumentId.orEmpty()
+        val intentCurrency = signal?.currency ?: manualIntent?.currency.orEmpty()
+        val intentReferencePrice = signal?.referencePrice ?: manualIntent?.referencePrice ?: zero
+        val intentPriceObservedAt = signal?.priceObservedAtEpochMillis
+            ?: manualIntent?.priceObservedAtEpochMillis ?: -1L
+        val intentSide = when {
+            signal != null -> when (signal.action) {
+                SignalAction.BUY -> ProposedOrderSide.BUY
+                SignalAction.SELL -> ProposedOrderSide.SELL
+                SignalAction.HOLD -> null
+            }
+            else -> manualIntent?.side
+        }
         val snapshot = request.riskSnapshot
         val profile = snapshot.profile
         val proposal = request.proposal
@@ -176,10 +216,28 @@ object PreTradeRiskEvaluator {
             reasons += PreTradeRejectionReason.INVALID_EVALUATION_TIME
         }
 
-        try {
-            StrategySignalValidator.validate(signal)
-        } catch (_: IllegalArgumentException) {
-            reasons += PreTradeRejectionReason.INVALID_SIGNAL
+        if (signal != null) {
+            try {
+                StrategySignalValidator.validate(signal)
+            } catch (_: IllegalArgumentException) {
+                reasons += PreTradeRejectionReason.INVALID_SIGNAL
+            }
+        }
+        manualIntent?.let { intent ->
+            if (intent.intentId.isBlank() || intent.portfolioId.isBlank() ||
+                intent.instrumentId.isBlank() || intent.rationale.isBlank() ||
+                intent.createdAtEpochMillis < 0L ||
+                intent.validUntilEpochMillis <= intent.createdAtEpochMillis ||
+                intent.referencePrice <= zero ||
+                !currencyPattern.matches(intent.currency) ||
+                intent.priceObservedAtEpochMillis < 0L ||
+                intent.priceObservedAtEpochMillis > intent.createdAtEpochMillis
+            ) {
+                reasons += PreTradeRejectionReason.INVALID_MANUAL_INTENT
+            }
+            if (intent.createdAtEpochMillis > now) reasons += PreTradeRejectionReason.INVALID_MANUAL_INTENT
+            if (now >= intent.validUntilEpochMillis) reasons += PreTradeRejectionReason.MANUAL_INTENT_EXPIRED
+            if (profile.strategyId != null) reasons += PreTradeRejectionReason.MANUAL_INTENT_STRATEGY_SCOPE_MISMATCH
         }
         try {
             RiskProfileValidator.validate(profile, snapshot.guardrails)
@@ -187,27 +245,18 @@ object PreTradeRiskEvaluator {
             reasons += PreTradeRejectionReason.INVALID_SIGNAL
         }
 
-        if (signal.generatedAtEpochMillis > now) {
-            reasons += PreTradeRejectionReason.INVALID_SIGNAL
+        if (signal != null) {
+            if (signal.generatedAtEpochMillis > now) reasons += PreTradeRejectionReason.INVALID_SIGNAL
+            if (now >= signal.validUntilEpochMillis) reasons += PreTradeRejectionReason.SIGNAL_EXPIRED
+            if (profile.strategyId != null && signal.strategyId != profile.strategyId) {
+                reasons += PreTradeRejectionReason.SIGNAL_SCOPE_MISMATCH
+            }
+            if (signal.action == SignalAction.HOLD) reasons += PreTradeRejectionReason.UNSUPPORTED_SIGNAL_ACTION
         }
-        if (now >= signal.validUntilEpochMillis) {
-            reasons += PreTradeRejectionReason.SIGNAL_EXPIRED
-        }
-        if (signal.portfolioId != profile.portfolioId ||
-            (profile.strategyId != null && signal.strategyId != profile.strategyId) ||
-            signal.instrumentId != proposal.instrumentId
-        ) {
+        if (intentPortfolioId != profile.portfolioId || intentInstrumentId != proposal.instrumentId) {
             reasons += PreTradeRejectionReason.SIGNAL_SCOPE_MISMATCH
         }
-        if (signal.action == SignalAction.HOLD) {
-            reasons += PreTradeRejectionReason.UNSUPPORTED_SIGNAL_ACTION
-        }
-        val expectedSide = when (signal.action) {
-            SignalAction.BUY -> ProposedOrderSide.BUY
-            SignalAction.SELL -> ProposedOrderSide.SELL
-            SignalAction.HOLD -> null
-        }
-        if (expectedSide != null && proposal.side != expectedSide) {
+        if (intentSide != null && proposal.side != intentSide) {
             reasons += PreTradeRejectionReason.SIGNAL_SIDE_MISMATCH
         }
 
@@ -249,7 +298,7 @@ object PreTradeRiskEvaluator {
         }
 
         if (profile.baseCurrency != state.baseCurrency ||
-            proposal.currency != signal.currency
+            proposal.currency != intentCurrency
         ) {
             reasons += PreTradeRejectionReason.CURRENCY_MISMATCH
         }
@@ -318,8 +367,8 @@ object PreTradeRiskEvaluator {
         ) {
             reasons += PreTradeRejectionReason.STALE_MARKET_DATA
         }
-        if (isTimestampValid(signal.priceObservedAtEpochMillis, now) &&
-            now - signal.priceObservedAtEpochMillis > maxAge
+        if (isTimestampValid(intentPriceObservedAt, now) &&
+            now - intentPriceObservedAt > maxAge
         ) {
             reasons += PreTradeRejectionReason.STALE_MARKET_DATA
         }
@@ -333,8 +382,8 @@ object PreTradeRiskEvaluator {
             profile.maxPriceDeviationBps,
             snapshot.guardrails.maxPriceDeviationBps
         )
-        if (state.latestMarketPrice > zero && signal.referencePrice > zero &&
-            exceedsDeviation(state.latestMarketPrice, signal.referencePrice, maxDeviation)
+        if (state.latestMarketPrice > zero && intentReferencePrice > zero &&
+            exceedsDeviation(state.latestMarketPrice, intentReferencePrice, maxDeviation)
         ) {
             reasons += PreTradeRejectionReason.PRICE_DEVIATION_EXCEEDED
         }
