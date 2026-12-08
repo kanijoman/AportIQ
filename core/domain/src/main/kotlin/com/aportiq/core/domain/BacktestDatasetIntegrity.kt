@@ -21,9 +21,9 @@ object BacktestDatasetIntegrity {
         )
         return buildString {
             append(when {
-                memberships.isNotEmpty() -> "aportiq-backtest-dataset-v3\\n"
-                actions.isNotEmpty() -> "aportiq-backtest-dataset-v2\\n"
-                else -> "aportiq-backtest-dataset-v1\\n"
+                memberships.isNotEmpty() -> "aportiq-backtest-dataset-v3\n"
+                actions.isNotEmpty() -> "aportiq-backtest-dataset-v2\n"
+                else -> "aportiq-backtest-dataset-v1\n"
             })
             append(header)
             if (memberships.isNotEmpty()) {
@@ -33,12 +33,12 @@ object BacktestDatasetIntegrity {
                     manifest.universeCoverageEndExclusiveEpochMillis.toString()
                 ).forEach { append(encode(it)) }
             }
-            append('\\n')
+            append('\n')
             bars.forEach { bar ->
                 listOf(bar.instrumentId, bar.listingId, bar.currency, bar.openAtEpochMillis.toString(),
                     bar.availableAtEpochMillis.toString(), decimal(bar.openPrice),
                     decimal(bar.availableQuantity)).forEach { append(encode(it)) }
-                append('\\n')
+                append('\n')
             }
             actions.forEach { action ->
                 val fields = when (action) {
@@ -55,7 +55,7 @@ object BacktestDatasetIntegrity {
                         decimal(action.settlementPrice))
                 }
                 fields.forEach { append(encode(it)) }
-                append('\\n')
+                append('\n')
             }
             memberships.forEach { membership ->
                 listOf(
@@ -64,7 +64,7 @@ object BacktestDatasetIntegrity {
                     membership.validUntilEpochMillis?.toString().orEmpty(),
                     membership.availableAtEpochMillis.toString()
                 ).forEach { append(encode(it)) }
-                append('\\n')
+                append('\n')
             }
         }
     }
