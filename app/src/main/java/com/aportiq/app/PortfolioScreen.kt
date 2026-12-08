@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.aportiq.core.data.BrokerAccountEntity
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.PortfolioEntity
@@ -22,6 +23,9 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
             val screenState by portfolioViewModel.screenState.collectAsState()
             MaterialTheme {
                 var name by remember { mutableStateOf("") }
+                var eodhdToken by remember { mutableStateOf("") }
+                var eodhdProviderSymbol by remember { mutableStateOf("") }
+                var eodhdProviderExchange by remember { mutableStateOf("") }
                 var currency by remember { mutableStateOf("EUR") }
                 val portfolios = screenState.portfolios
                 val selected = screenState.selectedPortfolio
@@ -78,6 +82,32 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
 
                         if (selected != null) {
                             HorizontalDivider()
+                            Text("Datos de mercado EODHD", style = MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(
+                                value = eodhdToken,
+                                onValueChange = { eodhdToken = it },
+                                label = { Text(if (screenState.eodhdTokenConfigured) "Actualizar token EODHD" else "Token API EODHD") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        portfolioViewModel.saveEodhdToken(eodhdToken)
+                                        eodhdToken = ""
+                                    },
+                                    enabled = eodhdToken.isNotBlank()
+                                ) { Text("Guardar token cifrado") }
+                                Button(
+                                    onClick = portfolioViewModel::syncEodhdPrices,
+                                    enabled = screenState.eodhdTokenConfigured && !screenState.eodhdSyncInProgress
+                                ) {
+                                    Text(if (screenState.eodhdSyncInProgress) "Sincronizando…" else "Sincronizar cierres EOD")
+                                }
+                            }
+                            Text(screenState.marketDataStatus, style = MaterialTheme.typography.bodySmall)
+
                             Text("Cuentas de la cartera", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(accountName, { accountName = it }, label = { Text("Nueva cuenta manual") }, modifier = Modifier.fillMaxWidth())
                             Button(onClick = {
@@ -155,6 +185,36 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                     listingTimezone.isNotBlank() && listingCalendar.isNotBlank() &&
                                     (selectedInstrumentId != null || instrumentName.isNotBlank() && instrumentType.isNotBlank())
                             ) { Text(if (selectedInstrumentId == null) "Crear instrumento y listing" else "Añadir listing") }
+
+                            if (selectedListingId != null) {
+                                HorizontalDivider()
+                                Text("Mapping de proveedor EODHD", style = MaterialTheme.typography.titleSmall)
+                                Text("Introduce el símbolo y código de exchange exactos de EODHD. Al confirmar, el mapping queda marcado como verificado por el usuario.")
+                                OutlinedTextField(
+                                    value = eodhdProviderSymbol,
+                                    onValueChange = { eodhdProviderSymbol = it.trim() },
+                                    label = { Text("Símbolo EODHD (p. ej. AAPL.US)") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = eodhdProviderExchange,
+                                    onValueChange = { eodhdProviderExchange = it.uppercase() },
+                                    label = { Text("Exchange EODHD (p. ej. US)") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(
+                                    onClick = {
+                                        portfolioViewModel.registerEodhdMapping(
+                                            selectedListingId,
+                                            eodhdProviderSymbol,
+                                            eodhdProviderExchange
+                                        )
+                                        eodhdProviderSymbol = ""
+                                        eodhdProviderExchange = ""
+                                    },
+                                    enabled = eodhdProviderSymbol.isNotBlank() && eodhdProviderExchange.isNotBlank()
+                                ) { Text("Confirmar mapping EODHD") }
+                            }
 
                             Text("Registrar operación · ${selected!!.name}", style = MaterialTheme.typography.titleMedium)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -256,6 +316,8 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                 selectedAccountId = screenState.selectedAccountId,
                                 onSelectAccount = portfolioViewModel::selectAccountFilter
                             )
+                            Text("Valoración de mercado", style = MaterialTheme.typography.titleMedium)
+                            Text(screenState.marketValuationSummary, style = MaterialTheme.typography.bodyMedium)
                             correctableTransfers.forEach { (originalOut, originalIn) ->
                                 val sourceName = brokerAccounts.firstOrNull { it.id == originalOut.brokerAccountId }?.displayName ?: "origen"
                                 val targetName = brokerAccounts.firstOrNull { it.id == originalIn.brokerAccountId }?.displayName ?: "destino"
