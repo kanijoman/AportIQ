@@ -71,6 +71,13 @@ class PaperQuoteApprovalCodecTest {
     }
 
     @Test
+    fun verifiesOriginalCostPolicyBeforeProcessingRestingOrders() {
+        val payload = PaperQuoteApprovalCodec.encode(target, quote(), policy)
+        assertTrue(PaperQuoteApprovalCodec.matchesPolicy(payload, policy))
+        assertFalse(PaperQuoteApprovalCodec.matchesPolicy(payload, policy.copy(fixedFee = BigDecimal("0.75"))))
+    }
+
+    @Test
     fun validatesPersistedProviderMappingBeforeProcessingRestingOrders() {
         val payload = PaperQuoteApprovalCodec.encode(target, quote(), policy)
         assertTrue(PaperQuoteApprovalCodec.matchesListingMapping(payload, target))
