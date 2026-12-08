@@ -240,28 +240,9 @@ interface PortfolioDao {
     /** Inserts both transfer legs together; no single-leg transfer can be persisted. */
     @Transaction
     suspend fun appendValidatedTransfer(outgoing: LedgerEventEntity, incoming: LedgerEventEntity) {
-        require(outgoing.id.isNotBlank() && incoming.id.isNotBlank() && outgoing.id != incoming.id) {
-            "Transfer legs require distinct event IDs"
-        }
-        require(outgoing.portfolioId == incoming.portfolioId) { "Transfer legs must belong to the same portfolio" }
-        require(outgoing.type == LedgerType.TRANSFER_OUT.name && incoming.type == LedgerType.TRANSFER_IN.name) {
-            "Transfer requires one TRANSFER_OUT and one TRANSFER_IN leg"
-        }
+        LedgerTransferPairValidator.validate(outgoing, incoming)
         validateNewEvent(outgoing, allowTransfer = true)
         validateNewEvent(incoming, allowTransfer = true)
-        require(outgoing.transferId != null && outgoing.transferId == incoming.transferId) {
-            "Transfer legs must share a transfer ID"
-        }
-        require(outgoing.brokerAccountId != incoming.brokerAccountId) { "Transfer accounts must be different" }
-        require(outgoing.currency == incoming.currency) { "Transfer currencies must match" }
-        require(outgoing.occurredAtEpochMillis == incoming.occurredAtEpochMillis) { "Transfer timestamps must match" }
-        require(BigDecimal(outgoing.cashAmount).compareTo(BigDecimal(incoming.cashAmount).negate()) == 0) {
-            "Transfer amounts must be equal and opposite"
-        }
-        require(outgoing.reversesEventId == null && incoming.reversesEventId == null &&
-            outgoing.reversesTransferId == null && incoming.reversesTransferId == null) {
-            "Use the paired transfer correction operation for corrections"
-        }
         require(getLedgerEvent(outgoing.id) == null && getLedgerEvent(incoming.id) == null) {
             "Duplicate ledger event ID"
         }
@@ -278,41 +259,13 @@ interface PortfolioDao {
         outgoing: LedgerEventEntity,
         incoming: LedgerEventEntity
     ) {
-        require(originalTransferId.isNotBlank()) { "Original transfer ID is required" }
-        require(outgoing.reversesTransferId == originalTransferId &&
-            incoming.reversesTransferId == originalTransferId) {
-            "Both correction legs must reference the original transfer"
-        }
-        require(outgoing.transferId != originalTransferId && incoming.transferId != originalTransferId) {
-            "Correction must have its own transfer ID"
-        }
-        require(outgoing.reversesEventId == null && incoming.reversesEventId == null) {
-            "Transfer legs cannot use individual event reversals"
-        }
-        require(outgoing.id.isNotBlank() && incoming.id.isNotBlank() && outgoing.id != incoming.id) {
-            "Correction legs require distinct event IDs"
-        }
-        require(outgoing.portfolioId == incoming.portfolioId) {
-            "Correction legs must belong to the same portfolio"
-        }
-        require(outgoing.type == LedgerType.TRANSFER_OUT.name && incoming.type == LedgerType.TRANSFER_IN.name) {
-            "Correction requires one TRANSFER_OUT and one TRANSFER_IN leg"
-        }
+        LedgerTransferPairValidator.validate(
+            outgoing,
+            incoming,
+            correctionOfTransferId = originalTransferId
+        )
         validateNewEvent(outgoing, allowTransfer = true)
         validateNewEvent(incoming, allowTransfer = true)
-        require(outgoing.transferId != null && outgoing.transferId == incoming.transferId) {
-            "Correction legs must share a new transfer ID"
-        }
-        require(outgoing.brokerAccountId != incoming.brokerAccountId) {
-            "Correction accounts must be different"
-        }
-        require(outgoing.currency == incoming.currency) { "Correction currencies must match" }
-        require(outgoing.occurredAtEpochMillis == incoming.occurredAtEpochMillis) {
-            "Correction timestamps must match"
-        }
-        require(BigDecimal(outgoing.cashAmount).compareTo(BigDecimal(incoming.cashAmount).negate()) == 0) {
-            "Correction amounts must be equal and opposite"
-        }
         require(getLedgerEvent(outgoing.id) == null && getLedgerEvent(incoming.id) == null) {
             "Duplicate correction event ID"
         }
