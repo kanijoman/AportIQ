@@ -660,7 +660,7 @@ object BacktestExecutionEngine {
                 total.add(position.costBasisBase, mc)
             }
             val unrealized = marketValue.subtract(costBasis, mc)
-            val equity = cash.add(marketValue, mc).add(dividendReceivablesBase, mc)
+            val equity = cash.add(marketValue).add(dividendReceivablesBase)
             return BacktestEquityPoint(
                 timestampEpochMillis = timestamp,
                 cashBase = cash,
@@ -756,7 +756,7 @@ object BacktestExecutionEngine {
         val unrealizedPnl = marketValue.subtract(
             positions.values.fold(BigDecimal.ZERO) { total, position -> total.add(position.costBasisBase, mc) }, mc
         )
-        val endingEquity = cash.add(marketValue, mc).add(dividendReceivablesBase, mc)
+        val endingEquity = cash.add(marketValue).add(dividendReceivablesBase)
         val totalPnl = endingEquity.subtract(request.initialCash, mc)
 
         return BacktestRunResult(
