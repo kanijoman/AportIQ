@@ -15,6 +15,18 @@ class ExecutionAuditRepository(private val dao: PortfolioDao) {
         return dao.appendExecutionAuditEvent(event.toEntity())
     }
 
+    /**
+     * Allocates the next portfolio sequence and appends the event. Room still
+     * verifies the sequence inside its transaction, so concurrent writers fail
+     * closed rather than creating duplicate or out-of-order positions.
+     */
+    suspend fun appendNext(event: ExecutionAuditEvent): ExecutionAuditEvent {
+        val nextSequence = (dao.latestExecutionAuditSequence(event.portfolioId) ?: 0L) + 1L
+        val sequenced = event.copy(sequenceNumber = nextSequence)
+        append(sequenced)
+        return sequenced
+    }
+
     suspend fun eventsForPortfolio(portfolioId: String): List<ExecutionAuditEvent> {
         require(portfolioId.isNotBlank()) { "Portfolio ID is required" }
         return dao.getExecutionAuditEventsForPortfolio(portfolioId).map { it.toDomain() }
