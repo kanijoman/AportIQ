@@ -41,7 +41,7 @@ object BacktestExperimentPayloadCodec {
     }
 
     fun encodeResult(result: BacktestRunResult): String = buildString {
-        append("aportiq-backtest-result-v7\n")
+        append("aportiq-backtest-result-v8\n")
         append(record("header", listOf(
             result.runId, result.datasetFingerprint, decimal(result.endingCash),
             decimal(result.totalCostsBase), decimal(result.realizedPnlBase),
@@ -71,7 +71,8 @@ object BacktestExperimentPayloadCodec {
             append(record("equity", listOf(
                 point.timestampEpochMillis.toString(), decimal(point.cashBase),
                 decimal(point.marketValueBase), decimal(point.dividendReceivablesBase),
-                decimal(point.equityBase), decimal(point.realizedPnlBase), decimal(point.unrealizedPnlBase)
+                decimal(point.equityBase), decimal(point.realizedPnlBase), decimal(point.unrealizedPnlBase),
+                point.sourceTimestampEpochMillis.toString(), point.carriedForward.toString()
             )))
         }
         result.unfilledIntentIds.sorted().forEach { append(record("unfilled", listOf(it))) }

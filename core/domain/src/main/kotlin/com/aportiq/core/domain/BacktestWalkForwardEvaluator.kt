@@ -34,10 +34,23 @@ data class BacktestWalkForwardFoldResult(
     val benchmarkComparison: BenchmarkComparisonResult
 )
 
+data class BacktestWalkForwardSummary(
+    val meanPortfolioTwr: BigDecimal,
+    val medianPortfolioTwr: BigDecimal,
+    val meanBenchmarkReturn: BigDecimal,
+    val meanExcessReturn: BigDecimal,
+    val portfolioTwrSampleStdDev: Double,
+    val foldCount: Int,
+    val testWindowsContiguous: Boolean,
+    val gapCount: Int,
+    val totalOosDurationMillis: Long
+)
+
 data class BacktestWalkForwardEvaluationResult(
     val folds: List<BacktestWalkForwardFoldResult>,
     val universeBasis: BacktestUniverseBasis,
-    val survivorshipBiasRisk: Boolean
+    val survivorshipBiasRisk: Boolean,
+    val summary: BacktestWalkForwardSummary
 )
 
 /**
@@ -145,10 +158,54 @@ object BacktestWalkForwardEvaluator {
             BacktestWalkForwardFoldResult(fold, runResult, comparison)
         }
 
+        val portfolioReturns = results.map { it.benchmarkComparison.portfolioTwr }
+        val benchmarkReturns = results.map { it.benchmarkComparison.benchmarkReturn }
+        val excessReturns = results.map { it.benchmarkComparison.excessReturn }
+        fun mean(values: List<BigDecimal>): BigDecimal =
+            values.fold(BigDecimal.ZERO) { total, value -> total.add(value) }
+                .divide(BigDecimal.valueOf(values.size.toLong()), java.math.MathContext.DECIMAL128)
+        val sortedPortfolioReturns = portfolioReturns.sorted()
+        val medianPortfolioReturn = if (sortedPortfolioReturns.size % 2 == 1) {
+            sortedPortfolioReturns[sortedPortfolioReturns.size / 2]
+        } else {
+            sortedPortfolioReturns[sortedPortfolioReturns.size / 2 - 1]
+                .add(sortedPortfolioReturns[sortedPortfolioReturns.size / 2])
+                .divide(BigDecimal("2"), java.math.MathContext.DECIMAL128)
+        }
+        val meanPortfolioReturn = mean(portfolioReturns)
+        val sampleStdDev = if (portfolioReturns.size > 1) {
+            val variance = portfolioReturns.sumOf {
+                val difference = it.toDouble() - meanPortfolioReturn.toDouble()
+                difference * difference
+            } / (portfolioReturns.size - 1)
+            kotlin.math.sqrt(variance)
+        } else 0.0
+        val adjacentWindows = folds.zipWithNext()
+        val gapCount = adjacentWindows.count { (previous, next) ->
+            previous.test.endExclusive < next.test.startInclusive
+        }
+        require(adjacentWindows.none { (previous, next) ->
+            previous.test.endExclusive > next.test.startInclusive
+        }) { "Walk-forward OOS test windows cannot overlap" }
+        val summary = BacktestWalkForwardSummary(
+            meanPortfolioTwr = meanPortfolioReturn,
+            medianPortfolioTwr = medianPortfolioReturn,
+            meanBenchmarkReturn = mean(benchmarkReturns),
+            meanExcessReturn = mean(excessReturns),
+            portfolioTwrSampleStdDev = sampleStdDev,
+            foldCount = results.size,
+            testWindowsContiguous = gapCount == 0 && adjacentWindows.all { (previous, next) ->
+                previous.test.endExclusive == next.test.startInclusive
+            },
+            gapCount = gapCount,
+            totalOosDurationMillis = folds.sumOf { it.test.endExclusive - it.test.startInclusive }
+        )
+
         return BacktestWalkForwardEvaluationResult(
             folds = results,
             universeBasis = dataset.manifest.universeBasis,
-            survivorshipBiasRisk = false
+            survivorshipBiasRisk = false,
+            summary = summary
         )
     }
 }

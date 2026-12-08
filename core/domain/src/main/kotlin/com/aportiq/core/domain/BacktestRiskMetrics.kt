@@ -10,10 +10,16 @@ data class BacktestEquityPoint(
     val dividendReceivablesBase: BigDecimal,
     val equityBase: BigDecimal,
     val realizedPnlBase: BigDecimal,
-    val unrealizedPnlBase: BigDecimal
+    val unrealizedPnlBase: BigDecimal,
+    val sourceTimestampEpochMillis: Long = timestampEpochMillis,
+    val carriedForward: Boolean = false
 ) {
     init {
-        require(timestampEpochMillis >= 0L)
+        require(timestampEpochMillis >= 0L && sourceTimestampEpochMillis >= 0L &&
+            sourceTimestampEpochMillis <= timestampEpochMillis)
+        require(carriedForward == (sourceTimestampEpochMillis < timestampEpochMillis)) {
+            "Carried-forward flag must reflect the original observation timestamp"
+        }
         require(cashBase.signum() >= 0 && marketValueBase.signum() >= 0 &&
             dividendReceivablesBase.signum() >= 0 && equityBase.signum() >= 0)
         require(equityBase.compareTo(cashBase.add(marketValueBase).add(dividendReceivablesBase)) == 0) {

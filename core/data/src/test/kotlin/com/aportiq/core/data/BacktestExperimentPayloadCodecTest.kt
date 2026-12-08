@@ -64,17 +64,30 @@ class BacktestExperimentPayloadCodecTest {
                     equityBase = BigDecimal("1202.5"),
                     realizedPnlBase = BigDecimal("12.5"),
                     unrealizedPnlBase = BigDecimal.ZERO
+                ),
+                BacktestEquityPoint(
+                    timestampEpochMillis = 200L,
+                    cashBase = BigDecimal("900"),
+                    marketValueBase = BigDecimal("300"),
+                    dividendReceivablesBase = BigDecimal.ZERO,
+                    equityBase = BigDecimal("1200"),
+                    realizedPnlBase = BigDecimal("12.5"),
+                    unrealizedPnlBase = BigDecimal("-2.5"),
+                    sourceTimestampEpochMillis = 100L,
+                    carriedForward = true
                 )
             )
         )
 
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v7\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v8\n"))
         assertEquals(true, encoded.contains("position"))
         assertEquals(true, encoded.contains("12.5"))
         assertEquals(true, encoded.contains("302.5"))
         assertEquals(true, encoded.contains("equity"))
         assertEquals(true, encoded.contains("1202.5"))
+        assertEquals(true, encoded.contains("200"))
+        assertEquals(true, encoded.contains("true"))
     }
 
 
@@ -119,7 +132,7 @@ class BacktestExperimentPayloadCodecTest {
             )
         )
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v7\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v8\n"))
         assertEquals(true, encoded.contains("corporate-action"))
         assertEquals(true, encoded.contains("dividend-1"))
         assertEquals(true, encoded.contains("5000"))
