@@ -89,6 +89,9 @@ object PortfolioRiskReportBuilder {
             }
             snapshot.marketDataUsed.forEach { price ->
                 require(price.basis == MarketPriceBasis.RAW) { "Risk valuation requires RAW market prices" }
+                require(price.observedAtEpochMillis >= 0L &&
+                    price.receivedAtEpochMillis >= price.observedAtEpochMillis
+                ) { "Market observation receipt timestamp is invalid" }
                 require(price.observedAtEpochMillis <= snapshot.valuationAtEpochMillis &&
                     price.receivedAtEpochMillis <= snapshot.valuationAtEpochMillis
                 ) { "Market observation was not known at valuation time" }
