@@ -23,8 +23,8 @@ internal class UrlConnectionTextHttpClient(
         suspendCancellableCoroutine { continuation ->
             var connection: HttpURLConnection? = null
             try {
-                connection = URL(url).openConnection() as HttpURLConnection
-                val activeConnection = connection
+                val activeConnection = URL(url).openConnection() as HttpURLConnection
+                connection = activeConnection
                 continuation.invokeOnCancellation { activeConnection.disconnect() }
 
                 activeConnection.requestMethod = "GET"
