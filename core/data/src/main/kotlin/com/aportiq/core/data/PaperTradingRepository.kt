@@ -165,6 +165,7 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         proposalId: String,
         broker: BrokerPort,
         request: BrokerOrderRequest,
+        listingId: String,
         currentQuotePayload: String,
         encodeRequest: (BrokerOrderRequest) -> String,
         encodeOrder: (BrokerOrder) -> String,
@@ -174,6 +175,7 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
             ?: throw IllegalArgumentException("Unknown proposal")
         validateApprovedRequest(proposalId, encodeRequest(request))
         validateApprovedQuote(proposalId, currentQuotePayload)
+        require(listingId == proposal.listingId) { "Quote listing does not match the approved proposal" }
         require(request.accountId == proposal.brokerAccountId &&
             request.instrumentId == proposal.instrumentId
         ) { "Order request does not match the approved proposal" }
