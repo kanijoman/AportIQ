@@ -314,6 +314,56 @@ object BacktestExecutionEngine {
             )
         }
 
+        val valuations = positions.values.sortedWith(
+            compareBy<BacktestPosition> { it.instrumentId }.thenBy { it.listingId }
+        ).map { position ->
+            val lastPrice = dataset.bars.asSequence()
+                .filter {
+                    it.instrumentId == position.instrumentId && it.listingId == position.listingId &&
+                        it.currency == position.currency && it.openAtEpochMillis <= request.endAtEpochMillis &&
+                        it.availableAtEpochMillis <= request.endAtEpochMillis
+                }
+                .maxByOrNull(BacktestPriceBar::openAtEpochMillis)
+                ?: throw IllegalArgumentException(
+                    "No point-in-time closing valuation price for ${position.instrumentId}/${position.listingId}"
+                )
+            require(request.endAtEpochMillis - lastPrice.openAtEpochMillis <= request.maxValuationPriceAgeMillis) {
+                "Closing valuation price is stale for ${position.instrumentId}/${position.listingId}"
+            }
+            val valuationFx = if (position.currency == request.baseCurrency) {
+                BigDecimal.ONE
+            } else {
+                request.fxRates.asSequence()
+                    .filter {
+                        it.baseCurrency == request.baseCurrency && it.quoteCurrency == position.currency &&
+                            it.observedAtEpochMillis <= request.endAtEpochMillis &&
+                            it.availableAtEpochMillis <= request.endAtEpochMillis
+                    }
+                    .maxByOrNull(BacktestFxRate::observedAtEpochMillis)?.rate
+                    ?: throw IllegalArgumentException(
+                        "No point-in-time closing FX rate for ${position.currency}/${request.baseCurrency}"
+                    )
+            }
+            BacktestPositionValuation(
+                instrumentId = position.instrumentId,
+                listingId = position.listingId,
+                currency = position.currency,
+                quantity = position.quantity,
+                price = lastPrice.openPrice,
+                priceAtEpochMillis = lastPrice.openAtEpochMillis,
+                fxRate = valuationFx,
+                marketValueBase = position.quantity.multiply(lastPrice.openPrice, mc).multiply(valuationFx, mc)
+            )
+        }
+        val marketValue = valuations.fold(BigDecimal.ZERO) { total, valuation ->
+            total.add(valuation.marketValueBase, mc)
+        }
+        val unrealizedPnl = marketValue.subtract(
+            positions.values.fold(BigDecimal.ZERO) { total, position -> total.add(position.costBasisBase, mc) }, mc
+        )
+        val endingEquity = cash.add(marketValue, mc)
+        val totalPnl = endingEquity.subtract(request.initialCash, mc)
+
         return BacktestRunResult(
             runId = request.runId,
             datasetFingerprint = dataset.manifest.contentFingerprint,

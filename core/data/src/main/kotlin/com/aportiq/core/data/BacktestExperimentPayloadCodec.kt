@@ -10,7 +10,7 @@ import java.math.BigDecimal
  */
 object BacktestExperimentPayloadCodec {
     fun encodeRequest(request: BacktestRunRequest): String = buildString {
-        append("aportiq-backtest-request-v1\n")
+        append("aportiq-backtest-request-v2\n")
         append(record("header", listOf(
             request.runId, request.baseCurrency, request.startAtEpochMillis.toString(),
             request.endAtEpochMillis.toString(), decimal(request.initialCash),\n            request.maxValuationPriceAgeMillis.toString()
@@ -39,7 +39,7 @@ object BacktestExperimentPayloadCodec {
     }
 
     fun encodeResult(result: BacktestRunResult): String = buildString {
-        append("aportiq-backtest-result-v2\n")
+        append("aportiq-backtest-result-v3\n")
         append(record("header", listOf(
             result.runId, result.datasetFingerprint, decimal(result.endingCash),
             decimal(result.totalCostsBase), decimal(result.realizedPnlBase),\n            decimal(result.unrealizedPnlBase), decimal(result.endingEquityBase), decimal(result.totalPnlBase)
