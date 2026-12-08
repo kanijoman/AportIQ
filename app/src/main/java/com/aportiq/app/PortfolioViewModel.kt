@@ -223,6 +223,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectPortfolio(portfolio: PortfolioEntity?) {
+        lastPaperQuoteListingId = null
+        paperQuoteSource.clearAll()
         mutableScreenState.value = mutableScreenState.value.selectingPortfolio(portfolio)
         if (portfolio == null) return
         viewModelScope.launch {
