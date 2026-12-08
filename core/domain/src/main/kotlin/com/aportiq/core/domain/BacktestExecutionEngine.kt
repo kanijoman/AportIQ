@@ -4,6 +4,27 @@ import java.math.BigDecimal
 import java.math.MathContext
 
 enum class BacktestPriceBasis { RAW_OPEN }
+enum class BacktestUniverseBasis { POINT_IN_TIME_MEMBERSHIP, CURRENT_CONSTITUENTS, STATIC_UNVERIFIED }
+
+data class BacktestUniverseMembership(
+    val membershipId: String,
+    val instrumentId: String,
+    val listingId: String,
+    val validFromEpochMillis: Long,
+    val validUntilEpochMillis: Long?,
+    val availableAtEpochMillis: Long
+) {
+    init {
+        require(membershipId.isNotBlank() && instrumentId.isNotBlank() && listingId.isNotBlank())
+        require(validFromEpochMillis >= 0L && availableAtEpochMillis >= 0L)
+        require(validUntilEpochMillis == null || validUntilEpochMillis > validFromEpochMillis)
+    }
+
+    fun isActiveAndKnownAt(timestamp: Long): Boolean =
+        timestamp >= validFromEpochMillis &&
+            (validUntilEpochMillis == null || timestamp < validUntilEpochMillis) &&
+            availableAtEpochMillis <= timestamp
+}
 
 data class BacktestDatasetManifest(
     val datasetId: String,
@@ -13,16 +34,33 @@ data class BacktestDatasetManifest(
     val capturedAtEpochMillis: Long,
     val priceBasis: BacktestPriceBasis,
     /** Stable fingerprint supplied by the immutable dataset publisher. */
-    val contentFingerprint: String
+    val contentFingerprint: String,
+    val universeBasis: BacktestUniverseBasis = BacktestUniverseBasis.STATIC_UNVERIFIED,
+    val universeCoverageStartAtEpochMillis: Long? = null,
+    /** Exclusive end of complete point-in-time universe history. */
+    val universeCoverageEndExclusiveEpochMillis: Long? = null
 ) {
     init {
         require(datasetId.isNotBlank() && version.isNotBlank()) { "Dataset identity and version are required" }
         require(providerId.isNotBlank() && universeVersion.isNotBlank()) { "Dataset provenance is required" }
         require(capturedAtEpochMillis >= 0L) { "Dataset capture timestamp is invalid" }
         require(contentFingerprint.isNotBlank()) { "Dataset content fingerprint is required" }
+        require((universeCoverageStartAtEpochMillis == null) == (universeCoverageEndExclusiveEpochMillis == null)) {
+            "Universe coverage start and end must be provided together"
+        }
+        if (universeCoverageStartAtEpochMillis != null && universeCoverageEndExclusiveEpochMillis != null) {
+            require(universeCoverageStartAtEpochMillis >= 0L &&
+                universeCoverageEndExclusiveEpochMillis > universeCoverageStartAtEpochMillis) {
+                "Universe coverage window is invalid"
+            }
+        }
+        if (universeBasis == BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP) {
+            require(universeCoverageStartAtEpochMillis != null && universeCoverageEndExclusiveEpochMillis != null) {
+                "Point-in-time universe basis requires explicit coverage boundaries"
+            }
+        }
     }
 }
-
 data class BacktestPriceBar(
     val instrumentId: String,
     val listingId: String,
@@ -64,14 +102,37 @@ data class BacktestCashDividend(
         require(actionId.isNotBlank() && instrumentId.isNotBlank() && listingId.isNotBlank())
         require(currency.matches(Regex("[A-Z]{3}")))
         require(effectiveAtEpochMillis >= 0L && availableAtEpochMillis >= 0L)
+        require(payableAtEpochMillis >= effectiveAtEpochMillis) {
+            "Dividend payment cannot precede its ex-date"
+        }
         require(amountPerShare.signum() > 0)
     }
 }
+
+data class BacktestDelistingSettlement(
+    override val actionId: String,
+    override val instrumentId: String,
+    override val listingId: String,
+    override val currency: String,
+    override val effectiveAtEpochMillis: Long,
+    override val availableAtEpochMillis: Long,
+    val settlementPrice: BigDecimal
+) : BacktestCorporateAction {
+    init {
+        require(actionId.isNotBlank() && instrumentId.isNotBlank() && listingId.isNotBlank())
+        require(currency.matches(Regex("[A-Z]{3}")))
+        require(effectiveAtEpochMillis >= 0L && availableAtEpochMillis >= 0L)
+        require(settlementPrice.signum() > 0)
+    }
+}
+
 data class BacktestDataset(
     val manifest: BacktestDatasetManifest,
     val bars: List<BacktestPriceBar>,
-    val corporateActions: List<BacktestCorporateAction> = emptyList()
+    val corporateActions: List<BacktestCorporateAction> = emptyList(),
+    val universeMembership: List<BacktestUniverseMembership> = emptyList()
 )
+
 
 enum class BacktestSide { BUY, SELL }
 
