@@ -43,6 +43,8 @@ object PaperBrokerStateCodec {
             .put("orderSessionCloses", encodeLongMap(snapshot.orderSessionCloses))
             .put("buyReservationPrices", encodeDecimalMap(snapshot.buyReservationPrices))
             .put("latestQuoteTimestamps", encodeLongMap(snapshot.latestQuoteTimestamps))
+            .put("latestBidQuoteTimestamps", encodeLongMap(snapshot.latestBidQuoteTimestamps))
+            .put("latestAskQuoteTimestamps", encodeLongMap(snapshot.latestAskQuoteTimestamps))
             .put("quoteLiquidity", JSONArray().apply {
                 snapshot.quoteLiquidity.forEach { quote ->
                     put(JSONObject()
@@ -51,7 +53,10 @@ object PaperBrokerStateCodec {
                         .put("currency", quote.currency)
                         .put("observedAtEpochMillis", quote.observedAtEpochMillis)
                         .put("bidRemaining", quote.bidRemaining.toPlainString())
-                        .put("askRemaining", quote.askRemaining.toPlainString()))
+                        .put("askRemaining", quote.askRemaining.toPlainString())
+                        .put("bidObservedAtEpochMillis", quote.bidObservedAtEpochMillis)
+                        .put("askObservedAtEpochMillis", quote.askObservedAtEpochMillis)
+                        .put("source", quote.source))
                 }
             })
         return root.toString()
@@ -97,11 +102,16 @@ object PaperBrokerStateCodec {
                         quote.getString("currency"),
                         quote.getLong("observedAtEpochMillis"),
                         quote.decimal("bidRemaining"),
-                        quote.decimal("askRemaining")
+                        quote.decimal("askRemaining"),
+                        quote.optLong("bidObservedAtEpochMillis", quote.getLong("observedAtEpochMillis")),
+                        quote.optLong("askObservedAtEpochMillis", quote.getLong("observedAtEpochMillis")),
+                        quote.optString("source", "UNSPECIFIED")
                     )
                 },
                 orderSequence = root.getLong("orderSequence"),
-                executionSequence = root.getLong("executionSequence")
+                executionSequence = root.getLong("executionSequence"),
+                latestBidQuoteTimestamps = root.optJSONObject("latestBidQuoteTimestamps")?.longMap() ?: emptyMap(),
+                latestAskQuoteTimestamps = root.optJSONObject("latestAskQuoteTimestamps")?.longMap() ?: emptyMap()
             )
         } catch (failure: IllegalArgumentException) {
             throw failure
