@@ -299,4 +299,32 @@ class PaperBrokerTest {
         assertEquals(BrokerOrderStatus.EXPIRED, expired.status)
     }
 
+    @Test
+    fun marketOrderDoesNotLeaveAnUnboundedRemainderResting() = runBlocking {
+        val (paper) = broker(quote(askLiquidity = "1"))
+        val accepted = paper.submitOrder(order(tif = BrokerTimeInForce.GOOD_TIL_CANCELLED))
+            as BrokerOrderSubmission.Accepted
+
+        assertEquals(BrokerOrderStatus.CANCELLED, accepted.order.status)
+        assertEquals(0, accepted.order.filledQuantity.compareTo(d("1")))
+        assertTrue(paper.processPendingOrders().isEmpty())
+    }
+
+    @Test
+    fun marketSellCreditsNetProceedsAndRemovesFullyLiquidatedPosition() = runBlocking {
+        val (paper) = broker(
+            positions = listOf(PaperPositionSeed("instrument-1", d("2"), d("80")))
+        )
+        val accepted = paper.submitOrder(order(side = BrokerOrderSide.SELL))
+            as BrokerOrderSubmission.Accepted
+
+        assertEquals(BrokerOrderStatus.FILLED, accepted.order.status)
+        val execution = paper.listExecutions("paper-1").single()
+        assertEquals(0, execution.price.compareTo(d("98.901")))
+        assertEquals(0, execution.fee.compareTo(d("0.697802")))
+        assertEquals(0, paper.getAccountSnapshot("paper-1").balances.single().cash
+            .compareTo(d("197.104198")))
+        assertTrue(paper.getAccountSnapshot("paper-1").positions.isEmpty())
+    }
+
 }
