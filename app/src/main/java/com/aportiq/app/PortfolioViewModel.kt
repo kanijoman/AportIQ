@@ -103,6 +103,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     private val marketPriceRepository = MarketPriceObservationRepository(marketPriceDatabase.marketPriceObservationDao())
     private val sessionOverrideRepository = MarketSessionOverrideRepository(marketPriceDatabase.marketSessionOverrideDao())
     private val credentialStore = EodhdCredentialStore(application)
+    private val marketPriceSyncStatusStore = EodhdMarketPriceSyncStatusStore(application)
     private val operationUseCase = PortfolioOperationUseCase(
         object : PortfolioOperationGateway {
             override suspend fun appendEvent(event: LedgerEventEntity) = repository.appendEvent(event)
@@ -118,7 +119,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     private var ledgerRefreshToken = 0L
 
     init {
-        val syncStatus = runCatching { EodhdMarketPriceSyncStatusStore(application).read().toDisplayText() }
+        val syncStatus = runCatching { marketPriceSyncStatusStore.read().toDisplayText() }
             .getOrDefault("No se pudo leer el estado de sincronización EODHD.")
         mutableScreenState.value = mutableScreenState.value.copy(
             eodhdTokenConfigured = runCatching { !credentialStore.read().isNullOrBlank() }.getOrDefault(false),
@@ -323,8 +324,12 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         if (mutableScreenState.value.eodhdSyncInProgress) return
         val token = runCatching { credentialStore.read() }.getOrNull()
         if (token.isNullOrBlank()) {
+            marketPriceSyncStatusStore.recordAttempt(
+                System.currentTimeMillis(),
+                EodhdMarketPriceSyncOutcome.NOT_CONFIGURED
+            )
             mutableScreenState.value = mutableScreenState.value.copy(
-                marketDataStatus = "Guarda primero el token EODHD."
+                marketDataStatus = marketPriceSyncStatusStore.read().toDisplayText()
             )
             return
         }
@@ -350,19 +355,27 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     fromEpochMillis = (now - 30L * 24L * 60L * 60L * 1_000L).coerceAtLeast(0L),
                     toEpochMillis = now
                 )
+                marketPriceSyncStatusStore.recordSuccess(now, result.observationCount)
                 mutableScreenState.value = mutableScreenState.value.copy(
-                    marketDataStatus = when (result.status) {
-                        com.aportiq.core.data.MarketPriceSyncStatus.EMPTY -> "EODHD no devolvió cierres para los mappings actuales."
-                        com.aportiq.core.data.MarketPriceSyncStatus.PERSISTED ->
-                            "Sincronización EODHD completada: ${result.observationCount} cierres guardados en ${result.attempts} intento(s)."
-                    }
+                    marketDataStatus = marketPriceSyncStatusStore.read().toDisplayText()
                 )
                 mutableScreenState.value.selectedPortfolio?.id?.let { refreshLedger(it) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                val retryable = when (failure) {
+                    is com.aportiq.core.data.MarketPriceProviderException -> failure.retryable
+                    is java.io.IOException -> true
+                    else -> false
+                }
+                marketPriceSyncStatusStore.recordAttempt(
+                    System.currentTimeMillis(),
+                    if (retryable) EodhdMarketPriceSyncOutcome.RETRYABLE_FAILURE
+                    else EodhdMarketPriceSyncOutcome.PERMANENT_FAILURE,
+                    failure.javaClass.simpleName
+                )
                 mutableScreenState.value = mutableScreenState.value.copy(
-                    marketDataStatus = failure.message ?: "Falló la sincronización EODHD."
+                    marketDataStatus = marketPriceSyncStatusStore.read().toDisplayText()
                 )
             } finally {
                 mutableScreenState.value = mutableScreenState.value.copy(eodhdSyncInProgress = false)
