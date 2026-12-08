@@ -82,7 +82,10 @@ class BenchmarkSelectionPolicyTest {
         )
 
         assertEquals("balanced-eur", result.definition.id)
-        assertEquals("3", result.definition.version)
+        assertEquals("3@1000-${result.compositionFingerprint}", result.definition.version)
+        assertEquals("3", result.policyVersion)
+        assertEquals(valuationAt, result.selectionAtEpochMillis)
+        assertEquals(64, result.compositionFingerprint.length)
         assertEquals("EUR", result.definition.baseCurrency)
         assertEquals(BenchmarkHorizon.MEDIUM_TERM, result.horizon)
         assertEquals(
@@ -233,6 +236,28 @@ class BenchmarkSelectionPolicyTest {
         assertEquals(0, sum.compareTo(BigDecimal.ONE))
         assertEquals(result.definition.components.map { it.componentId }.sorted(),
             result.definition.components.map { it.componentId })
+    }
+
+    @Test
+    fun compositionFingerprintChangesWhenWeightsOrPolicyVersionChanges() {
+        val original = listOf(
+            exposure("a", "a", AssetClass.EQUITY, "US", "USD", "60", classification("a")),
+            exposure("b", "b", AssetClass.EQUITY, "EUROPE", "EUR", "40", classification("b"))
+        )
+        val first = BenchmarkSelectionPolicySelector.select(policy, original, valuationAt)
+        val changedHoldings = BenchmarkSelectionPolicySelector.select(
+            policy,
+            original.map { if (it.exposureId == "a") it.copy(marketValueBase = d("61")) else it },
+            valuationAt
+        )
+        val changedPolicy = BenchmarkSelectionPolicySelector.select(
+            policy.copy(version = "4"), original, valuationAt
+        )
+
+        assertEquals(false, first.compositionFingerprint == changedHoldings.compositionFingerprint)
+        assertEquals(false, first.definition.version == changedHoldings.definition.version)
+        assertEquals(false, first.definition.version == changedPolicy.definition.version)
+        assertEquals(true, first.compositionFingerprint.matches(Regex("[a-f0-9]{64}")))
     }
 
     @Test
