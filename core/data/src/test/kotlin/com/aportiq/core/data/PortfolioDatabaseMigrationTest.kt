@@ -173,7 +173,7 @@ class PortfolioDatabaseMigrationDeviceTest {
             assertEquals(emptyList<ListingEntity>(), dao.getListingsForInstrument("instrument-v2"))
 
             val db = migrated.openHelper.writableDatabase
-            assertEquals(6, db.version)
+            assertEquals(7, db.version)
             assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'portfolio_valuation_snapshots'").simpleQueryForLong())
             assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'paper_trading_state'").simpleQueryForLong())
             assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'paper_order_proposals'").simpleQueryForLong())
