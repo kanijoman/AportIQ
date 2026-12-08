@@ -104,6 +104,23 @@ object PortfolioRiskReportBuilder {
                     "FX observation is stale for risk reporting"
                 }
             }
+            val currenciesRequiringFx = (
+                snapshot.positionExposuresBase.map { it.quoteCurrency } +
+                    snapshot.cashExposuresBase.map { it.currency }
+                ).filter { it != snapshot.baseCurrency }.toSet()
+            currenciesRequiringFx.forEach { currency ->
+                require(snapshot.fxDataUsed.any { fx ->
+                    val directOrInverse =
+                        (fx.baseCurrency == currency && fx.quoteCurrency == snapshot.baseCurrency) ||
+                            (fx.baseCurrency == snapshot.baseCurrency && fx.quoteCurrency == currency)
+                    directOrInverse &&
+                        fx.observedAtEpochMillis <= snapshot.valuationAtEpochMillis &&
+                        fx.receivedAtEpochMillis <= snapshot.valuationAtEpochMillis &&
+                        snapshot.valuationAtEpochMillis - fx.observedAtEpochMillis <= maxDataAgeMillis
+                }) {
+                    "Missing point-in-time FX observation for ${currency}/${snapshot.baseCurrency} in valuation snapshot"
+                }
+            }
         }
 
         val latest = snapshots.last()
@@ -122,6 +139,9 @@ object PortfolioRiskReportBuilder {
                 }
                 require(classification.isEffectiveAt(latest.valuationAtEpochMillis)) {
                     "Asset classification was not effective at the latest valuation"
+                }
+                require(classification.assetClass != AssetClass.CASH) {
+                    "Cash must be represented by an explicit cash exposure, not an instrument classification"
                 }
                 val assetId = position.listingId?.let { "listing:$it" } ?: "instrument:${position.instrumentId}"
                 add(
