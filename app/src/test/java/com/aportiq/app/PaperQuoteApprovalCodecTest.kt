@@ -1,6 +1,7 @@
 package com.aportiq.app
 
 import com.aportiq.core.domain.PaperMarketQuote
+import com.aportiq.core.domain.PaperExecutionPolicy
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -24,10 +25,17 @@ class PaperQuoteApprovalCodecTest {
         source = "EODHD_US_DELAYED"
     )
 
+    private val policy = PaperExecutionPolicy(
+        maxQuoteAgeMillis = 1_200_000L,
+        slippageBps = BigDecimal("10"),
+        fixedFee = BigDecimal("0.50"),
+        proportionalFeeRate = BigDecimal("0.001")
+    )
+
     @Test
     fun encodesDeterministicVersionedPayloadPreservingDecimalScaleAndSideTimes() {
-        val first = PaperQuoteApprovalCodec.encode("listing-aapl", quote())
-        val second = PaperQuoteApprovalCodec.encode("listing-aapl", quote())
+        val first = PaperQuoteApprovalCodec.encode("listing-aapl", quote(), policy)
+        val second = PaperQuoteApprovalCodec.encode("listing-aapl", quote(), policy)
 
         assertEquals(first, second)
         assertEquals(1, org.json.JSONObject(first).getInt("schemaVersion"))
@@ -39,19 +47,19 @@ class PaperQuoteApprovalCodecTest {
 
     @Test
     fun quoteEconomicsListingAndTimestampAreBoundIntoApprovalPayload() {
-        val approved = PaperQuoteApprovalCodec.encode("listing-aapl", quote())
-        assertNotEquals(approved, PaperQuoteApprovalCodec.encode("listing-aapl", quote().copy(bidPrice = BigDecimal("199.96"), observedAtEpochMillis = 1_000L, bidObservedAtEpochMillis = 1_000L)))
-        assertNotEquals(approved, PaperQuoteApprovalCodec.encode("listing-other", quote()))
-        assertNotEquals(approved, PaperQuoteApprovalCodec.encode("listing-aapl", quote().copy(askObservedAtEpochMillis = 1_300L)))
+        val approved = PaperQuoteApprovalCodec.encode("listing-aapl", quote(), policy)
+        assertNotEquals(approved, PaperQuoteApprovalCodec.encode("listing-aapl", quote().copy(bidPrice = BigDecimal("199.96")), policy))
+        assertNotEquals(approved, PaperQuoteApprovalCodec.encode("listing-other", quote(), policy))
+        assertNotEquals(approved, PaperQuoteApprovalCodec.encode("listing-aapl", quote().copy(askObservedAtEpochMillis = 1_300L), policy))
     }
 
     @Test
     fun rejectsUnsupportedOrClosedQuoteForHumanApproval() {
         assertThrows(IllegalArgumentException::class.java) {
-            PaperQuoteApprovalCodec.encode("listing-aapl", quote().copy(source = "UNSPECIFIED"))
+            PaperQuoteApprovalCodec.encode("listing-aapl", quote().copy(source = "UNSPECIFIED"), policy)
         }
         assertThrows(IllegalArgumentException::class.java) {
-            PaperQuoteApprovalCodec.encode("listing-aapl", quote().copy(sessionOpen = false))
+            PaperQuoteApprovalCodec.encode("listing-aapl", quote().copy(sessionOpen = false), policy)
         }
     }
 }
