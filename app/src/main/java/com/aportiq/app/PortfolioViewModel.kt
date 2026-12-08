@@ -525,6 +525,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                runCatching { refreshPaperTrading(portfolio.id) }
                 mutableScreenState.value = mutableScreenState.value.copy(
                     paperExecutionSummary = "Ejecución bloqueada: ${failure.message ?: failure.javaClass.simpleName}"
                 )
@@ -643,6 +644,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                runCatching { refreshPaperTrading(portfolio.id) }
                 mutableScreenState.value = mutableScreenState.value.copy(
                     paperExecutionSummary = "Procesamiento bloqueado: ${failure.message ?: failure.javaClass.simpleName}"
                 )
