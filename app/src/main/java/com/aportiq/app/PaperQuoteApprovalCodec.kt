@@ -1,6 +1,7 @@
 package com.aportiq.app
 
 import com.aportiq.core.domain.PaperMarketQuote
+import com.aportiq.core.domain.PaperExecutionPolicy
 import org.json.JSONObject
 
 /**
@@ -10,7 +11,7 @@ import org.json.JSONObject
 object PaperQuoteApprovalCodec {
     const val SCHEMA_VERSION = 1
 
-    fun encode(listingId: String, quote: PaperMarketQuote): String {
+    fun encode(listingId: String, quote: PaperMarketQuote, policy: PaperExecutionPolicy): String {
         require(listingId.isNotBlank()) { "Quote approval requires a listing ID" }
         require(quote.source == "EODHD_US_DELAYED") {
             "Only a verified EODHD US delayed quote can approve this paper proposal"
@@ -41,6 +42,10 @@ object PaperQuoteApprovalCodec {
             .put("askObservedAtEpochMillis", quote.askObservedAtEpochMillis)
             .put("observedAtEpochMillis", quote.observedAtEpochMillis)
             .put("sessionClosesAtEpochMillis", quote.sessionClosesAtEpochMillis)
+            .put("maxQuoteAgeMillis", policy.maxQuoteAgeMillis)
+            .put("slippageBps", policy.slippageBps.toPlainString())
+            .put("fixedFee", policy.fixedFee.toPlainString())
+            .put("proportionalFeeRate", policy.proportionalFeeRate.toPlainString())
             .toString()
     }
 }
