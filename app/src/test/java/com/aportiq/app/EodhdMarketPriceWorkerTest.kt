@@ -78,7 +78,7 @@ class EodhdMarketPriceWorkerTest {
             MarketPriceSyncResult(MarketPriceSyncStatus.EMPTY, 0, 1)
         }).doWork()
 
-        assertTrue(result is ListenableWorker.Result.Failure)
+        assertTrue(result is ListenableWorker.Result.Success)
         assertFalse(invoked)
         assertEquals(EodhdMarketPriceSyncOutcome.NOT_CONFIGURED, statusStore.read().outcome)
         assertEquals(0L, statusStore.read().lastSuccessAtEpochMillis)
@@ -106,7 +106,7 @@ class EodhdMarketPriceWorkerTest {
             throw MarketPriceProviderException("invalid provider mapping", retryable = false)
         }).doWork()
 
-        assertTrue(result is ListenableWorker.Result.Failure)
+        assertTrue(result is ListenableWorker.Result.Success)
         val status = statusStore.read()
         assertEquals(EodhdMarketPriceSyncOutcome.PERMANENT_FAILURE, status.outcome)
         assertEquals(now - 60_000L, status.lastSuccessAtEpochMillis)
@@ -121,6 +121,33 @@ class EodhdMarketPriceWorkerTest {
         assertTrue(result is ListenableWorker.Result.Retry)
         assertEquals("IOException", statusStore.read().lastError)
         assertFalse(statusStore.read().lastError!!.contains("secret"))
+    }
+
+    @Test
+    fun emptySuccessfulSyncUpdatesFreshnessWithoutInventingObservations() = runBlocking {
+        val result = worker(action = { _, _ ->
+            MarketPriceSyncResult(MarketPriceSyncStatus.EMPTY, 0, 1)
+        }).doWork()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        val status = statusStore.read()
+        assertEquals(EodhdMarketPriceSyncOutcome.EMPTY, status.outcome)
+        assertEquals(now, status.lastSuccessAtEpochMillis)
+        assertEquals(0, status.lastObservationCount)
+    }
+
+    @Test
+    fun statusSurvivesStoreRecreationAndContainsOnlySanitizedErrorTypes() {
+        statusStore.recordSuccess(now - 60_000L, 7)
+        statusStore.recordAttempt(now, EodhdMarketPriceSyncOutcome.RETRYABLE_FAILURE, "IOException")
+
+        val restored = EodhdMarketPriceSyncStatusStore(context).read()
+
+        assertEquals(now, restored.lastAttemptAtEpochMillis)
+        assertEquals(now - 60_000L, restored.lastSuccessAtEpochMillis)
+        assertEquals(7, restored.lastObservationCount)
+        assertEquals("IOException", restored.lastError)
+        assertTrue(restored.toDisplayText().contains("última correcta"))
     }
 
     @Test
