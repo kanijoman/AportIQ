@@ -15,14 +15,30 @@ object BacktestDatasetIntegrity {
             .thenBy { it.openAtEpochMillis }.thenBy { it.instrumentId }.thenBy { it.currency })
         val actions = dataset.corporateActions.sortedWith(compareBy<BacktestCorporateAction> { it.effectiveAtEpochMillis }
             .thenBy { it.listingId }.thenBy { it.actionId })
+        val memberships = dataset.universeMembership.sortedWith(
+            compareBy<BacktestUniverseMembership> { it.listingId }
+                .thenBy { it.validFromEpochMillis }.thenBy { it.membershipId }
+        )
         return buildString {
-            append(if (actions.isEmpty()) "aportiq-backtest-dataset-v1\n" else "aportiq-backtest-dataset-v2\n")
-            append(header).append('\n')
+            append(when {
+                memberships.isNotEmpty() -> "aportiq-backtest-dataset-v3\\n"
+                actions.isNotEmpty() -> "aportiq-backtest-dataset-v2\\n"
+                else -> "aportiq-backtest-dataset-v1\\n"
+            })
+            append(header)
+            if (memberships.isNotEmpty()) {
+                listOf(
+                    manifest.universeBasis.name,
+                    manifest.universeCoverageStartAtEpochMillis.toString(),
+                    manifest.universeCoverageEndExclusiveEpochMillis.toString()
+                ).forEach { append(encode(it)) }
+            }
+            append('\\n')
             bars.forEach { bar ->
                 listOf(bar.instrumentId, bar.listingId, bar.currency, bar.openAtEpochMillis.toString(),
                     bar.availableAtEpochMillis.toString(), decimal(bar.openPrice),
                     decimal(bar.availableQuantity)).forEach { append(encode(it)) }
-                append('\n')
+                append('\\n')
             }
             actions.forEach { action ->
                 val fields = when (action) {
@@ -39,7 +55,16 @@ object BacktestDatasetIntegrity {
                         decimal(action.settlementPrice))
                 }
                 fields.forEach { append(encode(it)) }
-                append('\n')
+                append('\\n')
+            }
+            memberships.forEach { membership ->
+                listOf(
+                    membership.membershipId, membership.instrumentId, membership.listingId,
+                    membership.validFromEpochMillis.toString(),
+                    membership.validUntilEpochMillis?.toString().orEmpty(),
+                    membership.availableAtEpochMillis.toString()
+                ).forEach { append(encode(it)) }
+                append('\\n')
             }
         }
     }
