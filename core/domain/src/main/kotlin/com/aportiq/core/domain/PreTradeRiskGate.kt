@@ -1,5 +1,7 @@
 package com.aportiq.core.domain
 
+import java.util.concurrent.CancellationException
+
 /**
  * Application boundary for mandatory pre-trade evaluation.
  *
@@ -16,6 +18,30 @@ data class PreTradeRiskGateResult(
 object PreTradeRiskGate {
     const val MISSING_CONTEXT = "PRETRADE_CONTEXT_MISSING"
     const val RISK_REJECTED = "PRETRADE_RISK_REJECTED"
+    const val EVALUATION_FAILED = "PRETRADE_EVALUATION_FAILED"
+
+    /**
+     * Executes context capture and evaluation as one fail-closed boundary.
+     *
+     * Snapshot providers may fail because a quote, valuation, classification,
+     * or policy is unavailable. Such failures must never be interpreted as an
+     * approval. Coroutine cancellation is deliberately propagated unchanged.
+     */
+    fun evaluateSafely(
+        requestProvider: () -> PreTradeEvaluationRequest?
+    ): PreTradeRiskGateResult {
+        return try {
+            evaluate(requestProvider())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: RuntimeException) {
+            PreTradeRiskGateResult(
+                allowed = false,
+                decision = null,
+                rejectionCode = EVALUATION_FAILED
+            )
+        }
+    }
 
     fun evaluate(request: PreTradeEvaluationRequest?): PreTradeRiskGateResult {
         if (request == null) {
