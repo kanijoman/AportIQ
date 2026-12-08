@@ -162,15 +162,27 @@ class PortfolioPeriodicReportCalculatorTest {
     }
 
     @Test
-    fun globalCollectionRejectsDuplicatePortfolioAndMixedReportingPeriods() {
+    fun globalCollectionRejectsDuplicatePortfolioAndDifferentUtcReportingDates() {
         val first = input()
         assertThrows(IllegalArgumentException::class.java) {
             PortfolioPeriodicReportCollectionCalculator.calculate(listOf(first, first))
         }
+        val sameUtcDatesDifferentCaptureTimes = first.copy(
+            portfolioId = "portfolio-2",
+            periodStartEpochMillis = 200L,
+            periodEndEpochMillis = 1_100L,
+            valuations = listOf(PortfolioValuation(200L, d("100")), PortfolioValuation(1_100L, d("120")))
+        )
+        assertEquals(2, PortfolioPeriodicReportCollectionCalculator.calculate(
+            listOf(first, sameUtcDatesDifferentCaptureTimes)
+        ).reports.size)
+        val differentUtcEndDate = first.copy(
+            portfolioId = "portfolio-3",
+            periodEndEpochMillis = 86_401_000L,
+            valuations = listOf(PortfolioValuation(100L, d("100")), PortfolioValuation(86_401_000L, d("120")))
+        )
         assertThrows(IllegalArgumentException::class.java) {
-            PortfolioPeriodicReportCollectionCalculator.calculate(
-                listOf(first, first.copy(portfolioId = "portfolio-2", periodEndEpochMillis = 2_000L))
-            )
+            PortfolioPeriodicReportCollectionCalculator.calculate(listOf(first, differentUtcEndDate))
         }
     }
 
