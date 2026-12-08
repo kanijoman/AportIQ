@@ -15,6 +15,7 @@ import com.aportiq.core.data.BrokerAccountEntity
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.domain.ListingStatus
+import com.aportiq.core.domain.MarketSessionOverrideType
 import java.math.BigDecimal
 
 @Composable
@@ -26,6 +27,12 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                 var eodhdToken by remember { mutableStateOf("") }
                 var eodhdProviderSymbol by remember { mutableStateOf("") }
                 var eodhdProviderExchange by remember { mutableStateOf("") }
+                var overrideExchange by remember { mutableStateOf("") }
+                var overrideSessionDate by remember { mutableStateOf("") }
+                var overrideType by remember { mutableStateOf(MarketSessionOverrideType.FULL_CLOSURE) }
+                var overrideCloseTime by remember { mutableStateOf("") }
+                var overrideBulletinUrl by remember { mutableStateOf("") }
+                var overrideDecreeUrl by remember { mutableStateOf("") }
                 var currency by remember { mutableStateOf("EUR") }
                 val portfolios = screenState.portfolios
                 val selected = screenState.selectedPortfolio
@@ -215,6 +222,71 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                     enabled = eodhdProviderSymbol.isNotBlank() && eodhdProviderExchange.isNotBlank()
                                 ) { Text("Confirmar mapping EODHD") }
                             }
+
+                            HorizontalDivider()
+                            Text("Excepción extraordinaria de mercado", style = MaterialTheme.typography.titleSmall)
+                            Text("Registra el boletín oficial del operador cuando una decisión extraordinaria altere la sesión. El decreto es evidencia complementaria.")
+                            OutlinedTextField(
+                                value = overrideExchange,
+                                onValueChange = { overrideExchange = it.uppercase() },
+                                label = { Text("Exchange EODHD") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = overrideSessionDate,
+                                onValueChange = { overrideSessionDate = it },
+                                label = { Text("Fecha de sesión (AAAA-MM-DD)") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                MarketSessionOverrideType.entries.forEach { type ->
+                                    FilterChip(
+                                        selected = overrideType == type,
+                                        onClick = { overrideType = type },
+                                        label = { Text(type.name) }
+                                    )
+                                }
+                            }
+                            if (overrideType != MarketSessionOverrideType.FULL_CLOSURE) {
+                                OutlinedTextField(
+                                    value = overrideCloseTime,
+                                    onValueChange = { overrideCloseTime = it },
+                                    label = { Text("Hora local de cierre (HH:MM)") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            OutlinedTextField(
+                                value = overrideBulletinUrl,
+                                onValueChange = { overrideBulletinUrl = it },
+                                label = { Text("URL HTTPS del boletín oficial del operador") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = overrideDecreeUrl,
+                                onValueChange = { overrideDecreeUrl = it },
+                                label = { Text("URL del decreto (opcional)") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    portfolioViewModel.recordMarketSessionOverride(
+                                        exchangeCode = overrideExchange,
+                                        sessionDate = overrideSessionDate,
+                                        type = overrideType,
+                                        finalCloseTimeLocal = overrideCloseTime,
+                                        operatorBulletinUrl = overrideBulletinUrl,
+                                        governmentDecreeUrl = overrideDecreeUrl
+                                    )
+                                    overrideSessionDate = ""
+                                    overrideCloseTime = ""
+                                    overrideBulletinUrl = ""
+                                    overrideDecreeUrl = ""
+                                },
+                                enabled = overrideExchange.isNotBlank() &&
+                                    overrideSessionDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) &&
+                                    overrideBulletinUrl.startsWith("https://") &&
+                                    (overrideType != MarketSessionOverrideType.EARLY_CLOSE || overrideCloseTime.matches(Regex("\\d{2}:\\d{2}")))
+                            ) { Text("Guardar excepción oficial") }
 
                             Text("Registrar operación · ${selected!!.name}", style = MaterialTheme.typography.titleMedium)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
