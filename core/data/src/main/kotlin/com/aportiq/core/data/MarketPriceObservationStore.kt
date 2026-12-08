@@ -144,7 +144,7 @@ interface MarketPriceObservationDao {
                 observation.source,
                 observation.basis
             )
-            if (latestRevision?.price == observation.price) {
+            if (latestRevision != null && BigDecimal(latestRevision.price).compareTo(BigDecimal(observation.price)) == 0) {
                 return@forEach
             }
             if (latestRevision != null) {
