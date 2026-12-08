@@ -122,7 +122,7 @@ class UrlConnectionEcbFxTransportTest {
         }
     }
 
-    private fun captureProviderFailure(block: () -> Unit): EcbFxProviderException {
+    private suspend fun captureProviderFailure(block: suspend () -> Unit): EcbFxProviderException {
         try {
             block()
         } catch (failure: EcbFxProviderException) {
@@ -131,7 +131,7 @@ class UrlConnectionEcbFxTransportTest {
         throw AssertionError("Expected an HTTP provider failure")
     }
 
-    private fun captureFrankfurterFailure(block: () -> Unit): FrankfurterFxProviderException {
+    private suspend fun captureFrankfurterFailure(block: suspend () -> Unit): FrankfurterFxProviderException {
         try {
             block()
         } catch (failure: FrankfurterFxProviderException) {
@@ -140,7 +140,7 @@ class UrlConnectionEcbFxTransportTest {
         throw AssertionError("Expected a Frankfurter HTTP provider failure")
     }
 
-    private fun withServer(status: Int, body: String, block: (String) -> Unit) {
+    private fun withServer(status: Int, body: String, block: suspend (String) -> Unit) = runBlocking {
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val serverThread = Thread {
             try {
