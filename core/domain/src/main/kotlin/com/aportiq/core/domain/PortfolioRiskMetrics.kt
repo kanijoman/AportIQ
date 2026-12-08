@@ -7,7 +7,9 @@ import kotlin.math.sqrt
 /** Equity observation at a reporting boundary, already expressed in one base currency. */
 data class RiskValuationPoint(
     val observedAtEpochMillis: Long,
-    val equityBase: BigDecimal
+    val equityBase: BigDecimal,
+    /** Net external deposit (+) / withdrawal (-) since the previous valuation. */
+    val externalFlowSincePrevious: BigDecimal = BigDecimal.ZERO
 )
 
 data class PortfolioRiskMetrics(
