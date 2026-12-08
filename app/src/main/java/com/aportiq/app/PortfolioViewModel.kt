@@ -20,6 +20,9 @@ import com.aportiq.core.data.PaperOrderRecordEntity
 import com.aportiq.core.data.PaperExecutionRecordEntity
 import com.aportiq.core.data.PortfolioValuationSnapshotProvenance
 import com.aportiq.core.data.EodhdMarketPriceProvider
+import com.aportiq.core.data.EodhdPaperQuoteProvider
+import com.aportiq.core.data.EodhdPaperSessionCalendar
+import com.aportiq.core.data.PaperQuoteTarget
 import com.aportiq.core.data.EodhdMarketPriceSyncUseCase
 import com.aportiq.core.data.MarketPriceObservationDatabase
 import com.aportiq.core.data.MarketPriceObservationRepository
@@ -95,6 +98,8 @@ data class PortfolioScreenState(
     val paperProposals: List<PaperOrderProposalEntity> = emptyList(),
     val paperOrders: List<PaperOrderRecordEntity> = emptyList(),
     val paperExecutions: List<PaperExecutionRecordEntity> = emptyList(),
+    val paperQuoteSummary: String = "Cotización paper todavía no consultada.",
+    val paperQuoteInProgress: Boolean = false,
     val message: String? = null
 ) {
     fun selectingPortfolio(portfolio: PortfolioEntity?): PortfolioScreenState = copy(
@@ -113,7 +118,9 @@ data class PortfolioScreenState(
         periodicReportCsv = null,
         paperProposals = emptyList(),
         paperOrders = emptyList(),
-        paperExecutions = emptyList()
+        paperExecutions = emptyList(),
+        paperQuoteSummary = "Cotización paper todavía no consultada.",
+        paperQuoteInProgress = false
     )
 
     fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
@@ -121,7 +128,9 @@ data class PortfolioScreenState(
         selectedListingId = null,
         listings = emptyList(),
         assetClassSelection = AssetClass.EQUITY.name,
-        assetClassificationSummary = if (instrumentId == null) "Selecciona un instrumento para clasificarlo." else "Consultando clasificación verificada…"
+        assetClassificationSummary = if (instrumentId == null) "Selecciona un instrumento para clasificarlo." else "Consultando clasificación verificada…",
+        paperQuoteSummary = "Selecciona un listing para consultar su bid/ask.",
+        paperQuoteInProgress = false
     )
 
     fun selectingAccount(accountId: String?): PortfolioScreenState = copy(selectedAccountId = accountId)
@@ -417,7 +426,88 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     fun selectListing(listingId: String?) {
         val state = mutableScreenState.value
         if (listingId != null && state.listings.none { it.id == listingId && it.status == ListingStatus.ACTIVE.name }) return
-        mutableScreenState.value = state.copy(selectedListingId = listingId)
+        mutableScreenState.value = state.copy(
+            selectedListingId = listingId,
+            paperQuoteSummary = if (listingId == null) "Selecciona un listing para consultar su bid/ask." else "Cotización paper todavía no consultada.",
+            paperQuoteInProgress = false
+        )
+    }
+
+    /**
+     * Fetches a delayed bid/ask snapshot for the selected listing. This is
+     * informational only: it does not submit or approve any paper order.
+     */
+    fun refreshPaperQuote() {
+        val state = mutableScreenState.value
+        val listing = state.listings.singleOrNull { it.id == state.selectedListingId }
+        if (listing == null) {
+            publishScreenError(IllegalStateException("Selecciona un listing activo"), "Selecciona un listing activo")
+            return
+        }
+        val token = runCatching { credentialStore.read() }.getOrNull()
+        if (token.isNullOrBlank()) {
+            publishScreenError(IllegalStateException("Configura el token EODHD"), "Configura el token EODHD")
+            return
+        }
+        mutableScreenState.value = state.copy(
+            paperQuoteInProgress = true,
+            paperQuoteSummary = "Consultando bid/ask retrasado de EODHD…"
+        )
+        viewModelScope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val mappings = repository.providerMappingsForListing(listing.id).filter { mapping ->
+                    mapping.providerId == "EODHD" &&
+                        mapping.status == ProviderMappingStatus.VERIFIED.name &&
+                        mapping.verifiedAtEpochMillis != null &&
+                        (mapping.validFromEpochMillis == null || mapping.validFromEpochMillis <= now) &&
+                        (mapping.validToEpochMillis == null || now < mapping.validToEpochMillis)
+                }
+                require(mappings.size == 1) {
+                    "El listing necesita exactamente un mapping EODHD verificado y vigente"
+                }
+                val mapping = mappings.single()
+                val target = PaperQuoteTarget(
+                    listingId = listing.id,
+                    instrumentId = listing.instrumentId,
+                    mic = listing.mic,
+                    tradingCurrency = listing.tradingCurrency,
+                    providerSymbol = mapping.providerSymbol,
+                    providerExchange = mapping.providerExchange.orEmpty(),
+                    timezone = listing.timezone
+                )
+                val calendar = EodhdPaperSessionCalendar(
+                    apiToken = token,
+                    sessionOverrideLookup = { mic, date ->
+                        sessionOverrideRepository.findLatest(mic, date)
+                    }
+                )
+                val quote = EodhdPaperQuoteProvider(
+                    apiToken = token,
+                    sessionWindowLookup = calendar::sessionWindow
+                ).fetch(target)
+                val summary = quote?.let {
+                    "EODHD delayed · bid ${it.bidPrice} (${it.bidAvailableQuantity}) · ask ${it.askPrice} (${it.askAvailableQuantity}) · ${it.currency} · ${Instant.ofEpochMilli(it.observedAtEpochMillis)} · ${if (it.sessionOpen) "sesión abierta" else "sesión cerrada"}"
+                } ?: "EODHD no ha resuelto una cotización bid/ask para este listing."
+                if (mutableScreenState.value.selectedListingId == listing.id) {
+                    mutableScreenState.value = mutableScreenState.value.copy(paperQuoteSummary = summary)
+                }
+                publishMessage(if (quote == null) "No hay bid/ask verificable para el listing seleccionado" else "Cotización paper retrasada actualizada")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (mutableScreenState.value.selectedListingId == listing.id) {
+                    mutableScreenState.value = mutableScreenState.value.copy(
+                        paperQuoteSummary = "Cotización no disponible: ${failure.message ?: failure.javaClass.simpleName}"
+                    )
+                }
+                publishScreenError(failure, "No se pudo consultar la cotización paper")
+            } finally {
+                if (mutableScreenState.value.selectedListingId == listing.id) {
+                    mutableScreenState.value = mutableScreenState.value.copy(paperQuoteInProgress = false)
+                }
+            }
+        }
     }
 
 
