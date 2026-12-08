@@ -51,6 +51,18 @@ Las valoraciones deben ser positivas, estar ordenadas y expresadas en la misma m
 
 La volatilidad anualizada presupone una cadencia coherente: cada intervalo consecutivo representa un periodo de la frecuencia indicada. El resultado depende del periodo y del tamaño de muestra; no es una predicción ni una medida de pérdida máxima futura. HHI cercano a 1 indica concentración elevada; cercano a 0, mayor dispersión. Los porcentajes se expresan como fracciones decimales (por ejemplo, `0.2` = 20%).
 
+## Informes periódicos por cartera y globales (IP-26)
+
+`PortfolioPeriodicReportCalculator` genera un informe para una sola cartera. Requiere al menos dos snapshots completos y verificables que coincidan exactamente con los límites del periodo; calcula TWR a partir de las valoraciones y de las diferencias entre los flujos externos acumulados de snapshots consecutivos. El ledger se obtiene mediante una consulta acotada al `portfolioId` seleccionado y se verifica su digest point-in-time antes de usarlo.
+
+El informe incluye patrimonio inicial/final, TWR, depósitos y retiradas netos por moneda original, comisiones de BUY/SELL por moneda original y recuento de operaciones. Los movimientos entre cuentas se muestran como operaciones pero no se consideran aportaciones/retiros del titular. Las parejas de evento y reversión ordinaria se excluyen de los totales del periodo. No se convierte ni suma efectivo/comisiones de monedas distintas sin una valoración FX específica.
+
+`PortfolioPeriodicReportCollectionCalculator` genera el informe global como una colección de informes independientes, con el mismo periodo y orden determinista por cartera. No consolida patrimonio ni flujos entre carteras: sus monedas base y titulares pueden diferir. La app selecciona las fechas de valoración comunes a todas las carteras; si no existen al menos dos fechas comunes o alguna cartera no tiene snapshots, el informe global se rechaza completo. El CSV conserva `portfolio_id`, nombre y moneda en cada fila; no incluye un total global ficticio.
+
+La exportación CSV incluye patrimonio, TWR, flujos, comisiones, operaciones y, cuando se dispone de ellos, benchmark y métricas de riesgo. El CSV se comparte mediante el mecanismo estándar de Android; no se guarda en una ubicación pública ni se sube a un servicio remoto. El informe de riesgo se adjunta solo cuando el histórico supera sus validaciones point-in-time y de cobertura. El informe de benchmark queda indicado como no disponible en la app hasta persistir y enlazar series de índice verificadas con las fechas del periodo; la política de composición IP-22 por sí sola no inventa rendimientos ni series.
+
+El cálculo TWR requiere que las valoraciones inicial/final estén expresadas en la moneda base y que el primer snapshot no incluya flujo previo. Flujos y comisiones se presentan en sus monedas originales; no se comparan directamente con el patrimonio base ni se convierten implícitamente. Un informe global nunca mezcla ni agrega importes de divisas distintas.
+
 ## Informes
 
 Resumen por cartera y global autorizado, movimientos, costes, rendimiento frente a benchmark y riesgos. Respetar separación de titulares y permisos; no filtrar información de una cartera a otra.
