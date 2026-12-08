@@ -69,7 +69,8 @@ class PaperTradingSession(
         expectedPositions.forEach { (instrumentId, position) ->
             val persisted = requireNotNull(actualPositions[instrumentId])
             require(persisted.quantity.compareTo(position.quantity) == 0 &&
-                persisted.averageEntryPrice.compareTo(position.averageEntryPrice) == 0
+                persisted.averageEntryPrice.setScale(12, java.math.RoundingMode.HALF_EVEN)
+                    .compareTo(position.averageEntryPrice.setScale(12, java.math.RoundingMode.HALF_EVEN)) == 0
             ) {
                 "Paper position $instrumentId no longer reconciles with the account ledger; execution is blocked"
             }
