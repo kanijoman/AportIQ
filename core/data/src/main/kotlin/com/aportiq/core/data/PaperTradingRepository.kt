@@ -205,6 +205,15 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
             .map { recordExecution(order.brokerOrderId, it) }
     }
 
+    suspend fun proposalsForPortfolio(portfolioId: String): List<PaperOrderProposalEntity> =
+        dao.getPaperProposalsForPortfolio(portfolioId)
+
+    suspend fun ordersForPortfolio(portfolioId: String): List<PaperOrderRecordEntity> =
+        dao.getPaperOrdersForPortfolio(portfolioId)
+
+    suspend fun executionsForPortfolio(portfolioId: String): List<PaperExecutionRecordEntity> =
+        dao.getPaperExecutionsForPortfolio(portfolioId)
+
     suspend fun executionsForOrder(orderId: String): List<PaperExecutionRecordEntity> =
         dao.getPaperExecutionsForOrder(orderId)
 }
