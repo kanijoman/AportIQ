@@ -140,7 +140,8 @@ class PaperTradingRuntime(
                 broker = broker,
                 repository = paperTradingRepository,
                 persistence = persistence,
-                nowEpochMillis = nowEpochMillis
+                nowEpochMillis = nowEpochMillis,
+                listingIdForInstrument = marketDataSource::listingIdFor
             )
             if (restored != null) session.recoverLedgerFromRestoredState()
             sessions[key] = SessionEntry(currency, session)
