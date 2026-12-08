@@ -224,4 +224,28 @@ class PortfolioRiskReportBuilderTest {
         }
     }
 
+
+    @Test
+    fun rejectsFxObservationReceivedBeforeItsMarketTimestamp() {
+        val invalidFx = FxObservation(
+            baseCurrency = "USD",
+            quoteCurrency = "EUR",
+            rate = d("0.9"),
+            observedAtEpochMillis = 0L,
+            source = "fx-usd",
+            receivedAtEpochMillis = -1L
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100").copy(fxDataUsed = listOf(invalidFx)),
+                    snapshot(86_400_000L, "110"),
+                    snapshot(172_800_000L, "99", positionExposure = "80", cashExposure = "19")
+                ),
+                classifications = mapOf("instrument-1" to classification()),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
 }
