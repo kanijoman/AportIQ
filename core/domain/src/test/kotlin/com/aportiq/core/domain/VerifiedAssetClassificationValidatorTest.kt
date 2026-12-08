@@ -14,11 +14,12 @@ class VerifiedAssetClassificationValidatorTest {
         validTo: Long? = 200L
     ) = VerifiedAssetClassification(
         instrumentId = "instrument-1",
-        assetClass = CanonicalAssetClass.PRECIOUS_METAL,
-        source = source,
+        assetClass = AssetClass.COMMODITY,
+        taxonomyVersion = ASSET_CLASS_TAXONOMY_VERSION,
+        sourceId = source,
+        verifiedAtEpochMillis = verifiedAt,
         verificationMethod = method,
         evidenceReference = evidence,
-        verifiedAtEpochMillis = verifiedAt,
         validFromEpochMillis = validFrom,
         validToEpochMillis = validTo
     )
@@ -27,7 +28,6 @@ class VerifiedAssetClassificationValidatorTest {
     fun acceptsUserConfirmedClassificationAndKeepsKnowledgeTimeSeparateFromEffectiveTime() {
         val value = classification()
         VerifiedAssetClassificationValidator.validate(value)
-
         assertTrue(value.isKnownAt(100L))
         assertFalse(value.isKnownAt(99L))
         assertTrue(value.isEffectiveAt(50L))
@@ -42,7 +42,7 @@ class VerifiedAssetClassificationValidatorTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsBlankSource() {
-        VerifiedAssetClassificationValidator.validate(classification().copy(source = " "))
+        VerifiedAssetClassificationValidator.validate(classification().copy(sourceId = " "))
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -52,9 +52,7 @@ class VerifiedAssetClassificationValidatorTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun rejectsEmptyEffectiveInterval() {
-        VerifiedAssetClassificationValidator.validate(
-            classification(validFrom = 200L, validTo = 200L)
-        )
+        VerifiedAssetClassificationValidator.validate(classification(validFrom = 200L, validTo = 200L))
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -80,9 +78,7 @@ class VerifiedAssetClassificationValidatorTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun rejectsEvidenceReferenceForUserConfirmationWhenNotHttps() {
-        VerifiedAssetClassificationValidator.validate(
-            classification(evidence = "file:///private/document")
-        )
+    fun rejectsEvidenceReferenceWhenNotHttps() {
+        VerifiedAssetClassificationValidator.validate(classification(evidence = "file:///private/document"))
     }
 }
