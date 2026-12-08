@@ -29,7 +29,8 @@ class EodhdMarketPriceSyncUseCaseTest {
     private val to = Instant.parse("2026-12-06T23:59:59Z").toEpochMilli()
 
     @Before
-    fun setUp() = runBlocking {
+    fun setUp() {
+        runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         portfolioDatabase = Room.inMemoryDatabaseBuilder(
             context, PortfolioDatabase::class.java
@@ -55,6 +56,7 @@ class EodhdMarketPriceSyncUseCaseTest {
                 status = ListingStatus.ACTIVE
             )
         )
+        }
     }
 
     @After
