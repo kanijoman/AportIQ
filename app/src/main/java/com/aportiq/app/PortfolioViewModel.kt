@@ -732,7 +732,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 classifications = classifications,
                 knowledgeAtEpochMillis = knowledgeAt,
                 periodsPerYear = 365,
-                maxDataAgeMillis = latest.metadata.maxDataAgeMillis
+                maxDataAgeMillis = latest.metadata.maxDataAgeMillis,
+                maxSnapshotAgeMillis = 36L * 60L * 60L * 1000L
             )
             val metrics = report.metrics
             val recoveryDuration = metrics.maximumDrawdownRecoveryDurationMillis
