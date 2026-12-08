@@ -297,15 +297,25 @@ object PortfolioPerformanceCalculator {
 
         val openCostBasisBase = positionCostBaseByAccount.values.fold(BigDecimal.ZERO, BigDecimal::add)
 
-        var cashValueBase = BigDecimal.ZERO
-        projection.consolidated.cashByCurrency.forEach { (currency, amount) ->
-            cashValueBase = cashValueBase.add(
-                convert(amount, currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION)
-            )
+        val cashExposuresBase = projection.consolidated.cashByCurrency.entries
+            .sortedBy { it.key }
+            .map { (currency, amount) ->
+                CashExposureValue(
+                    currency = currency,
+                    marketValueBase = convert(
+                        amount, currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION
+                    )
+                )
+            }
+        val cashValueBase = cashExposuresBase.fold(BigDecimal.ZERO) { total, exposure ->
+            total.add(exposure.marketValueBase)
         }
 
         var marketValueBase = BigDecimal.ZERO
-        projection.consolidated.positions.values.forEach { position ->
+        val positionExposuresBase = mutableListOf<PositionExposureValue>()
+        projection.consolidated.positions.values
+            .sortedWith(compareBy({ it.instrumentId }, { it.listingId ?: "" }))
+            .forEach { position ->
             val price = marketPrices.asSequence()
                 .filter {
                     it.instrumentId == position.instrumentId &&
@@ -324,9 +334,16 @@ object PortfolioPerformanceCalculator {
             }
             usedPrices += price
             val marketValue = position.quantity.multiply(price.price)
-            marketValueBase = marketValueBase.add(
-                convert(marketValue, position.currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION)
+            val marketValueBaseForPosition = convert(
+                marketValue, position.currency, valuationAtEpochMillis, FxConversionPurpose.VALUATION
             )
+            positionExposuresBase += PositionExposureValue(
+                instrumentId = position.instrumentId,
+                listingId = position.listingId,
+                quoteCurrency = position.currency,
+                marketValueBase = marketValueBaseForPosition
+            )
+            marketValueBase = marketValueBase.add(marketValueBaseForPosition)
         }
 
         val unrealizedPnlBase = marketValueBase.subtract(openCostBasisBase)
@@ -345,7 +362,9 @@ object PortfolioPerformanceCalculator {
             feesBase = feesBase,
             externalFlowsBase = externalFlowsBase,
             marketDataUsed = usedPrices.distinctBy { Triple(it.instrumentId, it.listingId, it.currency) },
-            fxDataUsed = usedFx.toList()
+            fxDataUsed = usedFx.toList(),
+            positionExposuresBase = positionExposuresBase,
+            cashExposuresBase = cashExposuresBase
         )
     }
 
