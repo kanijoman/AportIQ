@@ -104,9 +104,19 @@ class EodhdPaperQuoteProviderTest {
     @Test
     fun rejectsStaleBidOrAskIndependently() = runBlocking {
         val staleBid = payload.replace("1796741960000", "1796740000000")
-        val failure = runCatching { provider(response = staleBid).fetch(target) }.exceptionOrNull()
-        assertTrue(failure is MarketPriceProviderException)
-        assertFalse((failure as MarketPriceProviderException).retryable)
+        val bidFailure = runCatching { provider(response = staleBid).fetch(target) }.exceptionOrNull()
+        assertTrue(bidFailure is MarketPriceProviderException)
+        assertFalse((bidFailure as MarketPriceProviderException).retryable)
+
+        val staleAsk = payload.replace("1796741970000", "1796740000000")
+        val askFailure = runCatching { provider(response = staleAsk).fetch(target) }.exceptionOrNull()
+        assertTrue(askFailure is MarketPriceProviderException)
+        assertFalse((askFailure as MarketPriceProviderException).retryable)
+
+        val staleSnapshot = payload.replace("\"timestamp\":1796742000", "\"timestamp\":1796740000")
+        val snapshotFailure = runCatching { provider(response = staleSnapshot).fetch(target) }.exceptionOrNull()
+        assertTrue(snapshotFailure is MarketPriceProviderException)
+        assertFalse((snapshotFailure as MarketPriceProviderException).retryable)
     }
 
     @Test
