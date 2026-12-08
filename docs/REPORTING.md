@@ -38,3 +38,10 @@ La volatilidad anualizada presupone una cadencia coherente: cada intervalo conse
 ## Informes
 
 Resumen por cartera y global autorizado, movimientos, costes, rendimiento frente a benchmark y riesgos. Respetar separación de titulares y permisos; no filtrar información de una cartera a otra.
+
+
+### Clasificación de activos (IP-25)
+
+La concentración por clase solo se calcula con `VerifiedAssetClassification` persistida y compatible con la versión de taxonomía `aportiq-1`. La confirmación manual queda identificada como `USER_CONFIRMED`; no equivale a una referencia oficial de emisor/proveedor. Las referencias oficiales y los contrastes de proveedor requieren evidencia HTTPS.
+
+La clasificación es bitemporal: `verifiedAtEpochMillis` indica cuándo AportIQ conoció la afirmación y `validFromEpochMillis/validToEpochMillis` cuándo resulta efectiva. La selección histórica debe fijar ambos instantes. No se convierten automáticamente los valores antiguos de `InstrumentEntity.assetType`; un instrumento sin clasificación verificada deja incompleta la concentración por clase y debe mostrarse como no disponible, nunca como `OTHER`.

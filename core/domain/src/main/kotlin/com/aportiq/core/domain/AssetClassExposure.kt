@@ -31,8 +31,20 @@ data class VerifiedAssetClassification(
     val assetClass: AssetClass,
     val taxonomyVersion: String,
     val sourceId: String,
-    val verifiedAtEpochMillis: Long
-)
+    val verifiedAtEpochMillis: Long,
+    val verificationMethod: ClassificationVerificationMethod = ClassificationVerificationMethod.LEGACY_REFERENCE,
+    val evidenceReference: String? = null,
+    /** Effective interval is independent from when the classification became known. */
+    val validFromEpochMillis: Long = verifiedAtEpochMillis,
+    val validToEpochMillis: Long? = null
+) {
+    fun isKnownAt(knowledgeTimeEpochMillis: Long): Boolean =
+        verifiedAtEpochMillis <= knowledgeTimeEpochMillis
+
+    fun isEffectiveAt(effectiveTimeEpochMillis: Long): Boolean =
+        effectiveTimeEpochMillis >= validFromEpochMillis &&
+            (validToEpochMillis == null || effectiveTimeEpochMillis < validToEpochMillis)
+}
 
 /** Global hard cap applied to projected exposure for each canonical asset class. */
 data class AssetClassExposureGuardrails(
