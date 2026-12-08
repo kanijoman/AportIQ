@@ -506,13 +506,13 @@ object PortfolioMarketValuationCalculator {
         val marketValueByCurrency = mutableMapOf<String, BigDecimal>()
         val missing = linkedSetOf<String>()
 
-        snapshot.positions.values.forEach { position ->
+        snapshot.positions.forEach { (positionKey, position) ->
             val listingId = position.listingId
             val observation = listingId?.let {
                 eligible[Triple(position.instrumentId, it, position.currency)]
             }
             if (observation == null) {
-                missing += listingId ?: position.instrumentId
+                missing += listingId ?: positionKey
             } else {
                 val marketValue = position.quantity.multiply(observation.price)
                 marketValueByCurrency[position.currency] =
