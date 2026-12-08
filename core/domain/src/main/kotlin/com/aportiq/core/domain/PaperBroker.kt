@@ -254,7 +254,14 @@ class PaperBroker(
         require(state.buyReservationPrices.keys.all { id -> state.orders.any { it.brokerOrderId == id } })
         require(state.buyReservationPrices.values.all { it.signum() > 0 })
         require(state.latestQuoteTimestamps.values.all { it >= 0L })
-        require(state.quoteLiquidity.map { listOf(it.instrumentId, it.marketId, it.currency, it.observedAtEpochMillis) }.distinct().size == state.quoteLiquidity.size)
+        require(state.latestBidQuoteTimestamps.values.all { it >= 0L })
+        require(state.latestAskQuoteTimestamps.values.all { it >= 0L })
+        require(state.quoteLiquidity.map {
+            listOf(
+                it.instrumentId, it.marketId, it.currency, it.observedAtEpochMillis,
+                it.bidObservedAtEpochMillis, it.askObservedAtEpochMillis, it.source
+            )
+        }.distinct().size == state.quoteLiquidity.size)
         require(state.quoteLiquidity.all { it.bidRemaining.signum() >= 0 && it.askRemaining.signum() >= 0 })
         require(state.orderSequence >= state.orders.size.toLong() && state.executionSequence >= state.executions.size.toLong())
         state.requests.forEach { saved ->
