@@ -131,8 +131,9 @@ class PaperBrokerTest {
     @Test
     fun partialFillRemainsOpenAndCanCompleteOnLaterLiquidity() = runBlocking {
         val (paper, quotes) = broker(quote(askLiquidity = "1.5"))
-        val accepted = paper.submitOrder(order(tif = BrokerTimeInForce.GOOD_TIL_CANCELLED))
-            as BrokerOrderSubmission.Accepted
+        val accepted = paper.submitOrder(
+            order(type = BrokerOrderType.LIMIT, limit = "101", tif = BrokerTimeInForce.GOOD_TIL_CANCELLED)
+        ) as BrokerOrderSubmission.Accepted
         assertEquals(BrokerOrderStatus.PARTIALLY_FILLED, accepted.order.status)
         assertEquals(0, accepted.order.filledQuantity.compareTo(d("1.5")))
 
