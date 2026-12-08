@@ -36,7 +36,7 @@ class BacktestExperimentPayloadCodecTest {
         val encoded = BacktestExperimentPayloadCodec.encodeRequest(
             request("100", listOf(intent("a", "1")), emptyList())
         )
-        assertEquals(true, encoded.startsWith("aportiq-backtest-request-v3\\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-request-v3\n"))
         assertEquals(true, encoded.contains("86400000"))
     }
 
