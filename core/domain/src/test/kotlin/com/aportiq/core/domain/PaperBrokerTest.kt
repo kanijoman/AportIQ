@@ -19,10 +19,11 @@ class PaperBrokerTest {
         bidLiquidity: String = "10",
         askLiquidity: String = "10",
         observedAt: Long = 900L,
-        open: Boolean = true
+        open: Boolean = true,
+        marketId: String = "XETR"
     ) = PaperMarketQuote(
         instrumentId = "instrument-1",
-        marketId = "XETR",
+        marketId = marketId,
         currency = "EUR",
         bidPrice = d(bid),
         askPrice = d(ask),
@@ -56,7 +57,8 @@ class PaperBrokerTest {
                 fixedFee = d("0.50"),
                 proportionalFeeRate = d("0.001")
             ),
-            now = { 1_000L }
+            now = { 1_000L },
+            supportedMarkets = setOf("XETR")
         )
         return paper to source
     }
@@ -186,6 +188,9 @@ class PaperBrokerTest {
 
         val (closed) = broker(quote(open = false))
         assertTrue(closed.submitOrder(order()) is BrokerOrderSubmission.Rejected)
+
+        val (unsupportedMarket) = broker(quote(marketId = "XNYS"))
+        assertTrue(unsupportedMarket.submitOrder(order()) is BrokerOrderSubmission.Rejected)
     }
 
     @Test
