@@ -19,18 +19,21 @@ object BacktestDatasetIntegrity {
             compareBy<BacktestUniverseMembership> { it.listingId }
                 .thenBy { it.validFromEpochMillis }.thenBy { it.membershipId }
         )
+        val hasUniverseMetadata = memberships.isNotEmpty() ||
+            manifest.universeBasis != BacktestUniverseBasis.STATIC_UNVERIFIED ||
+            manifest.universeCoverageStartAtEpochMillis != null
         return buildString {
             append(when {
-                memberships.isNotEmpty() -> "aportiq-backtest-dataset-v3\n"
+                hasUniverseMetadata -> "aportiq-backtest-dataset-v3\n"
                 actions.isNotEmpty() -> "aportiq-backtest-dataset-v2\n"
                 else -> "aportiq-backtest-dataset-v1\n"
             })
             append(header)
-            if (memberships.isNotEmpty()) {
+            if (hasUniverseMetadata) {
                 listOf(
                     manifest.universeBasis.name,
-                    manifest.universeCoverageStartAtEpochMillis.toString(),
-                    manifest.universeCoverageEndExclusiveEpochMillis.toString()
+                    manifest.universeCoverageStartAtEpochMillis?.toString().orEmpty(),
+                    manifest.universeCoverageEndExclusiveEpochMillis?.toString().orEmpty()
                 ).forEach { append(encode(it)) }
             }
             append('\n')
