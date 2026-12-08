@@ -140,6 +140,8 @@ class PaperTradingRuntime(
                 broker = broker,
                 repository = paperTradingRepository,
                 persistence = persistence,
+                marketDataSource = marketDataSource,
+                policy = policy,
                 nowEpochMillis = nowEpochMillis
             )
             if (restored != null) session.recoverLedgerFromRestoredState()
