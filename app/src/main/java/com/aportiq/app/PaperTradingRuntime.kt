@@ -108,7 +108,18 @@ class PaperTradingRuntime(
                 require(cached.currency == currency) {
                     "A paper session cannot change currency during its lifetime"
                 }
-                cached.session.verifyLedgerAccountState(accountConfig)
+                cached.session.recoverLedgerFromRestoredState()
+                val latestLedger = portfolioRepository.ledgerEvents(portfolioId)
+                    .map(LedgerEventEntity::toDomain)
+                val latestSnapshot = LedgerProjector.projectDetailed(latestLedger)
+                    .accounts[accountId] ?: PortfolioSnapshot(emptyMap(), emptyMap())
+                val latestConfig = PaperTradingAccountSeedFactory.create(
+                    accountId = accountId,
+                    displayName = account.displayName,
+                    currency = currency,
+                    snapshot = latestSnapshot
+                )
+                cached.session.verifyLedgerAccountState(latestConfig)
                 return cached.session
             }
 
