@@ -416,3 +416,118 @@ object PortfolioPerformanceCalculator {
         require(currency.matches(Regex("[A-Z]{3}"))) { "Invalid currency: $currency" }
     }
 }
+
+
+/**
+ * An authoritative exception to an exchange's normal session calendar.
+ * The operator bulletin is required because a government decree alone does
+ * not establish the exchange's operational session hours.
+ */
+enum class MarketSessionOverrideType { FULL_CLOSURE, EARLY_CLOSE, SUSPENSION }
+
+data class MarketSessionOverride(
+    val id: String,
+    val exchangeCode: String,
+    val sessionDate: java.time.LocalDate,
+    val type: MarketSessionOverrideType,
+    /** Local exchange time of the final session close; null means no reliable final close. */
+    val finalCloseTimeLocal: java.time.LocalTime?,
+    val operatorBulletinUrl: String,
+    val governmentDecreeUrl: String? = null,
+    val announcedAtEpochMillis: Long,
+    val recordedAtEpochMillis: Long
+) {
+    init {
+        require(id.isNotBlank()) { "Market session override ID is required" }
+        require(exchangeCode.matches(Regex("[A-Z0-9]{2,8}"))) { "Invalid exchange code" }
+        require(operatorBulletinUrl.startsWith("https://")) {
+            "An official HTTPS market-operator bulletin is required"
+        }
+        require(governmentDecreeUrl == null || governmentDecreeUrl.startsWith("https://")) {
+            "Government decree URL must use HTTPS"
+        }
+        require(announcedAtEpochMillis >= 0L && recordedAtEpochMillis >= announcedAtEpochMillis) {
+            "Market session override timestamps are invalid"
+        }
+        when (type) {
+            MarketSessionOverrideType.FULL_CLOSURE ->
+                require(finalCloseTimeLocal == null) { "A full closure cannot have a final close time" }
+            MarketSessionOverrideType.EARLY_CLOSE ->
+                require(finalCloseTimeLocal != null) { "An early close requires its official close time" }
+            MarketSessionOverrideType.SUSPENSION -> Unit
+        }
+    }
+}
+
+
+data class CurrencyPortfolioValuation(
+    val currency: String,
+    val cash: BigDecimal,
+    val positionsMarketValue: BigDecimal
+) {
+    val totalEquity: BigDecimal get() = cash.add(positionsMarketValue)
+}
+
+data class PortfolioMarketValuation(
+    val byCurrency: Map<String, CurrencyPortfolioValuation>,
+    val missingPriceListingIds: Set<String>
+)
+
+/**
+ * Values positions only against fresh RAW observations for the exact listing,
+ * instrument and trading currency. It deliberately keeps currency totals
+ * separate: no implicit FX conversion is performed.
+ */
+object PortfolioMarketValuationCalculator {
+    fun calculate(
+        snapshot: PortfolioSnapshot,
+        observations: List<MarketPriceObservation>,
+        asOfEpochMillis: Long,
+        maxAgeMillis: Long
+    ): PortfolioMarketValuation {
+        require(asOfEpochMillis >= 0L) { "Valuation timestamp cannot be negative" }
+        require(maxAgeMillis >= 0L) { "Maximum market price age cannot be negative" }
+
+        val eligible = observations.filter { observation ->
+            observation.basis == MarketPriceBasis.RAW &&
+                observation.listingId != null &&
+                observation.instrumentId.isNotBlank() &&
+                observation.currency.matches(Regex("[A-Z]{3}")) &&
+                observation.price.signum() > 0 &&
+                observation.observedAtEpochMillis in (asOfEpochMillis - maxAgeMillis).coerceAtLeast(0L)..asOfEpochMillis &&
+                observation.receivedAtEpochMillis in observation.observedAtEpochMillis..asOfEpochMillis
+        }.groupBy { Triple(it.instrumentId, it.listingId, it.currency) }
+            .mapValues { (_, revisions) ->
+                revisions.maxWith(compareBy<MarketPriceObservation> { it.observedAtEpochMillis }
+                    .thenBy { it.receivedAtEpochMillis })
+            }
+
+        val cashByCurrency = snapshot.cashByCurrency.toMutableMap()
+        val marketValueByCurrency = mutableMapOf<String, BigDecimal>()
+        val missing = linkedSetOf<String>()
+
+        snapshot.positions.forEach { (positionKey, position) ->
+            val listingId = position.listingId
+            val observation = listingId?.let {
+                eligible[Triple(position.instrumentId, it, position.currency)]
+            }
+            if (observation == null) {
+                missing += listingId ?: positionKey
+            } else {
+                val marketValue = position.quantity.multiply(observation.price)
+                marketValueByCurrency[position.currency] =
+                    (marketValueByCurrency[position.currency] ?: BigDecimal.ZERO).add(marketValue)
+            }
+        }
+
+        val currencies = (cashByCurrency.keys + marketValueByCurrency.keys).toSortedSet()
+        val valuations = currencies.associateWith { currency ->
+            CurrencyPortfolioValuation(
+                currency = currency,
+                cash = cashByCurrency[currency] ?: BigDecimal.ZERO,
+                positionsMarketValue = marketValueByCurrency[currency] ?: BigDecimal.ZERO
+            )
+        }
+        return PortfolioMarketValuation(valuations, missing)
+    }
+}

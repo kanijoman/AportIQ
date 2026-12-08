@@ -10,10 +10,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.aportiq.core.data.BrokerAccountEntity
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.domain.ListingStatus
+import com.aportiq.core.domain.MarketSessionOverrideType
 import java.math.BigDecimal
 
 @Composable
@@ -22,6 +24,16 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
             val screenState by portfolioViewModel.screenState.collectAsState()
             MaterialTheme {
                 var name by remember { mutableStateOf("") }
+                var eodhdToken by remember { mutableStateOf("") }
+                var eodhdProviderSymbol by remember { mutableStateOf("") }
+                var eodhdProviderExchange by remember { mutableStateOf("") }
+                var overrideExchange by remember { mutableStateOf("") }
+                var overrideSessionDate by remember { mutableStateOf("") }
+                var overrideAnnouncedAt by remember { mutableStateOf("") }
+                var overrideType by remember { mutableStateOf(MarketSessionOverrideType.FULL_CLOSURE) }
+                var overrideCloseTime by remember { mutableStateOf("") }
+                var overrideBulletinUrl by remember { mutableStateOf("") }
+                var overrideDecreeUrl by remember { mutableStateOf("") }
                 var currency by remember { mutableStateOf("EUR") }
                 val portfolios = screenState.portfolios
                 val selected = screenState.selectedPortfolio
@@ -78,6 +90,32 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
 
                         if (selected != null) {
                             HorizontalDivider()
+                            Text("Datos de mercado EODHD", style = MaterialTheme.typography.titleMedium)
+                            OutlinedTextField(
+                                value = eodhdToken,
+                                onValueChange = { eodhdToken = it },
+                                label = { Text(if (screenState.eodhdTokenConfigured) "Actualizar token EODHD" else "Token API EODHD") },
+                                visualTransformation = PasswordVisualTransformation(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        portfolioViewModel.saveEodhdToken(eodhdToken)
+                                        eodhdToken = ""
+                                    },
+                                    enabled = eodhdToken.isNotBlank()
+                                ) { Text("Guardar token cifrado") }
+                                Button(
+                                    onClick = portfolioViewModel::syncEodhdPrices,
+                                    enabled = screenState.eodhdTokenConfigured && !screenState.eodhdSyncInProgress
+                                ) {
+                                    Text(if (screenState.eodhdSyncInProgress) "Sincronizando…" else "Sincronizar cierres EOD")
+                                }
+                            }
+                            Text(screenState.marketDataStatus, style = MaterialTheme.typography.bodySmall)
+
                             Text("Cuentas de la cartera", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(accountName, { accountName = it }, label = { Text("Nueva cuenta manual") }, modifier = Modifier.fillMaxWidth())
                             Button(onClick = {
@@ -155,6 +193,110 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                     listingTimezone.isNotBlank() && listingCalendar.isNotBlank() &&
                                     (selectedInstrumentId != null || instrumentName.isNotBlank() && instrumentType.isNotBlank())
                             ) { Text(if (selectedInstrumentId == null) "Crear instrumento y listing" else "Añadir listing") }
+
+                            if (selectedListingId != null) {
+                                HorizontalDivider()
+                                Text("Mapping de proveedor EODHD", style = MaterialTheme.typography.titleSmall)
+                                Text("Introduce el símbolo y código de exchange exactos de EODHD. Al confirmar, el mapping queda marcado como verificado por el usuario.")
+                                OutlinedTextField(
+                                    value = eodhdProviderSymbol,
+                                    onValueChange = { eodhdProviderSymbol = it.trim() },
+                                    label = { Text("Símbolo EODHD (p. ej. AAPL.US)") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = eodhdProviderExchange,
+                                    onValueChange = { eodhdProviderExchange = it.uppercase() },
+                                    label = { Text("Exchange EODHD (p. ej. US)") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(
+                                    onClick = {
+                                        portfolioViewModel.registerEodhdMapping(
+                                            selectedListingId,
+                                            eodhdProviderSymbol,
+                                            eodhdProviderExchange
+                                        )
+                                        eodhdProviderSymbol = ""
+                                        eodhdProviderExchange = ""
+                                    },
+                                    enabled = eodhdProviderSymbol.isNotBlank() && eodhdProviderExchange.isNotBlank()
+                                ) { Text("Confirmar mapping EODHD") }
+                            }
+
+                            HorizontalDivider()
+                            Text("Excepción extraordinaria de mercado", style = MaterialTheme.typography.titleSmall)
+                            Text("Registra el boletín oficial del operador cuando una decisión extraordinaria altere la sesión. El decreto es evidencia complementaria.")
+                            OutlinedTextField(
+                                value = overrideExchange,
+                                onValueChange = { overrideExchange = it.uppercase() },
+                                label = { Text("Exchange EODHD") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = overrideSessionDate,
+                                onValueChange = { overrideSessionDate = it },
+                                label = { Text("Fecha de sesión (AAAA-MM-DD)") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                MarketSessionOverrideType.entries.forEach { type ->
+                                    FilterChip(
+                                        selected = overrideType == type,
+                                        onClick = { overrideType = type },
+                                        label = { Text(type.name) }
+                                    )
+                                }
+                            }
+                            if (overrideType != MarketSessionOverrideType.FULL_CLOSURE) {
+                                OutlinedTextField(
+                                    value = overrideCloseTime,
+                                    onValueChange = { overrideCloseTime = it },
+                                    label = { Text("Hora local de cierre (HH:MM)") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            OutlinedTextField(
+                                value = overrideAnnouncedAt,
+                                onValueChange = { overrideAnnouncedAt = it },
+                                label = { Text("Anunciado en UTC (AAAA-MM-DDTHH:MM:SSZ)") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = overrideBulletinUrl,
+                                onValueChange = { overrideBulletinUrl = it },
+                                label = { Text("URL HTTPS del boletín oficial del operador") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = overrideDecreeUrl,
+                                onValueChange = { overrideDecreeUrl = it },
+                                label = { Text("URL del decreto (opcional)") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    portfolioViewModel.recordMarketSessionOverride(
+                                        exchangeCode = overrideExchange,
+                                        sessionDate = overrideSessionDate,
+                                        type = overrideType,
+                                        finalCloseTimeLocal = overrideCloseTime,
+                                        announcedAtUtc = overrideAnnouncedAt,
+                                        operatorBulletinUrl = overrideBulletinUrl,
+                                        governmentDecreeUrl = overrideDecreeUrl
+                                    )
+                                    overrideSessionDate = ""
+                                    overrideAnnouncedAt = ""
+                                    overrideCloseTime = ""
+                                    overrideBulletinUrl = ""
+                                    overrideDecreeUrl = ""
+                                },
+                                enabled = overrideExchange.isNotBlank() &&
+                                    overrideSessionDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) &&
+                                    overrideAnnouncedAt.endsWith("Z") &&
+                                    overrideBulletinUrl.startsWith("https://") &&
+                                    (overrideType != MarketSessionOverrideType.EARLY_CLOSE || overrideCloseTime.matches(Regex("\\d{2}:\\d{2}")))
+                            ) { Text("Guardar excepción oficial") }
 
                             Text("Registrar operación · ${selected!!.name}", style = MaterialTheme.typography.titleMedium)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -256,6 +398,8 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                 selectedAccountId = screenState.selectedAccountId,
                                 onSelectAccount = portfolioViewModel::selectAccountFilter
                             )
+                            Text("Valoración de mercado", style = MaterialTheme.typography.titleMedium)
+                            Text(screenState.marketValuationSummary, style = MaterialTheme.typography.bodyMedium)
                             correctableTransfers.forEach { (originalOut, originalIn) ->
                                 val sourceName = brokerAccounts.firstOrNull { it.id == originalOut.brokerAccountId }?.displayName ?: "origen"
                                 val targetName = brokerAccounts.firstOrNull { it.id == originalIn.brokerAccountId }?.displayName ?: "destino"

@@ -17,7 +17,8 @@ import kotlinx.coroutines.withContext
 internal class UrlConnectionTextHttpClient(
     private val connectTimeoutMillis: Int,
     private val readTimeoutMillis: Int,
-    private val userAgent: String
+    private val userAgent: String,
+    private val acceptHeader: String = "text/csv"
 ) {
     suspend fun get(url: String): String = withContext(Dispatchers.IO) {
         suspendCancellableCoroutine { continuation ->
@@ -30,7 +31,7 @@ internal class UrlConnectionTextHttpClient(
                 activeConnection.requestMethod = "GET"
                 activeConnection.connectTimeout = connectTimeoutMillis
                 activeConnection.readTimeout = readTimeoutMillis
-                activeConnection.setRequestProperty("Accept", "text/csv")
+                activeConnection.setRequestProperty("Accept", acceptHeader)
                 activeConnection.setRequestProperty("User-Agent", userAgent)
 
                 val status = activeConnection.responseCode

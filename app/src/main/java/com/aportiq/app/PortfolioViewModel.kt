@@ -10,15 +10,29 @@ import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.EodhdMarketPriceProvider
+import com.aportiq.core.data.EodhdMarketPriceSyncUseCase
+import com.aportiq.core.data.MarketPriceObservationDatabase
+import com.aportiq.core.data.MarketPriceObservationRepository
+import com.aportiq.core.data.MarketSessionOverrideRepository
 import com.aportiq.core.domain.AccountAttribution
 import com.aportiq.core.domain.InstrumentReference
 import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.LedgerType
+import com.aportiq.core.domain.MarketPriceBasis
+import com.aportiq.core.domain.MarketPriceObservation
+import com.aportiq.core.domain.MarketSessionOverrideType
+import com.aportiq.core.domain.PortfolioMarketValuationCalculator
+import com.aportiq.core.domain.ProviderInstrumentMapping
+import com.aportiq.core.domain.ProviderMappingStatus
 import com.aportiq.core.domain.Listing
 import com.aportiq.core.domain.ListingStatus
 import java.math.BigDecimal
 import java.util.UUID
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +59,10 @@ data class PortfolioScreenState(
     val ledgerSummary: String = "Selecciona una cartera para consultar su libro.",
     val accountLedgerSummary: String = "Selecciona una cuenta para consultar sus movimientos.",
     val correctableTransfers: List<Pair<LedgerEventEntity, LedgerEventEntity>> = emptyList(),
+    val marketValuationSummary: String = "Sin valoración de mercado disponible.",
+    val marketDataStatus: String = "Configura EODHD para sincronizar precios.",
+    val eodhdSyncInProgress: Boolean = false,
+    val eodhdTokenConfigured: Boolean = false,
     val message: String? = null
 ) {
     fun selectingPortfolio(portfolio: PortfolioEntity?): PortfolioScreenState = copy(
@@ -56,7 +74,8 @@ data class PortfolioScreenState(
         transferTargetAccountId = null,
         ledgerSummary = if (portfolio == null) "Selecciona una cartera para consultar su libro." else "Cargando libro contable…",
         accountLedgerSummary = "Selecciona una cuenta para consultar sus movimientos.",
-        correctableTransfers = emptyList()
+        correctableTransfers = emptyList(),
+        marketValuationSummary = "Sin valoración de mercado disponible para esta cartera."
     )
 
     fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
@@ -80,6 +99,10 @@ data class RegisterListingRequest(
 
 class PortfolioViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = PortfolioRepository(PortfolioDatabase.get(application).portfolioDao())
+    private val marketPriceDatabase = MarketPriceObservationDatabase.get(application)
+    private val marketPriceRepository = MarketPriceObservationRepository(marketPriceDatabase.marketPriceObservationDao())
+    private val sessionOverrideRepository = MarketSessionOverrideRepository(marketPriceDatabase.marketSessionOverrideDao())
+    private val credentialStore = EodhdCredentialStore(application)
     private val operationUseCase = PortfolioOperationUseCase(
         object : PortfolioOperationGateway {
             override suspend fun appendEvent(event: LedgerEventEntity) = repository.appendEvent(event)
@@ -95,6 +118,9 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     private var ledgerRefreshToken = 0L
 
     init {
+        mutableScreenState.value = mutableScreenState.value.copy(
+            eodhdTokenConfigured = runCatching { !credentialStore.read().isNullOrBlank() }.getOrDefault(false)
+        )
         viewModelScope.launch {
             repository.observePortfolios().collect { portfolios ->
                 mutableScreenState.value = mutableScreenState.value.copy(portfolios = portfolios)
@@ -194,6 +220,151 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         val state = mutableScreenState.value
         if (listingId != null && state.listings.none { it.id == listingId && it.status == ListingStatus.ACTIVE.name }) return
         mutableScreenState.value = state.copy(selectedListingId = listingId)
+    }
+
+
+    fun saveEodhdToken(token: String) {
+        try {
+            credentialStore.save(token)
+            mutableScreenState.value = mutableScreenState.value.copy(
+                eodhdTokenConfigured = true,
+                marketDataStatus = "Credencial EODHD guardada de forma cifrada."
+            )
+            publishMessage("Credencial EODHD guardada")
+        } catch (failure: Exception) {
+            publishScreenError(failure, "No se pudo guardar la credencial EODHD")
+        }
+    }
+
+    fun registerEodhdMapping(listingId: String, providerSymbol: String, providerExchange: String) {
+        val listing = mutableScreenState.value.listings.singleOrNull { it.id == listingId } ?: run {
+            publishScreenError(IllegalArgumentException("Selecciona un listing activo"), "Selecciona un listing activo")
+            return
+        }
+        val symbol = providerSymbol.trim()
+        val exchange = providerExchange.trim().uppercase()
+        if (symbol.isBlank() || exchange.isBlank()) {
+            publishScreenError(IllegalArgumentException("El símbolo y exchange EODHD son obligatorios"), "Completa el mapping EODHD")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val existing = repository.providerMappingsForListing(listingId)
+                    .filter { it.providerId == "EODHD" }
+                require(existing.isEmpty()) {
+                    "Este listing ya tiene un mapping EODHD. No se crea un segundo mapping ambiguo."
+                }
+                val now = System.currentTimeMillis()
+                repository.registerProviderMapping(
+                    ProviderInstrumentMapping(
+                        id = UUID.randomUUID().toString(),
+                        providerId = "EODHD",
+                        listingId = listingId,
+                        providerSymbol = symbol,
+                        providerExchange = exchange,
+                        verifiedAtEpochMillis = now,
+                        verificationMethod = "USER_CONFIRMED_EODHD_SYMBOL_AND_EXCHANGE",
+                        status = ProviderMappingStatus.VERIFIED
+                    )
+                )
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    marketDataStatus = "Mapping EODHD verificado manualmente para ${listing.localSymbol}."
+                )
+                publishMessage("Mapping EODHD registrado")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo registrar el mapping EODHD")
+            }
+        }
+    }
+
+
+    fun recordMarketSessionOverride(
+        exchangeCode: String,
+        sessionDate: String,
+        type: MarketSessionOverrideType,
+        finalCloseTimeLocal: String?,
+        announcedAtUtc: String,
+        operatorBulletinUrl: String,
+        governmentDecreeUrl: String?
+    ) {
+        viewModelScope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val override = com.aportiq.core.domain.MarketSessionOverride(
+                    id = UUID.randomUUID().toString(),
+                    exchangeCode = exchangeCode.trim().uppercase(),
+                    sessionDate = LocalDate.parse(sessionDate.trim()),
+                    type = type,
+                    finalCloseTimeLocal = finalCloseTimeLocal?.trim()?.takeIf { it.isNotBlank() }?.let(LocalTime::parse),
+                    operatorBulletinUrl = operatorBulletinUrl.trim(),
+                    governmentDecreeUrl = governmentDecreeUrl?.trim()?.takeIf { it.isNotBlank() },
+                    announcedAtEpochMillis = Instant.parse(announcedAtUtc.trim()).toEpochMilli(),
+                    recordedAtEpochMillis = now
+                )
+                sessionOverrideRepository.record(override)
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    marketDataStatus = "Excepción oficial registrada para ${override.exchangeCode} · ${override.sessionDate}."
+                )
+                publishMessage("Excepción de calendario guardada")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo registrar la excepción de calendario")
+            }
+        }
+    }
+
+    fun syncEodhdPrices() {
+        if (mutableScreenState.value.eodhdSyncInProgress) return
+        val token = runCatching { credentialStore.read() }.getOrNull()
+        if (token.isNullOrBlank()) {
+            mutableScreenState.value = mutableScreenState.value.copy(
+                marketDataStatus = "Guarda primero el token EODHD."
+            )
+            return
+        }
+        mutableScreenState.value = mutableScreenState.value.copy(
+            eodhdSyncInProgress = true,
+            marketDataStatus = "Sincronizando cierres diarios EODHD…"
+        )
+        viewModelScope.launch {
+            try {
+                val provider = EodhdMarketPriceProvider(
+                    apiToken = token,
+                    sessionOverrideLookup = { exchange, date ->
+                        sessionOverrideRepository.findLatest(exchange, date)
+                    }
+                )
+                val now = System.currentTimeMillis()
+                val result = EodhdMarketPriceSyncUseCase(
+                    portfolioRepository = repository,
+                    marketPriceRepository = marketPriceRepository,
+                    provider = provider,
+                    nowEpochMillis = System::currentTimeMillis
+                ).sync(
+                    fromEpochMillis = (now - 30L * 24L * 60L * 60L * 1_000L).coerceAtLeast(0L),
+                    toEpochMillis = now
+                )
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    marketDataStatus = when (result.status) {
+                        com.aportiq.core.data.MarketPriceSyncStatus.EMPTY -> "EODHD no devolvió cierres para los mappings actuales."
+                        com.aportiq.core.data.MarketPriceSyncStatus.PERSISTED ->
+                            "Sincronización EODHD completada: ${result.observationCount} cierres guardados en ${result.attempts} intento(s)."
+                    }
+                )
+                mutableScreenState.value.selectedPortfolio?.id?.let { refreshLedger(it) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    marketDataStatus = failure.message ?: "Falló la sincronización EODHD."
+                )
+            } finally {
+                mutableScreenState.value = mutableScreenState.value.copy(eodhdSyncInProgress = false)
+            }
+        }
     }
 
     fun createPortfolio(name: String, currency: String) {
@@ -365,7 +536,35 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             )
         }
         val projection = LedgerProjector.projectDetailed(events)
+
         val snapshot = projection.consolidated
+        val valuationAt = System.currentTimeMillis()
+        val marketObservations = marketPriceRepository.observationsAsOf(
+            source = "EODHD",
+            asOfEpochMillis = valuationAt,
+            maxAgeMillis = 7L * 24L * 60L * 60L * 1_000L
+        )
+        val marketValuation = PortfolioMarketValuationCalculator.calculate(
+            snapshot = snapshot,
+            observations = marketObservations,
+            asOfEpochMillis = valuationAt,
+            maxAgeMillis = 7L * 24L * 60L * 60L * 1_000L
+        )
+        val valuationLines = marketValuation.byCurrency.values.joinToString("\\n") { value ->
+            "${value.currency}: efectivo ${value.cash.toPlainString()} + posiciones ${value.positionsMarketValue.toPlainString()} = ${value.totalEquity.toPlainString()}"
+        }
+        val missingPrices = marketValuation.missingPriceListingIds
+            .joinToString(", ")
+            .takeIf { it.isNotBlank() }
+        val marketValuationSummary = buildString {
+            append("Valoración por divisa (RAW EODHD, máximo 7 días; sin conversión FX):")
+            append("\\n")
+            append(valuationLines.ifBlank { "Sin efectivo ni precios de mercado disponibles." })
+            if (missingPrices != null) {
+                append("\\nSin precio reciente o listing: ")
+                append(missingPrices)
+            }
+        }
         val cash = snapshot.cashByCurrency.entries.joinToString { "${it.key}: ${it.value.toPlainString()}" }.ifBlank { "0" }
         val positions = snapshot.positions.values.joinToString { position ->
             "${position.instrumentId} · ${position.listingId ?: "histórico sin listing"} · ${position.currency}: ${position.quantity.toPlainString()} uds. · coste medio ${position.averageCost.toPlainString()}"
@@ -408,6 +607,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             mutableScreenState.value = current.copy(
                 ledgerSummary = ledgerSummary,
                 accountLedgerSummary = accountSummary,
+                marketValuationSummary = marketValuationSummary,
                 correctableTransfers = correctable
             )
         }

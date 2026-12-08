@@ -15,6 +15,10 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.aportiq.core.domain.MarketPriceBasis
 import com.aportiq.core.domain.MarketPriceObservation
+import com.aportiq.core.domain.MarketSessionOverride
+import com.aportiq.core.domain.MarketSessionOverrideType
+import java.time.LocalDate
+import java.time.LocalTime
 import java.math.BigDecimal
 
 @Entity(
@@ -196,13 +200,107 @@ val MARKET_PRICE_MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+
+
+@Entity(
+    tableName = "market_session_overrides",
+    indices = [Index(value = ["exchangeCode", "sessionDate", "announcedAtEpochMillis", "recordedAtEpochMillis"])]
+)
+data class MarketSessionOverrideEntity(
+    @PrimaryKey val id: String,
+    val exchangeCode: String,
+    val sessionDate: String,
+    val type: String,
+    val finalCloseTimeLocal: String?,
+    val operatorBulletinUrl: String,
+    val governmentDecreeUrl: String?,
+    val announcedAtEpochMillis: Long,
+    val recordedAtEpochMillis: Long
+) {
+    fun toDomain() = MarketSessionOverride(
+        id = id,
+        exchangeCode = exchangeCode,
+        sessionDate = LocalDate.parse(sessionDate),
+        type = MarketSessionOverrideType.valueOf(type),
+        finalCloseTimeLocal = finalCloseTimeLocal?.let(LocalTime::parse),
+        operatorBulletinUrl = operatorBulletinUrl,
+        governmentDecreeUrl = governmentDecreeUrl,
+        announcedAtEpochMillis = announcedAtEpochMillis,
+        recordedAtEpochMillis = recordedAtEpochMillis
+    )
+
+    companion object {
+        fun fromDomain(value: MarketSessionOverride) = MarketSessionOverrideEntity(
+            id = value.id,
+            exchangeCode = value.exchangeCode,
+            sessionDate = value.sessionDate.toString(),
+            type = value.type.name,
+            finalCloseTimeLocal = value.finalCloseTimeLocal?.toString(),
+            operatorBulletinUrl = value.operatorBulletinUrl,
+            governmentDecreeUrl = value.governmentDecreeUrl,
+            announcedAtEpochMillis = value.announcedAtEpochMillis,
+            recordedAtEpochMillis = value.recordedAtEpochMillis
+        )
+    }
+}
+
+@Dao
+interface MarketSessionOverrideDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(override: MarketSessionOverrideEntity)
+
+    @Query("""
+        SELECT * FROM market_session_overrides
+        WHERE exchangeCode = :exchangeCode AND sessionDate = :sessionDate
+        ORDER BY announcedAtEpochMillis DESC, recordedAtEpochMillis DESC, id DESC
+        LIMIT 1
+    """)
+    suspend fun findLatest(exchangeCode: String, sessionDate: String): MarketSessionOverrideEntity?
+}
+
+/** Append-only official session exceptions, ordered by announcement/recording time. */
+class MarketSessionOverrideRepository(private val dao: MarketSessionOverrideDao) {
+    suspend fun record(override: MarketSessionOverride) {
+        dao.insert(MarketSessionOverrideEntity.fromDomain(override))
+    }
+
+    suspend fun findLatest(exchangeCode: String, sessionDate: LocalDate): MarketSessionOverride? {
+        require(exchangeCode.matches(Regex("[A-Z0-9]{2,8}"))) { "Invalid exchange code" }
+        return dao.findLatest(exchangeCode, sessionDate.toString())?.toDomain()
+    }
+}
+
+
+val MARKET_PRICE_MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS market_session_overrides (
+                id TEXT NOT NULL PRIMARY KEY,
+                exchangeCode TEXT NOT NULL,
+                sessionDate TEXT NOT NULL,
+                type TEXT NOT NULL,
+                finalCloseTimeLocal TEXT,
+                operatorBulletinUrl TEXT NOT NULL,
+                governmentDecreeUrl TEXT,
+                announcedAtEpochMillis INTEGER NOT NULL,
+                recordedAtEpochMillis INTEGER NOT NULL
+            )
+        """.trimIndent())
+        db.execSQL("""
+            CREATE INDEX IF NOT EXISTS index_market_session_overrides_exchangeCode_sessionDate_announcedAtEpochMillis_recordedAtEpochMillis
+            ON market_session_overrides(exchangeCode, sessionDate, announcedAtEpochMillis, recordedAtEpochMillis)
+        """.trimIndent())
+    }
+}
+
 @Database(
-    entities = [MarketPriceObservationEntity::class],
-    version = 2,
+    entities = [MarketPriceObservationEntity::class, MarketSessionOverrideEntity::class],
+    version = 3,
     exportSchema = true
 )
 abstract class MarketPriceObservationDatabase : RoomDatabase() {
     abstract fun marketPriceObservationDao(): MarketPriceObservationDao
+    abstract fun marketSessionOverrideDao(): MarketSessionOverrideDao
 
     companion object {
         @Volatile private var INSTANCE: MarketPriceObservationDatabase? = null
@@ -212,7 +310,7 @@ abstract class MarketPriceObservationDatabase : RoomDatabase() {
                 context.applicationContext,
                 MarketPriceObservationDatabase::class.java,
                 "aportiq-market-prices.db"
-            ).addMigrations(MARKET_PRICE_MIGRATION_1_2).build().also { INSTANCE = it }
+            ).addMigrations(MARKET_PRICE_MIGRATION_1_2, MARKET_PRICE_MIGRATION_2_3).build().also { INSTANCE = it }
         }
     }
 }
