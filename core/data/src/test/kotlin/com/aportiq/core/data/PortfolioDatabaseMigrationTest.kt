@@ -48,7 +48,7 @@ class PortfolioDatabaseMigrationDeviceTest {
         }
 
         val migrated = Room.databaseBuilder(context, PortfolioDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
         try {
             val dao = migrated.portfolioDao()
@@ -82,7 +82,7 @@ class PortfolioDatabaseMigrationDeviceTest {
             assertEquals(0, legacyPosition.quantity.compareTo(java.math.BigDecimal("2")))
             assertEquals(0, legacyPosition.averageCost.compareTo(java.math.BigDecimal("10.50")))
             assertEquals(emptyList<ListingEntity>(), dao.getListingsForInstrument("legacy-instrument"))
-            assertEquals(3, migrated.openHelper.writableDatabase.version)
+            assertEquals(4, migrated.openHelper.writableDatabase.version)
         } finally {
             migrated.close()
             context.deleteDatabase(name)
@@ -91,7 +91,7 @@ class PortfolioDatabaseMigrationDeviceTest {
 
 
     @Test
-    fun migratesV2DirectlyToV3PreservingLedgerAndAddingListingSchema() = runBlocking {
+    fun migratesV2ThroughV4PreservingLedgerAndAddingListingAndClassificationSchema() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val name = "aportiq-migration-v2-v3-${UUID.randomUUID()}.db"
         context.deleteDatabase(name)
@@ -143,7 +143,7 @@ class PortfolioDatabaseMigrationDeviceTest {
         }
 
         val migrated = Room.databaseBuilder(context, PortfolioDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
         try {
             val dao = migrated.portfolioDao()
@@ -165,7 +165,7 @@ class PortfolioDatabaseMigrationDeviceTest {
             assertEquals(emptyList<ListingEntity>(), dao.getListingsForInstrument("instrument-v2"))
 
             val db = migrated.openHelper.writableDatabase
-            assertEquals(3, db.version)
+            assertEquals(4, db.version)
             db.query("PRAGMA foreign_key_list(ledger_events)").use { cursor ->
                 val targets = buildList {
                     while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("table")))
