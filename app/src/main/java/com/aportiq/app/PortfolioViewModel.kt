@@ -16,6 +16,10 @@ import com.aportiq.core.data.MarketPriceObservationDatabase
 import com.aportiq.core.data.MarketPriceObservationRepository
 import com.aportiq.core.data.MarketSessionOverrideRepository
 import com.aportiq.core.domain.AccountAttribution
+import com.aportiq.core.domain.AssetClass
+import com.aportiq.core.domain.ASSET_CLASS_TAXONOMY_VERSION
+import com.aportiq.core.domain.ClassificationVerificationMethod
+import com.aportiq.core.domain.VerifiedAssetClassification
 import com.aportiq.core.domain.InstrumentReference
 import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerProjector
@@ -60,6 +64,8 @@ data class PortfolioScreenState(
     val accountLedgerSummary: String = "Selecciona una cuenta para consultar sus movimientos.",
     val correctableTransfers: List<Pair<LedgerEventEntity, LedgerEventEntity>> = emptyList(),
     val marketValuationSummary: String = "Sin valoración de mercado disponible.",
+    val assetClassSelection: String = AssetClass.EQUITY.name,
+    val assetClassificationSummary: String = "Sin clasificación verificada.",
     val marketDataStatus: String = "Configura EODHD para sincronizar precios.",
     val eodhdSyncInProgress: Boolean = false,
     val eodhdTokenConfigured: Boolean = false,
@@ -81,7 +87,9 @@ data class PortfolioScreenState(
     fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
         selectedInstrumentId = instrumentId,
         selectedListingId = null,
-        listings = emptyList()
+        listings = emptyList(),
+        assetClassSelection = AssetClass.EQUITY.name,
+        assetClassificationSummary = if (instrumentId == null) "Selecciona un instrumento para clasificarlo." else "Consultando clasificación verificada…"
     )
 
     fun selectingAccount(accountId: String?): PortfolioScreenState = copy(selectedAccountId = accountId)
@@ -209,13 +217,59 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             try {
                 val listings = repository.listingsForInstrument(instrumentId)
+                val now = System.currentTimeMillis()
+                val classification = repository.assetClassificationAsOf(instrumentId, now, now)
                 if (mutableScreenState.value.selectedInstrumentId == instrumentId) {
-                    mutableScreenState.value = mutableScreenState.value.copy(listings = listings)
+                    mutableScreenState.value = mutableScreenState.value.copy(
+                        listings = listings,
+                        assetClassSelection = classification?.assetClass?.name ?: AssetClass.EQUITY.name,
+                        assetClassificationSummary = classification?.let {
+                            "${it.assetClass} · ${it.verificationMethod} · verificada en ${it.verifiedAtEpochMillis}"
+                        } ?: "Sin clasificación verificada. No se usará `assetType` como sustituto."
+                    )
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                publishScreenError(failure, "No se pudieron cargar los listings")
+                publishScreenError(failure, "No se pudieron cargar los datos del instrumento")
+            }
+        }
+    }
+
+    fun selectAssetClass(assetClassName: String) {
+        val assetClass = runCatching { AssetClass.valueOf(assetClassName) }.getOrNull() ?: return
+        if (assetClass == AssetClass.CASH) return
+        mutableScreenState.value = mutableScreenState.value.copy(assetClassSelection = assetClass.name)
+    }
+
+    fun confirmSelectedInstrumentClassification() {
+        val state = mutableScreenState.value
+        val instrumentId = state.selectedInstrumentId ?: return
+        val assetClass = runCatching { AssetClass.valueOf(state.assetClassSelection) }.getOrNull() ?: return
+        if (assetClass == AssetClass.CASH) return
+        viewModelScope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val classification = VerifiedAssetClassification(
+                    instrumentId = instrumentId,
+                    assetClass = assetClass,
+                    taxonomyVersion = ASSET_CLASS_TAXONOMY_VERSION,
+                    sourceId = "USER_CONFIRMATION",
+                    verifiedAtEpochMillis = now,
+                    verificationMethod = ClassificationVerificationMethod.USER_CONFIRMED,
+                    validFromEpochMillis = now
+                )
+                repository.saveAssetClassification(classification)
+                if (mutableScreenState.value.selectedInstrumentId == instrumentId) {
+                    mutableScreenState.value = mutableScreenState.value.copy(
+                        assetClassificationSummary = "${assetClass.name} · confirmada por el usuario · ${now}"
+                    )
+                }
+                publishMessage("Clasificación ${assetClass.name} confirmada para el instrumento")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo guardar la clasificación del instrumento")
             }
         }
     }
