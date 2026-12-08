@@ -67,7 +67,7 @@ class EodhdMarketPriceWorkerTest {
         assertEquals(now, status.lastSuccessAtEpochMillis)
         assertEquals(3, status.lastObservationCount)
         assertEquals(EodhdMarketPriceSyncOutcome.SUCCEEDED, status.outcome)
-        assertFalse(status.lastError.isNullOrBlank())
+        assertTrue(status.lastError.isNullOrBlank())
     }
 
     @Test
