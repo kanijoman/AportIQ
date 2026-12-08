@@ -83,7 +83,7 @@ class MarketPriceObservationRepositoryTest {
             observedAt = 100,
             receivedAt = 105
         )
-        val replay = original.copy(receivedAtEpochMillis = 120)
+        val replay = original.copy(price = BigDecimal("101.250"), receivedAtEpochMillis = 120)
 
         repository.save(listOf(original))
         repository.save(listOf(replay))
