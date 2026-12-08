@@ -2,7 +2,6 @@ package com.aportiq.app
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import java.util.Base64
 import javax.crypto.SecretKey
 import javax.crypto.spec.SecretKeySpec
 import org.junit.After
@@ -14,8 +13,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class EodhdCredentialStoreTest {
     private lateinit var preferences: android.content.SharedPreferences
     private lateinit var keyProvider: TestKeyProvider
