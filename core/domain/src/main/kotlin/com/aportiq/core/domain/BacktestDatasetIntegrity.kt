@@ -128,6 +128,16 @@ object BacktestDatasetIntegrity {
                 }
             }
         }
+        if (dataset.manifest.universeBasis == BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP) {
+            dataset.corporateActions.filterIsInstance<BacktestDelistingSettlement>().forEach { delisting ->
+                require(dataset.universeMembership.any {
+                    it.instrumentId == delisting.instrumentId && it.listingId == delisting.listingId &&
+                        it.validUntilEpochMillis == delisting.effectiveAtEpochMillis
+                }) {
+                    "Delisting timestamp must close its point-in-time universe membership interval"
+                }
+            }
+        }
     }
 
     private fun decimal(value: BigDecimal): String =

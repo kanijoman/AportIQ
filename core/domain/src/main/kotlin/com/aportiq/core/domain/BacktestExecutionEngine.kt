@@ -275,6 +275,10 @@ object BacktestExecutionEngine {
         }
         require(dataset.universeMembership.map(BacktestUniverseMembership::membershipId).distinct().size ==
             dataset.universeMembership.size) { "Universe membership IDs must be unique" }
+        require(dataset.universeMembership.isEmpty() ||
+            dataset.manifest.universeBasis == BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP) {
+            "Membership history requires the point-in-time universe basis"
+        }
         dataset.universeMembership.forEach { membership ->
             require(dataset.bars.any {
                 it.instrumentId == membership.instrumentId && it.listingId == membership.listingId
@@ -294,6 +298,14 @@ object BacktestExecutionEngine {
             require(pointInTimeUniverse) { "A point-in-time universe is required for this backtest" }
         }
         if (pointInTimeUniverse) {
+            dataset.corporateActions.filterIsInstance<BacktestDelistingSettlement>().forEach { delisting ->
+                require(dataset.universeMembership.any {
+                    it.instrumentId == delisting.instrumentId && it.listingId == delisting.listingId &&
+                        it.validUntilEpochMillis == delisting.effectiveAtEpochMillis
+                }) {
+                    "Delisting timestamp must close its point-in-time universe membership interval"
+                }
+            }
             val coverageStart = requireNotNull(dataset.manifest.universeCoverageStartAtEpochMillis)
             val coverageEnd = requireNotNull(dataset.manifest.universeCoverageEndExclusiveEpochMillis)
             require(coverageStart <= request.startAtEpochMillis &&
