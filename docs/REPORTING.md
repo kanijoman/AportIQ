@@ -24,7 +24,16 @@ Alinear fechas, moneda, tratamiento de dividendos y flujos. Mostrar composición
 
 ## Métricas de riesgo
 
-Añadir volatilidad, drawdown máximo, recuperación, concentración, exposición por clase/divisa e información sobre periodo y tamaño de muestra.
+El bloque de riesgo se calcula con `PortfolioRiskReportCalculator` y combina métricas temporales y concentración en una única moneda base:
+
+- volatilidad anualizada: desviación estándar **muestral** de retornos simples entre valoraciones consecutivas, multiplicada por la raíz cuadrada de `periodsPerYear` (252 por defecto). Se requieren al menos dos retornos; la frecuencia representa intervalos de observación, no días naturales;
+- drawdown máximo: mayor caída fraccional desde un máximo histórico observado hasta un valle posterior. La recuperación es la primera valoración posterior al valle que iguala o supera el máximo previo. Si no se recupera dentro de la muestra, fecha y duración de recuperación son nulas;
+- concentración: pesos por activo, clase verificada y moneda de cotización, además del índice HHI (suma de los cuadrados de los pesos) para cada dimensión;
+- periodo inicial/final y número de retornos observados se devuelven junto a las métricas. Sin al menos tres valoraciones no se presenta volatilidad.
+
+Las valoraciones deben ser positivas, estar ordenadas y expresadas en la misma moneda base. Las exposiciones deben estar convertidas previamente a esa moneda y contar con identificadores de activo, clasificación verificada y moneda de cotización; el cálculo no infiere clases ni realiza FX. El efectivo solo se incluye en concentración si el llamador lo aporta explícitamente como una exposición identificada. No se debe mezclar valoraciones incompletas, precios stale ni exposiciones parciales.
+
+La volatilidad anualizada presupone una cadencia coherente: cada intervalo consecutivo representa un periodo de la frecuencia indicada. El resultado depende del periodo y del tamaño de muestra; no es una predicción ni una medida de pérdida máxima futura. HHI cercano a 1 indica concentración elevada; cercano a 0, mayor dispersión. Los porcentajes se expresan como fracciones decimales (por ejemplo, `0.2` = 20%).
 
 ## Informes
 
