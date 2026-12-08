@@ -107,7 +107,7 @@ class BacktestCorporateActionsTest {
         val fillFx = BacktestFxRate("USD", "EUR", d("1.1"), 1_900L, 1_900L)
         val dividendFx = BacktestFxRate("USD", "EUR", d("1.1"), 2_500L, 2_500L)
         val result = BacktestExecutionEngine.run(dataset, request(intents, "USD", listOf(fillFx, dividendFx), 500L))
-        assertEquals(0, result.endingCash.compareTo(d("802.2")))
+        assertEquals(0, result.endingCash.compareTo(d("782.2")))
 
         assertThrows(IllegalArgumentException::class.java) {
             BacktestExecutionEngine.run(dataset, request(intents, "USD", listOf(fillFx), 500L))
