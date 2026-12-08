@@ -18,6 +18,22 @@ Las aportaciones y retiradas no son beneficios ni pérdidas de inversión.
 
 Elegir referencias coherentes con clase de activo, geografía, divisa, exposición y horizonte. Las carteras diversificadas pueden necesitar benchmark compuesto y pesos versionados. El efectivo y las exposiciones a metales requieren referencias específicas.
 
+## Política de selección y versionado de benchmarks (IP-22)
+
+La selección se realiza mediante `BenchmarkSelectionPolicySelector` a partir de exposiciones completas de cartera y una política inmutable:
+
+- Cada exposición aporta clase de activo canónica, región geográfica explícita, base geográfica, fuente y fecha desde la que esa asignación era conocida, divisa de cotización y valor ya convertido a la moneda base.
+- La base geográfica no se infiere: puede representar mercado de cotización, domicilio del emisor, exposición de ingresos, mercado de la materia prima, área monetaria del efectivo o una asignación manual. Una misma etiqueta regional con bases distintas no se considera equivalente.
+- Para activos distintos de efectivo se exige `VerifiedAssetClassification` del mismo instrumento, compatible con `aportiq-1`, conocida y efectiva al inicio del periodo comparado. El efectivo se declara como clase `CASH` y necesita su propia referencia explícita.
+- La referencia debe coincidir exactamente por clase, base geográfica, región, divisa y horizonte. No hay fallback a un índice global, a la divisa base, a otro horizonte ni a un ETF/ETP por el mero hecho de replicar un índice. Si falta una referencia, se rechaza la selección completa.
+- Las referencias conservan un identificador de serie neutral al proveedor y su variante `PRICE_RETURN`, `TOTAL_RETURN` o `NET_RETURN`. La disponibilidad de la serie, sus derechos de uso y la equivalencia de metodología deben verificarse aparte.
+- El peso de cada componente es el valor de las exposiciones que representa dividido por el valor total de cartera; varias exposiciones que usan la misma referencia se agregan. Los pesos se ordenan de forma determinista y suman exactamente 1. La composición resultante aplica esos pesos objetivo a cada periodo de retorno del benchmark compuesto.
+- La selección debe fijarse al comienzo del periodo de comparación, no reconstruirse con posiciones de su fecha final. La política define un horizonte explícito (`SHORT_TERM`, `MEDIUM_TERM` o `LONG_TERM`); su rango temporal concreto debe documentarse en la configuración usada.
+
+La versión de `BenchmarkDefinition` incorpora la versión de política, el instante de selección y una huella SHA-256 de las exposiciones, clasificaciones, referencias, variantes y pesos. Por tanto, un cambio de composición o de política genera una identidad distinta y no modifica silenciosamente el benchmark de una comparación histórica. `BenchmarkComparisonResult` conserva esa versión. La selección exige valores en moneda base ya reconciliados: no realiza conversiones FX ni completa datos ausentes.
+
+Las referencias de efectivo deben representar una alternativa monetaria adecuada a su divisa y horizonte; las de metales/materias primas deben representar explícitamente la exposición elegida. No se asigna retorno cero al efectivo ni se presupone que una serie LBMA u otra referencia esté licenciada o disponible. La validación autenticada de series, variantes, símbolos y licencias de EODHD/Twelve Data sigue en IP-52 (#78).
+
 ## Comparabilidad
 
 Alinear fechas, moneda, tratamiento de dividendos y flujos. Mostrar composición y limitaciones del benchmark. No comparar una cartera en EUR con un índice en USD sin explicar conversión y efecto divisa.
