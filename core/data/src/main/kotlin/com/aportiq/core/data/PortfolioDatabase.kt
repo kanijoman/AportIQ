@@ -241,14 +241,9 @@ interface PortfolioValuationSnapshotDao {
     suspend fun saveCompleteSnapshot(snapshot: PortfolioValuationSnapshotEntity) {
         com.aportiq.core.domain.PortfolioValuationSnapshotValidator.validate(snapshot.toDomain())
         require(portfolioExists(snapshot.portfolioId)) { "Unknown portfolio: ${snapshot.portfolioId}" }
-        val complete = snapshot.toCompleteDomain()
-        require(complete.performance.positionExposuresBase.isNotEmpty() ||
-            complete.performance.marketValueBase.signum() == 0) {
-            "A complete valuation must retain every held position exposure"
-        }
-        require(complete.performance.marketDataUsed.size == complete.performance.positionExposuresBase.size) {
-            "A complete valuation must retain one RAW market observation per held listing"
-        }
+        com.aportiq.core.domain.CompletePortfolioValuationSnapshotValidator.validate(
+            snapshot.toCompleteDomain()
+        )
         insertValidated(snapshot)
     }
 }
