@@ -299,22 +299,111 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         val portfolio = mutableScreenState.value.selectedPortfolio ?: return
         viewModelScope.launch {
             try {
+                val proposal = paperTradingRepository.proposalsForPortfolio(portfolio.id).single { it.id == proposalId }
+                require(proposal.status == "PENDING") { "La propuesta ya fue decidida" }
+                val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
+                val listing = repository.listingsForInstrument(proposal.instrumentId).single { it.id == proposal.listingId }
+                require(paperMarketDataSource.quoteForListing(proposal.instrumentId, proposal.listingId) != null) {
+                    "Actualiza primero la cotización del listing exacto antes de aprobar y ejecutar"
+                }
+                val session = paperTradingRuntime.sessionFor(portfolio.id, proposal.brokerAccountId, listing.tradingCurrency)
                 paperTradingRepository.approveProposal(
                     proposalId = proposalId,
                     approver = "local-user",
                     nowEpochMillis = System.currentTimeMillis(),
                     note = "Aprobación explícita desde AportIQ"
                 )
+                val submission = session.submitApprovedProposal(proposalId, listing.id, request)
                 refreshPaperTrading(portfolio.id)
-                publishMessage("Propuesta aprobada. Pendiente de ejecución simulada; no se ha enviado a ningún broker.")
+                refreshLedger(portfolio.id)
+                if (submission is BrokerOrderSubmission.Accepted) {
+                    publishMessage("Orden paper aceptada · " + submission.order.status + " · " +
+                        submission.order.filledQuantity + "/" + submission.order.quantity + " ejecutadas. Sin broker real.")
+                } else {
+                    publishMessage("Propuesta aprobada; el motor paper no aceptó la orden: " + submission +
+                        ". Puedes reintentar tras corregir la causa.")
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                publishScreenError(failure, "No se pudo aprobar la propuesta")
+                publishScreenError(failure, "No se pudo aprobar o ejecutar la propuesta paper")
+                refreshPaperTrading(portfolio.id)
             }
         }
     }
 
+    fun executeApprovedPaperProposal(proposalId: String) {
+        val portfolio = mutableScreenState.value.selectedPortfolio ?: return
+        viewModelScope.launch {
+            try {
+                val proposal = paperTradingRepository.proposalsForPortfolio(portfolio.id).single { it.id == proposalId }
+                require(proposal.status == "APPROVED") { "Solo se pueden reintentar propuestas aprobadas" }
+                require(paperTradingRepository.ordersForPortfolio(portfolio.id).none { it.proposalId == proposalId }) {
+                    "La propuesta ya tiene una orden persistida"
+                }
+                val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
+                val listing = repository.listingsForInstrument(proposal.instrumentId).single { it.id == proposal.listingId }
+                require(paperMarketDataSource.quoteForListing(proposal.instrumentId, proposal.listingId) != null) {
+                    "Actualiza la cotización del listing aprobado antes de reintentar"
+                }
+                val session = paperTradingRuntime.sessionFor(portfolio.id, proposal.brokerAccountId, listing.tradingCurrency)
+                val submission = session.submitApprovedProposal(proposalId, listing.id, request)
+                refreshPaperTrading(portfolio.id)
+                refreshLedger(portfolio.id)
+                publishMessage(if (submission is BrokerOrderSubmission.Accepted) {
+                    "Orden paper aceptada · " + submission.order.status + " · " +
+                        submission.order.filledQuantity + "/" + submission.order.quantity + " ejecutadas."
+                } else "El motor paper sigue rechazando la orden: " + submission)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo reintentar la orden paper")
+            }
+        }
+    }
+
+    fun processPendingPaperOrders() {
+        val state = mutableScreenState.value
+        val portfolio = state.selectedPortfolio ?: return
+        val listing = state.listings.singleOrNull { it.id == state.selectedListingId } ?: return
+        val accountId = state.operationAccountId ?: return
+        viewModelScope.launch {
+            try {
+                require(paperMarketDataSource.quoteForListing(listing.instrumentId, listing.id) != null) {
+                    "Consulta primero el bid/ask del listing seleccionado"
+                }
+                val session = paperTradingRuntime.sessionFor(portfolio.id, accountId, listing.tradingCurrency)
+                val updated = session.processPendingOrders()
+                refreshPaperTrading(portfolio.id)
+                refreshLedger(portfolio.id)
+                publishMessage("Órdenes pendientes revisadas: " + updated.size +
+                    " cambios. La cotización es retrasada e indicativa.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudieron procesar las órdenes paper pendientes")
+            }
+        }
+    }
+
+    fun cancelPaperOrder(orderId: String) {
+        val portfolio = mutableScreenState.value.selectedPortfolio ?: return
+        viewModelScope.launch {
+            try {
+                val record = paperTradingRepository.ordersForPortfolio(portfolio.id).single { it.id == orderId }
+                val order = PaperBrokerStateCodec.decodeOrderPayload(record.orderPayload)
+                val session = paperTradingRuntime.sessionFor(portfolio.id, record.brokerAccountId, order.currency)
+                session.cancelOrder(orderId)
+                refreshPaperTrading(portfolio.id)
+                refreshLedger(portfolio.id)
+                publishMessage("Orden paper cancelada y sincronizada con el ledger.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo cancelar la orden paper")
+            }
+        }
+    }
     fun rejectPaperProposal(proposalId: String) {
         val portfolio = mutableScreenState.value.selectedPortfolio ?: return
         viewModelScope.launch {
