@@ -13,7 +13,7 @@ import kotlinx.coroutines.runBlocking
 class FrankfurterFxProviderTest {
     private class FakeTransport(private val response: String) : FrankfurterFxTransport {
         var requestedUrl: String? = null
-        override fun get(url: String): String {
+        override suspend fun get(url: String): String {
             requestedUrl = url
             return response
         }
@@ -177,7 +177,7 @@ class FallbackFxRateProviderTest {
         private val failure: Throwable? = null
     ) : DailyFxRateProvider {
         var calls = 0
-        override fun fetchDailyReferenceRates(
+        override suspend fun fetchDailyReferenceRates(
             currencies: Set<String>,
             startDate: LocalDate,
             endDate: LocalDate
@@ -193,8 +193,7 @@ class FallbackFxRateProviderTest {
         val primary = StubProvider(listOf(ecbObservation))
         val fallback = StubProvider(listOf(fallbackObservation))
 
-        val result = FallbackFxRateProvider(primary, fallback)
-            .fetchDailyReferenceRates(setOf("USD"), start, end)
+        val result = fetchRates(FallbackFxRateProvider(primary, fallback), setOf("USD"), start, end)
 
         assertEquals(listOf(ecbObservation), result)
         assertEquals(1, primary.calls)
@@ -206,8 +205,7 @@ class FallbackFxRateProviderTest {
         val primary = StubProvider(failure = EcbFxProviderException("ECB unavailable", retryable = true))
         val fallback = StubProvider(listOf(fallbackObservation))
 
-        val result = FallbackFxRateProvider(primary, fallback)
-            .fetchDailyReferenceRates(setOf("USD"), start, end)
+        val result = fetchRates(FallbackFxRateProvider(primary, fallback), setOf("USD"), start, end)
 
         assertEquals(listOf(fallbackObservation), result)
         assertEquals(1, primary.calls)
@@ -219,8 +217,7 @@ class FallbackFxRateProviderTest {
         val primary = StubProvider()
         val fallback = StubProvider(listOf(fallbackObservation))
 
-        val result = FallbackFxRateProvider(primary, fallback)
-            .fetchDailyReferenceRates(setOf("USD"), start, end)
+        val result = fetchRates(FallbackFxRateProvider(primary, fallback), setOf("USD"), start, end)
 
         assertEquals(listOf(fallbackObservation), result)
         assertEquals(1, fallback.calls)
@@ -233,8 +230,7 @@ class FallbackFxRateProviderTest {
         val fallback = StubProvider(listOf(fallbackObservation))
 
         try {
-            FallbackFxRateProvider(primary, fallback)
-                .fetchDailyReferenceRates(setOf("USD"), start, end)
+            fetchRates(FallbackFxRateProvider(primary, fallback), setOf("USD"), start, end)
             throw AssertionError("Expected permanent primary failure to propagate")
         } catch (error: EcbFxProviderException) {
             assertEquals(failure, error)
@@ -247,8 +243,7 @@ class FallbackFxRateProviderTest {
         val primary = StubProvider(listOf(ecbObservation))
         val fallback = StubProvider(listOf(fallbackObservation))
 
-        val result = FallbackFxRateProvider(primary, fallback)
-            .fetchDailyReferenceRates(setOf("USD", "GBP"), start, end)
+        val result = fetchRates(FallbackFxRateProvider(primary, fallback), setOf("USD", "GBP"), start, end)
 
         assertTrue(result.all { it.source == EcbFxProvider.SOURCE_ID })
         assertEquals(0, fallback.calls)
