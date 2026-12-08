@@ -91,6 +91,12 @@ class PaperBrokerStateCodecTest {
 
         assertEquals(snapshot, decoded)
         assertEquals(
+            snapshot.orders.single(),
+            PaperBrokerStateCodec.decodeOrderPayload(
+                PaperBrokerStateCodec.encodeOrderPayload(snapshot.orders.single())
+            )
+        )
+        assertEquals(
             snapshot.accounts.single().positions.single().quantity,
             decoded.accounts.single().positions.single().quantity
         )
