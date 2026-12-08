@@ -5,6 +5,8 @@ import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.data.PaperQuoteTarget
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -66,6 +68,14 @@ class PaperQuoteApprovalCodecTest {
             approved,
             PaperQuoteApprovalCodec.encode(target, quote(), policy.copy(slippageBps = BigDecimal("11")) )
         )
+    }
+
+    @Test
+    fun validatesPersistedProviderMappingBeforeProcessingRestingOrders() {
+        val payload = PaperQuoteApprovalCodec.encode(target, quote(), policy)
+        assertTrue(PaperQuoteApprovalCodec.matchesListingMapping(payload, target))
+        assertFalse(PaperQuoteApprovalCodec.matchesListingMapping(payload, target.copy(providerSymbol = "AAPL.US2")))
+        assertFalse(PaperQuoteApprovalCodec.matchesListingMapping(null, target))
     }
 
     @Test
