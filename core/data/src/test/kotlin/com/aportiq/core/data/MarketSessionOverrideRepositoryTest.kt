@@ -57,7 +57,7 @@ class MarketSessionOverrideRepositoryTest {
         repository.record(extraordinary)
 
         assertEquals(extraordinary, repository.findLatest("LSE", date))
-        assertEquals(scheduled, repository.findLatest("LSE", date.minusDays(1)).let { null })
+        assertNull(repository.findLatest("LSE", date.minusDays(1)))
     }
 
     @Test
