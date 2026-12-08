@@ -22,7 +22,7 @@ class BacktestPositionAccountingTest {
         BacktestTradeIntent(id, "signal-$id", "asset", "listing", side, d(quantity), generatedAt)
 
     private fun request(intents: List<BacktestTradeIntent>) = BacktestRunRequest(
-        "run-position", "EUR", 1_000L, 4_000L, d("1_000"),
+        "run-position", "EUR", 1_000L, 4_000L, d("1000"),
         intents, emptyList(), BacktestCostModel(d("0"), d("0"), d("0"), d("0"))
     )
 
