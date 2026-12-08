@@ -55,6 +55,13 @@ private data class PaperAccountState(
     val positions: MutableMap<String, PaperPositionState>
 )
 
+private data class PaperQuoteKey(
+    val instrumentId: String,
+    val marketId: String,
+    val currency: String,
+    val observedAtEpochMillis: Long
+)
+
 private class PaperLiquidity(quote: PaperMarketQuote) {
     var bidRemaining: BigDecimal = quote.bidAvailableQuantity
     var askRemaining: BigDecimal = quote.askAvailableQuantity
@@ -82,6 +89,8 @@ class PaperBroker(
     private val orders = linkedMapOf<String, BrokerOrder>()
     private val orderSessionCloses = mutableMapOf<String, Long>()
     private val buyReservationPrices = mutableMapOf<String, BigDecimal>()
+    private val latestQuoteTimestamps = mutableMapOf<String, Long>()
+    private val quoteLiquidity = mutableMapOf<PaperQuoteKey, PaperLiquidity>()
     private val executions = mutableListOf<BrokerExecution>()
     private var orderSequence = 0L
     private var executionSequence = 0L
@@ -228,7 +237,7 @@ class PaperBroker(
         }
 
         val marketable = isMarketable(request, quote)
-        val liquidity = PaperLiquidity(quote)
+        val liquidity = liquidityFor(quote)
         val available = availableLiquidity(request.side, liquidity)
         if (request.timeInForce == BrokerTimeInForce.FILL_OR_KILL &&
             (!marketable || available < request.quantity)
@@ -326,7 +335,6 @@ class PaperBroker(
     /** Re-evaluates resting DAY/GTC orders against the latest local quotes. */
     suspend fun processPendingOrders(): List<BrokerOrder> {
         val evaluatedAt = now()
-        val liquidityByInstrument = mutableMapOf<String, PaperLiquidity>()
         val updated = mutableListOf<BrokerOrder>()
         val pending = orders.values.filter { it.status in openStatuses }
             .sortedWith(compareBy<BrokerOrder> { it.submittedAtEpochMillis }.thenBy { it.brokerOrderId })
@@ -351,7 +359,7 @@ class PaperBroker(
             if (!quote.sessionOpen || quote.sessionClosesAtEpochMillis <= evaluatedAt ||
                 !isMarketable(order.toRequest(), quote)
             ) return@forEach
-            val liquidity = liquidityByInstrument.getOrPut(order.instrumentId) { PaperLiquidity(quote) }
+            val liquidity = liquidityFor(quote)
             val result = executeAvailable(order, account, quote, liquidity, evaluatedAt)
             if (result != order) {
                 orders[order.brokerOrderId] = result
@@ -464,8 +472,28 @@ class PaperBroker(
         if (evaluatedAt - quote.observedAtEpochMillis > policy.maxQuoteAgeMillis) {
             return null to BrokerError(BrokerErrorCategory.VALIDATION, "Paper market quote is stale")
         }
+        val latest = latestQuoteTimestamps[instrumentId]
+        if (latest != null && quote.observedAtEpochMillis < latest) {
+            return null to BrokerError(BrokerErrorCategory.VALIDATION, "Out-of-order paper market quote")
+        }
+        if (latest == null || quote.observedAtEpochMillis > latest) {
+            latestQuoteTimestamps[instrumentId] = quote.observedAtEpochMillis
+            quoteLiquidity.keys.removeAll { it.instrumentId == instrumentId }
+        }
+        val key = quoteKey(quote)
+        if (key !in quoteLiquidity) quoteLiquidity[key] = PaperLiquidity(quote)
         return quote to null
     }
+
+    private fun liquidityFor(quote: PaperMarketQuote): PaperLiquidity =
+        quoteLiquidity.getOrPut(quoteKey(quote)) { PaperLiquidity(quote) }
+
+    private fun quoteKey(quote: PaperMarketQuote) = PaperQuoteKey(
+        instrumentId = quote.instrumentId,
+        marketId = quote.marketId,
+        currency = quote.currency,
+        observedAtEpochMillis = quote.observedAtEpochMillis
+    )
 
     private fun isMarketable(request: BrokerOrderRequest, quote: PaperMarketQuote): Boolean =
         when (request.orderType) {
