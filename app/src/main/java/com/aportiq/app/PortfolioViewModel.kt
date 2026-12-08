@@ -454,10 +454,15 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     fun selectListing(listingId: String?) {
         val state = mutableScreenState.value
         if (listingId != null && state.listings.none { it.id == listingId && it.status == ListingStatus.ACTIVE.name }) return
+        lastPaperQuoteListingId?.let { previous ->
+            state.listings.singleOrNull { it.id == previous }?.let { paperQuoteSource.clear(it.instrumentId) }
+        }
+        lastPaperQuoteListingId = null
         mutableScreenState.value = state.copy(
             selectedListingId = listingId,
             paperQuoteSummary = if (listingId == null) "Selecciona un listing para consultar su bid/ask." else "Cotización paper todavía no consultada.",
-            paperQuoteInProgress = false
+            paperQuoteInProgress = false,
+            paperQuoteListingId = null
         )
     }
 
