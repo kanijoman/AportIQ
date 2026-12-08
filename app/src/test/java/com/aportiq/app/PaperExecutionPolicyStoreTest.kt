@@ -54,6 +54,9 @@ class PaperExecutionPolicyStoreTest {
     fun rejectsNegativeFeesAndUnboundedSlippage() {
         val store = PaperExecutionPolicyStore(preferences)
         assertThrows(IllegalArgumentException::class.java) {
+            store.save(PaperExecutionPolicy(21L * 60L * 1_000L, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
             store.save(PaperExecutionPolicy(60_000L, BigDecimal("10000"), BigDecimal.ZERO, BigDecimal.ZERO))
         }
         assertThrows(IllegalArgumentException::class.java) {
