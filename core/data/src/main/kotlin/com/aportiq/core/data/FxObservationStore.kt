@@ -169,6 +169,20 @@ interface FxObservationDao {
         oldestAllowedEpochMillis: Long
     ): List<FxObservationEntity>
 
+
+    /**
+     * Returns all retained revisions received by the valuation instant.
+     * Transaction-date calculations must keep older revisions: the domain
+     * calculator filters them against each event timestamp independently.
+     */
+    @Query("""
+        SELECT * FROM fx_observations
+        WHERE observedAtEpochMillis <= :asOfEpochMillis
+          AND receivedAtEpochMillis <= :asOfEpochMillis
+        ORDER BY observedAtEpochMillis DESC, receivedAtEpochMillis DESC
+    """)
+    suspend fun getAllReceivedBy(asOfEpochMillis: Long): List<FxObservationEntity>
+
     @Query("SELECT COUNT(*) FROM fx_observations")
     suspend fun count(): Int
 }
@@ -241,9 +255,15 @@ class FxObservationRepository(private val dao: FxObservationDao) {
     }
 
 
-    /** Returns every retained revision received by the requested instant. */
-    suspend fun observationsReceivedBy(asOfEpochMillis: Long): List<FxObservation> =
-        throw UnsupportedOperationException("Historical FX revision retrieval is not implemented")
+    /**
+     * Returns all revisions already received by an instant, without collapsing
+     * them. This is required to select the revision that was known at each
+     * historical trade/flow timestamp.
+     */
+    suspend fun observationsReceivedBy(asOfEpochMillis: Long): List<FxObservation> {
+        require(asOfEpochMillis >= 0L) { "FX as-of timestamp is invalid" }
+        return dao.getAllReceivedBy(asOfEpochMillis).map { it.toDomain() }
+    }
 
     private fun validate(observation: FxObservation) {
         require(observation.baseCurrency.matches(Regex("[A-Z]{3}"))) { "Invalid FX base currency" }
