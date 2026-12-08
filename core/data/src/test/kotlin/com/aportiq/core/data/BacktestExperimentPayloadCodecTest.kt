@@ -2,7 +2,10 @@ package com.aportiq.core.data
 
 import com.aportiq.core.domain.BacktestCostModel
 import com.aportiq.core.domain.BacktestFxRate
+import com.aportiq.core.domain.BacktestFill
+import com.aportiq.core.domain.BacktestPosition
 import com.aportiq.core.domain.BacktestRunRequest
+import com.aportiq.core.domain.BacktestRunResult
 import com.aportiq.core.domain.BacktestSide
 import com.aportiq.core.domain.BacktestTradeIntent
 import java.math.BigDecimal
@@ -25,6 +28,27 @@ class BacktestExperimentPayloadCodecTest {
             BacktestExperimentPayloadCodec.encodeRequest(first),
             BacktestExperimentPayloadCodec.encodeRequest(reordered)
         )
+    }
+
+    @Test fun resultEncodingPersistsRealizedPnlAndOpenPositionCostBasis() {
+        val result = BacktestRunResult(
+            runId = "run-2",
+            datasetFingerprint = "sha256:dataset",
+            fills = emptyList<BacktestFill>(),
+            unfilledIntentIds = emptyList(),
+            endingCash = BigDecimal("900.00"),
+            totalCostsBase = BigDecimal("2.00"),
+            openPositions = listOf(
+                BacktestPosition("instrument", "listing", BigDecimal("3.0"), BigDecimal("302.50"))
+            ),
+            realizedPnlBase = BigDecimal("12.50")
+        )
+
+        val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v2\n"))
+        assertEquals(true, encoded.contains("position"))
+        assertEquals(true, encoded.contains("12.5"))
+        assertEquals(true, encoded.contains("302.5"))
     }
 
     private fun request(cash: String, intents: List<BacktestTradeIntent>, fx: List<BacktestFxRate>) =

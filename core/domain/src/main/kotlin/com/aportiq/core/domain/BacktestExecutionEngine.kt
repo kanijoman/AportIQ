@@ -112,13 +112,29 @@ data class BacktestFill(
     val totalCostsBase: BigDecimal
 )
 
+data class BacktestPosition(
+    val instrumentId: String,
+    val listingId: String,
+    val quantity: BigDecimal,
+    /** Remaining acquisition cost in portfolio base currency, including buy commissions. */
+    val costBasisBase: BigDecimal
+) {
+    init {
+        require(instrumentId.isNotBlank() && listingId.isNotBlank())
+        require(quantity.signum() > 0 && costBasisBase.signum() >= 0)
+    }
+}
+
 data class BacktestRunResult(
     val runId: String,
     val datasetFingerprint: String,
     val fills: List<BacktestFill>,
     val unfilledIntentIds: List<String>,
     val endingCash: BigDecimal,
-    val totalCostsBase: BigDecimal
+    val totalCostsBase: BigDecimal,
+    val openPositions: List<BacktestPosition>,
+    /** Realized P&L after sale commissions and historical cost basis release. */
+    val realizedPnlBase: BigDecimal
 )
 
 /**
@@ -172,6 +188,8 @@ object BacktestExecutionEngine {
 
         var cash = request.initialCash
         var totalCosts = BigDecimal.ZERO
+        var realizedPnl = BigDecimal.ZERO
+        val positions = linkedMapOf<Pair<String, String>, BacktestPosition>()
         val fills = mutableListOf<BacktestFill>()
         val unfilled = mutableListOf<String>()
         val consumedLiquidity = mutableMapOf<Triple<String, Long, String>, BigDecimal>()
@@ -233,12 +251,48 @@ object BacktestExecutionEngine {
                 .multiply(fillQuantity, mc).multiply(fx, mc)
             val fillCosts = commission.add(executionCost, mc)
 
+            val positionKey = intent.instrumentId to intent.listingId
+            val existingPosition = positions[positionKey]
+            if (intent.side == BacktestSide.SELL) {
+                require(existingPosition != null && existingPosition.quantity >= intent.quantity) {
+                    "Backtest sell order exceeds the position available at execution time"
+                }
+            }
+
             cash = if (intent.side == BacktestSide.BUY) {
                 cash.subtract(grossValueBase, mc).subtract(commission, mc)
             } else {
                 cash.add(grossValueBase, mc).subtract(commission, mc)
             }
             require(cash.signum() >= 0) { "Backtest cash balance cannot become negative" }
+
+            if (intent.side == BacktestSide.BUY) {
+                val acquisitionCost = grossValueBase.add(commission, mc)
+                positions[positionKey] = if (existingPosition == null) {
+                    BacktestPosition(intent.instrumentId, intent.listingId, fillQuantity, acquisitionCost)
+                } else {
+                    existingPosition.copy(
+                        quantity = existingPosition.quantity.add(fillQuantity, mc),
+                        costBasisBase = existingPosition.costBasisBase.add(acquisitionCost, mc)
+                    )
+                }
+            } else {
+                val held = requireNotNull(existingPosition)
+                val releasedCostBasis = held.costBasisBase.multiply(fillQuantity, mc)
+                    .divide(held.quantity, mc)
+                realizedPnl = realizedPnl.add(
+                    grossValueBase.subtract(commission, mc).subtract(releasedCostBasis, mc), mc
+                )
+                val remainingQuantity = held.quantity.subtract(fillQuantity, mc)
+                if (remainingQuantity.signum() == 0) {
+                    positions.remove(positionKey)
+                } else {
+                    positions[positionKey] = held.copy(
+                        quantity = remainingQuantity,
+                        costBasisBase = held.costBasisBase.subtract(releasedCostBasis, mc)
+                    )
+                }
+            }
             totalCosts = totalCosts.add(fillCosts, mc)
             fills += BacktestFill(
                 intentId = intent.intentId,
@@ -263,7 +317,11 @@ object BacktestExecutionEngine {
             fills = fills,
             unfilledIntentIds = unfilled,
             endingCash = cash,
-            totalCostsBase = totalCosts
+            totalCostsBase = totalCosts,
+            openPositions = positions.values.sortedWith(
+                compareBy<BacktestPosition> { it.instrumentId }.thenBy { it.listingId }
+            ),
+            realizedPnlBase = realizedPnl
         )
     }
 }
