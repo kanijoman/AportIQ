@@ -25,6 +25,27 @@ data class PortfolioValuationSnapshot(
     val maxDataAgeMillis: Long
 )
 
+data class CompletePortfolioValuationSnapshot(
+    val metadata: PortfolioValuationSnapshot,
+    val performance: PortfolioPerformanceSnapshot
+) {
+    init {
+        require(metadata.baseCurrency == performance.baseCurrency)
+        require(metadata.valuationAtEpochMillis == performance.valuationAtEpochMillis)
+        require(metadata.fxSelectionPolicyVersion == performance.fxSelectionPolicyVersion)
+        require(metadata.totalEquityBase.compareTo(performance.totalEquityBase) == 0)
+        require(metadata.marketValueBase.compareTo(performance.marketValueBase) == 0)
+        require(metadata.cashValueBase.compareTo(performance.cashValueBase) == 0)
+        require(metadata.externalFlowsBase.compareTo(performance.externalFlowsBase) == 0)
+        require(performance.totalEquityBase.compareTo(
+            performance.marketValueBase.add(performance.cashValueBase)
+        ) == 0) { "Performance snapshot equity does not reconcile" }
+        require(performance.marketDataUsed.all { it.basis == MarketPriceBasis.RAW }) {
+            "Only RAW market observations may be persisted in a risk valuation snapshot"
+        }
+    }
+}
+
 object PortfolioValuationSnapshotValidator {
     private val currencyPattern = Regex("[A-Z]{3}")
     private val digestPattern = Regex("[a-f0-9]{64}")
