@@ -33,6 +33,10 @@ object BacktestDatasetIntegrity {
                         action.listingId, action.currency, action.effectiveAtEpochMillis.toString(),
                         action.availableAtEpochMillis.toString(), action.payableAtEpochMillis.toString(),
                         decimal(action.amountPerShare))
+                    is BacktestDelistingSettlement -> listOf("delisting-settlement", action.actionId,
+                        action.instrumentId, action.listingId, action.currency,
+                        action.effectiveAtEpochMillis.toString(), action.availableAtEpochMillis.toString(),
+                        decimal(action.settlementPrice))
                 }
                 fields.forEach { append(encode(it)) }
                 append('\n')
@@ -74,6 +78,30 @@ object BacktestDatasetIntegrity {
                 it.instrumentId == action.instrumentId && it.listingId == action.listingId &&
                     it.currency == action.currency
             }) { "Corporate action does not match a dataset listing and currency" }
+        }
+        require(dataset.universeMembership.map(BacktestUniverseMembership::membershipId).distinct().size ==
+            dataset.universeMembership.size) { "Backtest dataset contains duplicate membership IDs" }
+        if (dataset.universeMembership.isNotEmpty()) {
+            require(dataset.manifest.universeBasis == BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP) {
+                "Membership history requires the point-in-time universe basis"
+            }
+        }
+        if (dataset.manifest.universeBasis == BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP) {
+            require(dataset.universeMembership.isNotEmpty()) { "Point-in-time universe history cannot be empty" }
+        }
+        dataset.universeMembership.forEach { membership ->
+            require(dataset.bars.any {
+                it.instrumentId == membership.instrumentId && it.listingId == membership.listingId
+            }) { "Universe membership does not match a dataset listing" }
+        }
+        dataset.universeMembership.groupBy { it.instrumentId to it.listingId }.values.forEach { intervals ->
+            val ordered = intervals.sortedBy(BacktestUniverseMembership::validFromEpochMillis)
+            ordered.zipWithNext().forEach { (first, second) ->
+                require(first.validUntilEpochMillis != null &&
+                    first.validUntilEpochMillis <= second.validFromEpochMillis) {
+                    "Universe membership intervals overlap"
+                }
+            }
         }
     }
 
