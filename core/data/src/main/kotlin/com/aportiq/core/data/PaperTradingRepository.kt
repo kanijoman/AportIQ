@@ -1,6 +1,9 @@
 package com.aportiq.core.data
 
 import com.aportiq.core.domain.BrokerExecution
+import com.aportiq.core.domain.BrokerPort
+import com.aportiq.core.domain.BrokerOrderRequest
+import com.aportiq.core.domain.BrokerOrderSubmission
 import com.aportiq.core.domain.BrokerOrder
 import java.util.UUID
 
@@ -119,6 +122,42 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         )
         dao.insertPaperOrder(record)
         return record
+    }
+
+    /**
+     * The only submission entry point in this repository. It refuses live or
+     * ambiguous broker implementations and resolves client-order idempotency
+     * before attempting a new submission.
+     */
+    suspend fun submitApprovedProposal(
+        proposalId: String,
+        broker: BrokerPort,
+        request: BrokerOrderRequest,
+        encodeOrder: (BrokerOrder) -> String,
+        nowEpochMillis: Long
+    ): BrokerOrderSubmission {
+        val proposal = dao.getPaperProposal(proposalId)
+            ?: throw IllegalArgumentException("Unknown proposal")
+        require(proposal.status == "APPROVED" && !proposal.decidedBy.isNullOrBlank()) {
+            "Human approval is required before submission"
+        }
+        require(request.accountId == proposal.brokerAccountId &&
+            request.instrumentId == proposal.instrumentId
+        ) { "Order request does not match the approved proposal" }
+        val capabilities = broker.capabilities()
+        require(capabilities.paperTrading && !capabilities.liveTrading) {
+            "Only a paper-only broker implementation may submit an approved paper proposal"
+        }
+        val existing = broker.findOrderByClientOrderId(request.accountId, request.clientOrderId)
+        val submission = if (existing != null) {
+            BrokerOrderSubmission.Accepted(existing)
+        } else {
+            broker.submitOrder(request)
+        }
+        if (submission is BrokerOrderSubmission.Accepted) {
+            persistApprovedOrder(proposalId, submission.order, encodeOrder(submission.order), nowEpochMillis)
+        }
+        return submission
     }
 
     suspend fun recordExecution(
