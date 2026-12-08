@@ -162,6 +162,11 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         require(request.accountId == proposal.brokerAccountId &&
             request.instrumentId == proposal.instrumentId
         ) { "Order request does not match the approved proposal" }
+        val listing = dao.getListing(proposal.listingId)
+            ?: throw IllegalArgumentException("Approved proposal listing no longer exists")
+        require(listing.instrumentId == proposal.instrumentId &&
+            listing.tradingCurrency == request.currency
+        ) { "Order currency or instrument does not match the approved listing" }
         val capabilities = broker.capabilities()
         require(capabilities.paperTrading && !capabilities.liveTrading) {
             "Only a paper-only broker implementation may submit an approved paper proposal"
