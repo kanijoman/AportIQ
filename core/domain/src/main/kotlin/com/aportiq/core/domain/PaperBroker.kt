@@ -13,7 +13,10 @@ data class PaperMarketQuote(
     val askAvailableQuantity: BigDecimal,
     val observedAtEpochMillis: Long,
     val sessionOpen: Boolean,
-    val sessionClosesAtEpochMillis: Long
+    val sessionClosesAtEpochMillis: Long,
+    val bidObservedAtEpochMillis: Long = observedAtEpochMillis,
+    val askObservedAtEpochMillis: Long = observedAtEpochMillis,
+    val source: String = "UNSPECIFIED"
 )
 
 fun interface PaperMarketDataSource {
@@ -594,12 +597,18 @@ class PaperBroker(
             quote.askPrice < quote.bidPrice ||
             quote.bidAvailableQuantity.signum() < 0 || quote.askAvailableQuantity.signum() < 0 ||
             quote.observedAtEpochMillis < 0L || quote.observedAtEpochMillis > evaluatedAt ||
-            quote.sessionClosesAtEpochMillis <= quote.observedAtEpochMillis
+            quote.bidObservedAtEpochMillis < 0L || quote.askObservedAtEpochMillis < 0L ||
+            quote.bidObservedAtEpochMillis > evaluatedAt || quote.askObservedAtEpochMillis > evaluatedAt ||
+            quote.observedAtEpochMillis != minOf(quote.bidObservedAtEpochMillis, quote.askObservedAtEpochMillis) ||
+            quote.source.isBlank() ||
+            quote.sessionClosesAtEpochMillis <= maxOf(quote.bidObservedAtEpochMillis, quote.askObservedAtEpochMillis)
         ) {
             return null to BrokerError(BrokerErrorCategory.VALIDATION, "Paper market quote is invalid or mismatched")
         }
-        if (evaluatedAt - quote.observedAtEpochMillis > policy.maxQuoteAgeMillis) {
-            return null to BrokerError(BrokerErrorCategory.VALIDATION, "Paper market quote is stale")
+        if (evaluatedAt - quote.bidObservedAtEpochMillis > policy.maxQuoteAgeMillis ||
+            evaluatedAt - quote.askObservedAtEpochMillis > policy.maxQuoteAgeMillis
+        ) {
+            return null to BrokerError(BrokerErrorCategory.VALIDATION, "Paper bid or ask quote is stale")
         }
         val latest = latestQuoteTimestamps[instrumentId]
         if (latest != null && quote.observedAtEpochMillis < latest) {
