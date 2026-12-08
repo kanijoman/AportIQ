@@ -1,6 +1,6 @@
 package com.aportiq.app
 
-import androidx.test.ext.junit.runners.AndroidJUnit4
+import android.app.Application
 import com.aportiq.core.domain.BrokerExecution
 import com.aportiq.core.domain.BrokerOrder
 import com.aportiq.core.domain.BrokerOrderRequest
@@ -18,8 +18,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.RobolectricTestRunner
 
-@RunWith(AndroidJUnit4::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
 class PaperBrokerStateCodecTest {
     @Test
     fun roundTripPreservesAllFinancialStateAndIdempotencyData() {
