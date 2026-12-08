@@ -122,6 +122,17 @@ class EodhdPaperQuoteProviderTest {
     }
 
     @Test
+    fun rejectsFreshBidAskEventsThatPrecedeTheRegularSessionOpen() = runBlocking {
+        val preMarket = payload
+            .replace("1796741960000", "1796741700000")
+            .replace("1796741970000", "1796741730000")
+        val session = window.copy(opensAtEpochMillis = now - 60_000L)
+        val failure = runCatching { provider(response = preMarket, session = session).fetch(target) }.exceptionOrNull()
+        assertTrue(failure is MarketPriceProviderException)
+        assertFalse((failure as MarketPriceProviderException).retryable)
+    }
+
+    @Test
     fun failsClosedWhenAuthoritativeSessionWindowIsUnavailable() = runBlocking {
         val failure = runCatching { provider(session = null).fetch(target) }.exceptionOrNull()
         assertTrue(failure is MarketPriceProviderException)
