@@ -82,10 +82,15 @@ class EodhdPaperQuoteProviderTest {
 
     @Test
     fun returnsNullWhenProviderDoesNotResolveRequestedSymbol() = runBlocking {
-        val quote = provider(
+        val objectQuote = provider(
             response = """{"meta":{"count":0},"data":{},"links":{"next":null}}"""
         ).fetch(target)
-        assertNull(quote)
+        assertNull(objectQuote)
+
+        val arrayQuote = provider(
+            response = """{"meta":{"count":0},"data":[],"links":{"next":null}}"""
+        ).fetch(target)
+        assertNull(arrayQuote)
     }
 
     @Test
