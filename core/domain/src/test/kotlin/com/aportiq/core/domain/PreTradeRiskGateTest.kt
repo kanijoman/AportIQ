@@ -2,6 +2,7 @@ package com.aportiq.core.domain
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,6 +14,17 @@ class PreTradeRiskGateTest {
     fun contextCaptureFailureFailsClosedWithoutEscapingToApprovalFlow() = runBlocking {
         val result = PreTradeRiskGate.evaluateSafely {
             throw IllegalStateException("valuation snapshot unavailable")
+        }
+
+        assertFalse(result.allowed)
+        assertNull(result.decision)
+        assertEquals(PreTradeRiskGate.EVALUATION_FAILED, result.rejectionCode)
+    }
+
+    @Test
+    fun checkedContextCaptureFailureFailsClosed() = runBlocking {
+        val result = PreTradeRiskGate.evaluateSafely {
+            throw IOException("market data store unavailable")
         }
 
         assertFalse(result.allowed)
