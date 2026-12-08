@@ -10,6 +10,7 @@ import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.PortfolioValuationSnapshotProvenance
 import com.aportiq.core.data.EodhdMarketPriceProvider
 import com.aportiq.core.data.EodhdMarketPriceSyncUseCase
 import com.aportiq.core.data.MarketPriceObservationDatabase
@@ -28,6 +29,7 @@ import com.aportiq.core.domain.MarketPriceBasis
 import com.aportiq.core.domain.MarketPriceObservation
 import com.aportiq.core.domain.MarketSessionOverrideType
 import com.aportiq.core.domain.PortfolioMarketValuationCalculator
+import com.aportiq.core.domain.PortfolioRiskReportBuilder
 import com.aportiq.core.domain.ProviderInstrumentMapping
 import com.aportiq.core.domain.ProviderMappingStatus
 import com.aportiq.core.domain.Listing
@@ -64,6 +66,7 @@ data class PortfolioScreenState(
     val accountLedgerSummary: String = "Selecciona una cuenta para consultar sus movimientos.",
     val correctableTransfers: List<Pair<LedgerEventEntity, LedgerEventEntity>> = emptyList(),
     val marketValuationSummary: String = "Sin valoración de mercado disponible.",
+    val riskReportSummary: String = "Histórico de riesgo todavía no disponible.",
     val assetClassSelection: String = AssetClass.EQUITY.name,
     val assetClassificationSummary: String = "Sin clasificación verificada.",
     val marketDataStatus: String = "Configura EODHD para sincronizar precios.",
@@ -81,7 +84,8 @@ data class PortfolioScreenState(
         ledgerSummary = if (portfolio == null) "Selecciona una cartera para consultar su libro." else "Cargando libro contable…",
         accountLedgerSummary = "Selecciona una cuenta para consultar sus movimientos.",
         correctableTransfers = emptyList(),
-        marketValuationSummary = "Sin valoración de mercado disponible para esta cartera."
+        marketValuationSummary = "Sin valoración de mercado disponible para esta cartera.",
+        riskReportSummary = "Cargando histórico de riesgo…"
     )
 
     fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
@@ -106,7 +110,9 @@ data class RegisterListingRequest(
 )
 
 class PortfolioViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = PortfolioRepository(PortfolioDatabase.get(application).portfolioDao())
+    private val portfolioDatabase = PortfolioDatabase.get(application)
+    private val repository = PortfolioRepository(portfolioDatabase.portfolioDao())
+    private val snapshotDao = portfolioDatabase.portfolioValuationSnapshotDao()
     private val marketPriceDatabase = MarketPriceObservationDatabase.get(application)
     private val marketPriceRepository = MarketPriceObservationRepository(marketPriceDatabase.marketPriceObservationDao())
     private val sessionOverrideRepository = MarketSessionOverrideRepository(marketPriceDatabase.marketSessionOverrideDao())
@@ -639,6 +645,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 append(missingPrices)
             }
         }
+        val riskReportSummary = buildRiskReportSummary(portfolioId, valuationAt)
         val cash = snapshot.cashByCurrency.entries.joinToString { "${it.key}: ${it.value.toPlainString()}" }.ifBlank { "0" }
         val positions = snapshot.positions.values.joinToString { position ->
             "${position.instrumentId} · ${position.listingId ?: "histórico sin listing"} · ${position.currency}: ${position.quantity.toPlainString()} uds. · coste medio ${position.averageCost.toPlainString()}"
@@ -682,8 +689,82 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 ledgerSummary = ledgerSummary,
                 accountLedgerSummary = accountSummary,
                 marketValuationSummary = marketValuationSummary,
+                riskReportSummary = riskReportSummary,
                 correctableTransfers = correctable
             )
+        }
+    }
+
+
+    private suspend fun buildRiskReportSummary(portfolioId: String, knowledgeAt: Long): String {
+        val history = snapshotDao.getHistory(portfolioId)
+        if (history.size < 3) {
+            return "Histórico insuficiente: se necesitan al menos 3 snapshots diarios completos; disponibles: " +
+                history.size + ". La captura diaria es best-effort y no reconstruye fechas pasadas con datos recibidos después."
+        }
+        return try {
+            val ledgerRows = repository.ledgerEvents(portfolioId)
+            history.forEach { persisted ->
+                val expectedDigest = PortfolioValuationSnapshotProvenance.digest(
+                    portfolioId,
+                    persisted.valuationAtEpochMillis,
+                    ledgerRows,
+                    persisted.performancePayload
+                )
+                require(expectedDigest == persisted.provenanceDigest) {
+                    "El ledger point-in-time cambió desde la captura del snapshot " + persisted.valuationDateUtc
+                }
+            }
+            val complete = history.map { it.toCompleteDomain() }
+            val latest = complete.last()
+            val classifications = latest.performance.positionExposuresBase
+                .map { it.instrumentId }
+                .distinct()
+                .associateWith { instrumentId ->
+                    repository.assetClassificationAsOf(
+                        instrumentId = instrumentId,
+                        effectiveAtEpochMillis = latest.performance.valuationAtEpochMillis,
+                        knowledgeAtEpochMillis = knowledgeAt
+                    ) ?: throw IllegalArgumentException("Falta clasificación verificada para " + instrumentId)
+                }
+            val report = PortfolioRiskReportBuilder.calculate(
+                snapshots = complete.map { it.performance },
+                classifications = classifications,
+                knowledgeAtEpochMillis = knowledgeAt,
+                periodsPerYear = 365,
+                maxDataAgeMillis = latest.metadata.maxDataAgeMillis,
+                maxSnapshotAgeMillis = 36L * 60L * 60L * 1000L
+            )
+            val metrics = report.metrics
+            val recoveryDuration = metrics.maximumDrawdownRecoveryDurationMillis
+            val concentration = report.concentration
+            fun percent(value: BigDecimal) = value.multiply(BigDecimal("100"))
+                .setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + "%"
+            fun shares(rows: List<com.aportiq.core.domain.ExposureShare>) =
+                rows.joinToString("; ") { it.id + ": " + percent(it.weight) }
+            buildString {
+                append("Periodo UTC: " + complete.first().metadata.valuationDateUtc + " – " +
+                    latest.metadata.valuationDateUtc + ". ")
+                append("Muestras: " + metrics.returnSampleCount + " retornos (" +
+                    metrics.periodsPerYear + " periodos/año).\n")
+                append("Volatilidad anualizada: " + percent(metrics.annualizedVolatility) + ". ")
+                append("Drawdown máximo: " + percent(metrics.maximumDrawdown) + ".")
+                if (metrics.maximumDrawdownRecoveryAtEpochMillis == null && metrics.maximumDrawdown.signum() > 0) {
+                    append(" Recuperación pendiente.")
+                } else if (recoveryDuration != null) {
+                    append(" Recuperación: " + recoveryDuration / 86_400_000L + " días.")
+                }
+                append("\nConcentración por activo: " + shares(concentration.byAsset) + ".")
+                append("\nPor clase: " + shares(concentration.byAssetClass) + ".")
+                append("\nPor divisa cotizada: " + shares(concentration.byQuoteCurrency) + ".")
+                append("\nHHI activo/clase/divisa: " +
+                    concentration.assetHhi.setScale(4, java.math.RoundingMode.HALF_UP) + " / " +
+                    concentration.assetClassHhi.setScale(4, java.math.RoundingMode.HALF_UP) + " / " +
+                    concentration.quoteCurrencyHhi.setScale(4, java.math.RoundingMode.HALF_UP))
+            }
+        } catch (failure: Exception) {
+            "Informe no disponible: histórico incompleto, irregular o no verificable. " +
+                (failure.message ?: "Revisa precios, FX y clasificaciones.")
         }
     }
 

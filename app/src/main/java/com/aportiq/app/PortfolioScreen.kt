@@ -421,6 +421,8 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                             )
                             Text("Valoración de mercado", style = MaterialTheme.typography.titleMedium)
                             Text(screenState.marketValuationSummary, style = MaterialTheme.typography.bodyMedium)
+                            Text("Riesgo y concentración", style = MaterialTheme.typography.titleMedium)
+                            Text(screenState.riskReportSummary, style = MaterialTheme.typography.bodyMedium)
                             correctableTransfers.forEach { (originalOut, originalIn) ->
                                 val sourceName = brokerAccounts.firstOrNull { it.id == originalOut.brokerAccountId }?.displayName ?: "origen"
                                 val targetName = brokerAccounts.firstOrNull { it.id == originalIn.brokerAccountId }?.displayName ?: "destino"

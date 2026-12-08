@@ -186,9 +186,72 @@ data class LedgerEventEntity(
     val listingId: String? = null
 )
 
+@Entity(
+    tableName = "portfolio_valuation_snapshots",
+    foreignKeys = [
+        ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.CASCADE)
+    ],
+    indices = [Index(value = ["portfolioId", "valuationDateUtc"], unique = true)]
+)
+data class PortfolioValuationSnapshotEntity(
+    @PrimaryKey val id: String,
+    val portfolioId: String,
+    val valuationDateUtc: String,
+    val valuationAtEpochMillis: Long,
+    val capturedAtEpochMillis: Long,
+    val baseCurrency: String,
+    val totalEquityBase: String,
+    val marketValueBase: String,
+    val cashValueBase: String,
+    val externalFlowsBase: String,
+    val fxSelectionPolicyVersion: String,
+    val provenanceDigest: String,
+    val maxDataAgeMillis: Long,
+    /** Versioned lossless payload with all positions, RAW prices and FX observations used. */
+    val performancePayload: String
+) {
+    fun toCompleteDomain() = com.aportiq.core.domain.CompletePortfolioValuationSnapshot(
+        metadata = toDomain(),
+        performance = PortfolioPerformanceSnapshotCodec.decode(performancePayload)
+    )
+
+    fun toDomain() = com.aportiq.core.domain.PortfolioValuationSnapshot(
+        portfolioId, valuationDateUtc, valuationAtEpochMillis, capturedAtEpochMillis,
+        baseCurrency, BigDecimal(totalEquityBase), BigDecimal(marketValueBase),
+        BigDecimal(cashValueBase), BigDecimal(externalFlowsBase),
+        fxSelectionPolicyVersion, provenanceDigest, maxDataAgeMillis
+    )
+}
+
+@Dao
+interface PortfolioValuationSnapshotDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertValidated(snapshot: PortfolioValuationSnapshotEntity)
+
+    @Query("SELECT * FROM portfolio_valuation_snapshots WHERE portfolioId = :portfolioId ORDER BY valuationDateUtc ASC")
+    suspend fun getHistory(portfolioId: String): List<PortfolioValuationSnapshotEntity>
+
+    @Query("SELECT * FROM portfolio_valuation_snapshots WHERE portfolioId = :portfolioId AND valuationDateUtc = :dateUtc LIMIT 1")
+    suspend fun getForDate(portfolioId: String, dateUtc: String): PortfolioValuationSnapshotEntity?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM portfolios WHERE id = :portfolioId)")
+    suspend fun portfolioExists(portfolioId: String): Boolean
+
+    @Transaction
+    suspend fun saveCompleteSnapshot(snapshot: PortfolioValuationSnapshotEntity) {
+        com.aportiq.core.domain.PortfolioValuationSnapshotValidator.validate(snapshot.toDomain())
+        require(portfolioExists(snapshot.portfolioId)) { "Unknown portfolio: ${snapshot.portfolioId}" }
+        com.aportiq.core.domain.CompletePortfolioValuationSnapshotValidator.validate(
+            snapshot.toCompleteDomain()
+        )
+        insertValidated(snapshot)
+    }
+}
+
 @Dao
 interface PortfolioDao {
     @Insert suspend fun insertPortfolio(portfolio: PortfolioEntity)
+    @Query("SELECT * FROM portfolios ORDER BY id") suspend fun getAllPortfolios(): List<PortfolioEntity>
     @Query("SELECT * FROM portfolios ORDER BY createdAtEpochMillis DESC, id") fun observePortfolios(): Flow<List<PortfolioEntity>>
     @Query("SELECT * FROM portfolios WHERE id = :id LIMIT 1") suspend fun getPortfolio(id: String): PortfolioEntity?
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertBrokerAccount(account: BrokerAccountEntity)
@@ -511,6 +574,31 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS portfolio_valuation_snapshots (
+                id TEXT NOT NULL PRIMARY KEY,
+                portfolioId TEXT NOT NULL,
+                valuationDateUtc TEXT NOT NULL,
+                valuationAtEpochMillis INTEGER NOT NULL,
+                capturedAtEpochMillis INTEGER NOT NULL,
+                baseCurrency TEXT NOT NULL,
+                totalEquityBase TEXT NOT NULL,
+                marketValueBase TEXT NOT NULL,
+                cashValueBase TEXT NOT NULL,
+                externalFlowsBase TEXT NOT NULL,
+                fxSelectionPolicyVersion TEXT NOT NULL,
+                provenanceDigest TEXT NOT NULL,
+                maxDataAgeMillis INTEGER NOT NULL,
+                performancePayload TEXT NOT NULL,
+                FOREIGN KEY(portfolioId) REFERENCES portfolios(id) ON UPDATE NO ACTION ON DELETE CASCADE
+            )
+        """.trimIndent())
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_portfolio_valuation_snapshots_portfolioId_valuationDateUtc ON portfolio_valuation_snapshots(portfolioId, valuationDateUtc)")
+    }
+}
+
 val MIGRATION_3_4 = object : Migration(3, 4) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("""
@@ -534,19 +622,20 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
 }
 
 @Database(
-    entities = [PortfolioEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class],
-    version = 4,
+    entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class],
+    version = 5,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
     abstract fun portfolioDao(): PortfolioDao
+    abstract fun portfolioValuationSnapshotDao(): PortfolioValuationSnapshotDao
 
     companion object {
         @Volatile private var INSTANCE: PortfolioDatabase? = null
 
         fun get(context: Context): PortfolioDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PortfolioDatabase::class.java, "aportiq.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
                 .also { INSTANCE = it }
         }
