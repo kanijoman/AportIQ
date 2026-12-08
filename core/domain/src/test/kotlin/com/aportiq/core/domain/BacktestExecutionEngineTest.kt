@@ -16,7 +16,9 @@ class BacktestExecutionEngineTest {
         listOf(BacktestTradeIntent("intent-1", "signal-1", "instrument-1", "listing-1",
             BacktestSide.BUY, d("2"), 1_500L)),
         listOf(BacktestFxRate("EUR", "USD", d("0.9"), 1_900L, 1_900L)),
-        BacktestCostModel(d("1"), d("0.01"), d("100"), d("50"))
+        BacktestCostModel(d("1"), d("0.01"), d("100"), d("50")),
+        maxValuationPriceAgeMillis = 86_400_000L,
+        maxValuationFxAgeMillis = 86_400_000L
     )
 
     @Test

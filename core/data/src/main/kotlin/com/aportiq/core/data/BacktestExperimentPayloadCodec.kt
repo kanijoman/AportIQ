@@ -10,10 +10,11 @@ import java.math.BigDecimal
  */
 object BacktestExperimentPayloadCodec {
     fun encodeRequest(request: BacktestRunRequest): String = buildString {
-        append("aportiq-backtest-request-v1\n")
+        append("aportiq-backtest-request-v2\n")
         append(record("header", listOf(
             request.runId, request.baseCurrency, request.startAtEpochMillis.toString(),
-            request.endAtEpochMillis.toString(), decimal(request.initialCash)
+            request.endAtEpochMillis.toString(), decimal(request.initialCash),
+            request.maxValuationPriceAgeMillis.toString(), request.maxValuationFxAgeMillis.toString()
         )))
         request.intents.sortedWith(compareBy({ it.generatedAtEpochMillis }, { it.intentId })).forEach { intent ->
             append(record("intent", listOf(
@@ -39,10 +40,11 @@ object BacktestExperimentPayloadCodec {
     }
 
     fun encodeResult(result: BacktestRunResult): String = buildString {
-        append("aportiq-backtest-result-v2\n")
+        append("aportiq-backtest-result-v3\n")
         append(record("header", listOf(
             result.runId, result.datasetFingerprint, decimal(result.endingCash),
-            decimal(result.totalCostsBase), decimal(result.realizedPnlBase)
+            decimal(result.totalCostsBase), decimal(result.realizedPnlBase),
+            decimal(result.unrealizedPnlBase), decimal(result.endingEquityBase), decimal(result.totalPnlBase)
         )))
         result.fills.sortedWith(compareBy({ it.filledAtEpochMillis }, { it.intentId })).forEach { fill ->
             append(record("fill", listOf(
@@ -55,8 +57,13 @@ object BacktestExperimentPayloadCodec {
         result.openPositions.sortedWith(compareBy({ it.instrumentId }, { it.listingId })).forEach { position ->
             append(record("position", listOf(
                 position.instrumentId, position.listingId, decimal(position.quantity),
-                decimal(position.costBasisBase)
+                decimal(position.costBasisBase), position.currency
             )))
+        }
+        result.positionValuations.sortedWith(compareBy({ it.instrumentId }, { it.listingId })).forEach { valuation ->
+            append(record("valuation", listOf(valuation.instrumentId, valuation.listingId, valuation.currency,
+                decimal(valuation.quantity), decimal(valuation.price), valuation.priceAtEpochMillis.toString(),
+                decimal(valuation.fxRate), decimal(valuation.marketValueBase))))
         }
         result.unfilledIntentIds.sorted().forEach { append(record("unfilled", listOf(it))) }
     }

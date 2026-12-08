@@ -23,7 +23,9 @@ class BacktestPositionAccountingTest {
 
     private fun request(intents: List<BacktestTradeIntent>) = BacktestRunRequest(
         "run-position", "EUR", 1_000L, 4_000L, d("1000"),
-        intents, emptyList(), BacktestCostModel(d("0"), d("0"), d("0"), d("0"))
+        intents, emptyList(), BacktestCostModel(d("0"), d("0"), d("0"), d("0")),
+        maxValuationPriceAgeMillis = 2_000L,
+        maxValuationFxAgeMillis = 2_000L
     )
 
     @Test
@@ -64,4 +66,48 @@ class BacktestPositionAccountingTest {
         )))
         assertEquals(emptyList<BacktestPosition>(), result.openPositions)
     }
+
+    @Test
+    fun marksOpenPositionsToTheLastPointInTimePriceAndReconcilesPortfolioEquity() {
+        val result = BacktestExecutionEngine.run(dataset(), request(listOf(
+            intent("buy", BacktestSide.BUY, "2", 1_500L)
+        )).copy(maxValuationPriceAgeMillis = 2_000L))
+        assertEquals(1, result.positionValuations.size)
+        assertEquals(0, result.positionValuations.single().marketValueBase.compareTo(d("220")))
+        assertEquals(0, result.unrealizedPnlBase.compareTo(d("20")))
+        assertEquals(0, result.endingEquityBase.compareTo(d("1020")))
+        assertEquals(0, result.totalPnlBase.compareTo(d("20")))
+        assertEquals(0, result.endingEquityBase.compareTo(result.endingCash.add(result.positionValuations.single().marketValueBase)))
+    }
+
+    @Test
+    fun rejectsStaleMarketPricesInsteadOfReportingAnUnqualifiedEquityValue() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestExecutionEngine.run(dataset(), request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L)))
+                .copy(maxValuationPriceAgeMillis = 100L))
+        }
+    }
+
+
+    @Test
+    fun rejectsStaleFxInsteadOfReportingAnUnqualifiedEquityValue() {
+        val fx = BacktestFxRate("USD", "EUR", d("0.9"), 1_000L, 1_000L)
+        val usdRequest = request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L)))
+            .copy(baseCurrency = "USD", fxRates = listOf(fx), maxValuationFxAgeMillis = 100L)
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestExecutionEngine.run(dataset(), usdRequest)
+        }
+    }
+
+    @Test
+    fun convertsClosingMarketValueUsingTheLatestAvailablePointInTimeFxRate() {
+        val usdRequest = request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L)))
+            .copy(baseCurrency = "USD", fxRates = listOf(
+                BacktestFxRate("USD", "EUR", d("0.9"), 1_000L, 1_000L),
+                BacktestFxRate("USD", "EUR", d("0.9"), 3_900L, 3_900L)
+            ), maxValuationFxAgeMillis = 500L)
+        val result = BacktestExecutionEngine.run(dataset(), usdRequest)
+        assertEquals(0, result.positionValuations.single().marketValueBase.compareTo(d("99")))
+    }
+
 }
