@@ -54,6 +54,7 @@ class BacktestExperimentPayloadCodecTest {
                 BacktestPosition("instrument", "listing", BigDecimal("3.0"), BigDecimal("302.50"))
             ),
             realizedPnlBase = BigDecimal("12.50"),
+            endingEquityBase = BigDecimal("1202.5"),
             equityCurve = listOf(
                 BacktestEquityPoint(
                     timestampEpochMillis = 100L,
@@ -87,6 +88,8 @@ class BacktestExperimentPayloadCodecTest {
             totalCostsBase = BigDecimal.ZERO,
             openPositions = emptyList(),
             realizedPnlBase = BigDecimal.ZERO,
+            endingEquityBase = BigDecimal("108"),
+            totalPnlBase = BigDecimal("8"),
             dividendReceivablesBase = BigDecimal("4"),
             universeBasis = com.aportiq.core.domain.BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP,
             survivorshipBiasRisk = false,
