@@ -82,7 +82,6 @@ class EodhdPaperSessionCalendar(
     }
 
     private suspend fun exchangeCalendar(exchangeCode: String): ExchangeCalendar {
-        cache[exchangeCode]?.let { return it }
         return cacheMutex.withLock {
             cache[exchangeCode]?.let { return@withLock it }
             val url = "https://eodhd.com/api/v2/exchange-details/${encode(exchangeCode)}?api_token=${encode(apiToken)}"
