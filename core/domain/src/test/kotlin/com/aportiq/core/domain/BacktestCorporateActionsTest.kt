@@ -157,7 +157,7 @@ class BacktestCorporateActionsTest {
     fun datasetFingerprintIncludesCorporateActionsAndIsIndependentOfActionOrder() {
         val first = BacktestDataset(manifest, bars(), listOf(
             BacktestStockSplit("split", "asset", "listing", "EUR", 2_500L, 2_400L, d("2")),
-            BacktestCashDividend("dividend", "asset", "listing", "EUR", 3_000L, 2_900L, d("1"))
+            BacktestCashDividend("dividend", "asset", "listing", "EUR", 3_000L, 2_900L, 3_500L, d("1"))
         ))
         val reordered = first.copy(corporateActions = first.corporateActions.reversed())
         assertEquals(BacktestDatasetIntegrity.fingerprint(first), BacktestDatasetIntegrity.fingerprint(reordered))

@@ -88,7 +88,7 @@ class BacktestExperimentPayloadCodecTest {
             )
         )
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v4\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v5\n"))
         assertEquals(true, encoded.contains("corporate-action"))
         assertEquals(true, encoded.contains("dividend-1"))
         assertEquals(true, encoded.contains("5000"))
