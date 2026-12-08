@@ -36,7 +36,7 @@ class BacktestExperimentPayloadCodecTest {
         val encoded = BacktestExperimentPayloadCodec.encodeRequest(
             request("100", listOf(intent("a", "1")), emptyList())
         )
-        assertEquals(true, encoded.startsWith("aportiq-backtest-request-v3\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-request-v4\n"))
         assertEquals(true, encoded.contains("86400000"))
     }
 
@@ -55,7 +55,7 @@ class BacktestExperimentPayloadCodecTest {
         )
 
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v5\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v6\n"))
         assertEquals(true, encoded.contains("position"))
         assertEquals(true, encoded.contains("12.5"))
         assertEquals(true, encoded.contains("302.5"))
@@ -88,7 +88,7 @@ class BacktestExperimentPayloadCodecTest {
             )
         )
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v5\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v6\n"))
         assertEquals(true, encoded.contains("corporate-action"))
         assertEquals(true, encoded.contains("dividend-1"))
         assertEquals(true, encoded.contains("5000"))
