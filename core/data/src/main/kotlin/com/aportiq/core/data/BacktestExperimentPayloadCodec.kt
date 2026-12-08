@@ -13,7 +13,8 @@ object BacktestExperimentPayloadCodec {
         append("aportiq-backtest-request-v2\n")
         append(record("header", listOf(
             request.runId, request.baseCurrency, request.startAtEpochMillis.toString(),
-            request.endAtEpochMillis.toString(), decimal(request.initialCash),\n            request.maxValuationPriceAgeMillis.toString()
+            request.endAtEpochMillis.toString(), decimal(request.initialCash),
+            request.maxValuationPriceAgeMillis.toString()
         )))
         request.intents.sortedWith(compareBy({ it.generatedAtEpochMillis }, { it.intentId })).forEach { intent ->
             append(record("intent", listOf(
@@ -42,7 +43,8 @@ object BacktestExperimentPayloadCodec {
         append("aportiq-backtest-result-v3\n")
         append(record("header", listOf(
             result.runId, result.datasetFingerprint, decimal(result.endingCash),
-            decimal(result.totalCostsBase), decimal(result.realizedPnlBase),\n            decimal(result.unrealizedPnlBase), decimal(result.endingEquityBase), decimal(result.totalPnlBase)
+            decimal(result.totalCostsBase), decimal(result.realizedPnlBase),
+            decimal(result.unrealizedPnlBase), decimal(result.endingEquityBase), decimal(result.totalPnlBase)
         )))
         result.fills.sortedWith(compareBy({ it.filledAtEpochMillis }, { it.intentId })).forEach { fill ->
             append(record("fill", listOf(
@@ -58,13 +60,18 @@ object BacktestExperimentPayloadCodec {
                 decimal(position.costBasisBase)
             )))
         }
-        result.positionValuations.sortedWith(compareBy({ it.instrumentId }, { it.listingId })).forEach { valuation ->\n            append(record("valuation", listOf(valuation.instrumentId, valuation.listingId, valuation.currency,\n                decimal(valuation.quantity), decimal(valuation.price), valuation.priceAtEpochMillis.toString(),\n                decimal(valuation.fxRate), decimal(valuation.marketValueBase)))\n        }\n        result.unfilledIntentIds.sorted().forEach { append(record("unfilled", listOf(it))) }
+        result.positionValuations.sortedWith(compareBy({ it.instrumentId }, { it.listingId })).forEach { valuation ->
+            append(record("valuation", listOf(valuation.instrumentId, valuation.listingId, valuation.currency,
+                decimal(valuation.quantity), decimal(valuation.price), valuation.priceAtEpochMillis.toString(),
+                decimal(valuation.fxRate), decimal(valuation.marketValueBase)))
+        }
+        result.unfilledIntentIds.sorted().forEach { append(record("unfilled", listOf(it))) }
     }
 
     private fun record(tag: String, fields: List<String>): String = buildString {
         append(field(tag))
         fields.forEach { append(field(it)) }
-        append('\n')
+        append('\\n')
     }
 
     private fun field(value: String): String = "${value.toByteArray(Charsets.UTF_8).size}:$value"

@@ -94,7 +94,8 @@ data class BacktestRunRequest(
         require(startAtEpochMillis >= 0L && endAtEpochMillis > startAtEpochMillis) {
             "Backtest time range is invalid"
         }
-        require(initialCash.signum() >= 0) { "Initial cash cannot be negative" }\n        require(maxValuationPriceAgeMillis >= 0L) { "Maximum valuation price age cannot be negative" }
+        require(initialCash.signum() >= 0) { "Initial cash cannot be negative" }
+        require(maxValuationPriceAgeMillis >= 0L) { "Maximum valuation price age cannot be negative" }
     }
 }
 
@@ -128,7 +129,18 @@ data class BacktestPosition(
     }
 }
 
-data class BacktestPositionValuation(\n    val instrumentId: String,\n    val listingId: String,\n    val currency: String,\n    val quantity: BigDecimal,\n    val price: BigDecimal,\n    val priceAtEpochMillis: Long,\n    val fxRate: BigDecimal,\n    val marketValueBase: BigDecimal\n)\n\ndata class BacktestRunResult(
+data class BacktestPositionValuation(
+    val instrumentId: String,
+    val listingId: String,
+    val currency: String,
+    val quantity: BigDecimal,
+    val price: BigDecimal,
+    val priceAtEpochMillis: Long,
+    val fxRate: BigDecimal,
+    val marketValueBase: BigDecimal
+)
+
+data class BacktestRunResult(
     val runId: String,
     val datasetFingerprint: String,
     val fills: List<BacktestFill>,
@@ -137,7 +149,11 @@ data class BacktestPositionValuation(\n    val instrumentId: String,\n    val li
     val totalCostsBase: BigDecimal,
     val openPositions: List<BacktestPosition>,
     /** Realized P&L after sale commissions and historical cost basis release. */
-    val realizedPnlBase: BigDecimal
+    val realizedPnlBase: BigDecimal,
+    val positionValuations: List<BacktestPositionValuation> = emptyList(),
+    val unrealizedPnlBase: BigDecimal = BigDecimal.ZERO,
+    val endingEquityBase: BigDecimal = endingCash,
+    val totalPnlBase: BigDecimal = realizedPnlBase
 )
 
 /**
