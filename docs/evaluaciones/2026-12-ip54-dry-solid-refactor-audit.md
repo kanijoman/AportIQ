@@ -164,7 +164,7 @@ La composición visual ya está separada de `MainActivity`; esta última queda c
 ## IP-61 — R3, lote 1: transporte HTTP común para FX
 
 **Rama:** `refactor/ip61-shared-http-transport`  
-**Estado:** preparado para CI y revisión; no integrado.
+**Estado:** integrado en `main` mediante squash en PR #163; CI fast #686/#687 y post-merge #689 verdes.
 
 ### Hallazgo confirmado
 - Los transportes `UrlConnectionEcbFxTransport` y `UrlConnectionFrankfurterFxTransport` duplicaban la apertura de `HttpURLConnection`, GET, timeouts, Accept/User-Agent, lectura UTF-8, clasificación HTTP, tratamiento de errores y desconexión.
@@ -184,9 +184,10 @@ La composición visual ya está separada de `MainActivity`; esta última queda c
 - No se cambia retry/fallback, no se añade backoff, no se introduce Ktor/OkHttp y no se crean proveedores de precios inexistentes.
 - La validación de respuestas de broker queda fuera hasta que exista un adaptador que consuma un contrato de respuesta concreto.
 
-### Validación pendiente
-- CI fast completo sobre la rama y revisión del diff.
-- Si CI pasa, integrar sin esperar tests Compose (en cuarentena) y comprobar el CI post-merge.
+### Validación e integración
+- PR [#163](https://github.com/kanijoman/AportIQ/pull/163) integrado mediante squash.
+- CI fast #686 y #687 verdes; CI post-merge #689 verde.
+- La secuencia de commits fue test-after, no TDD estricto; la desviación queda documentada abajo.
 
 
 ## Política TDD operativa — 8 dic 2026
@@ -211,7 +212,7 @@ El siguiente lote deberá comenzar con tests de caracterización/comportamiento 
 ## IP-59 — R2: invariantes compartidas de parejas de transferencia
 
 **Rama:** `refactor/ip59-ledger-transfer-validation`  
-**Estado:** lote de refactor en preparación; pendiente de CI fast.
+**Estado:** integrado en `main` mediante squash en PR #166; CI fast #696 y post-merge #697 verdes.
 
 ### Hallazgo
 `PortfolioDao.appendValidatedTransfer` y `appendValidatedTransferCorrection` repetían las mismas comprobaciones de valor para dos patas: IDs distintos, cartera, dirección OUT/IN, ID de transferencia, cuentas distintas, moneda, timestamp y cantidades opuestas. La corrección añadía además la referencia obligatoria a la transferencia original y la prohibición de reutilizar su ID.
@@ -224,4 +225,12 @@ El siguiente lote deberá comenzar con tests de caracterización/comportamiento 
 - No se cambia el esquema Room, el orden del ledger, la economía de las operaciones ni la atomicidad.
 
 ### TDD y validación
-Es una extracción de lógica existente sin cambio de comportamiento. No se presenta como un RED/GREEN de una funcionalidad nueva: la cobertura de integración existente en `PortfolioRepositoryTest` ya protege transferencias atómicas, correcciones y rollback; la nueva prueba unitaria fija la política extraída. El CI fast del PR debe validar el refactor completo antes de integrar.
+Es una extracción de lógica existente sin cambio de comportamiento. No se presenta como un RED/GREEN de una funcionalidad nueva: la cobertura de integración existente en `PortfolioRepositoryTest` ya protege transferencias atómicas, correcciones y rollback; la nueva prueba unitaria fija la política extraída.
+- PR [#166](https://github.com/kanijoman/AportIQ/pull/166) integrado mediante squash: `b8d011df2256dccd0cbdacafe712945321b85ca3`.
+- CI fast PR #696 completó `verify` en verde.
+- CI post-merge de `main` #697 completó `verify` en verde.
+- No hubo hilos de revisión pendientes al integrar.
+- CI #694 detectó una aserción contradictoria en el test decimal; se corrigió sin tocar producción ni retirar aserciones. La validación corregida #696 pasó.
+
+### Cierre IP-59
+Los dos lotes R1 (mappers/normalización) y R2 (invariantes de pareja de transferencia) están integrados y validados. Se mantienen las pruebas existentes de migración, rollback, colisiones de IDs y conciliación multimoneda/legacy. No se ha cambiado esquema ni semántica contable. Los gaps cross-layer y E2E permanecen en IP-63/IP-64 y no se confunden con este refactor de persistencia. IP-59 queda completada dentro del alcance de refactor acordado.
