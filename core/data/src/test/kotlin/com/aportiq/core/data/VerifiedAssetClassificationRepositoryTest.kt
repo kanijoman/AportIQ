@@ -113,23 +113,28 @@ class VerifiedAssetClassificationRepositoryTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun rejectsConflictingClassificationsWithSameKnowledgeTimeAndOverlappingValidity() = runBlocking {
-        createInstrument()
-        repository.saveAssetClassification(classification(validFrom = 0L))
-        repository.saveAssetClassification(
-            classification(assetClass = AssetClass.FUND, validFrom = 50L, verifiedAt = 100L)
-        )
+    fun rejectsConflictingClassificationsWithSameKnowledgeTimeAndOverlappingValidity() {
+        runBlocking {
+            createInstrument()
+            repository.saveAssetClassification(classification(validFrom = 0L))
+            repository.saveAssetClassification(
+                classification(assetClass = AssetClass.FUND, validFrom = 50L, verifiedAt = 100L)
+            )
+        }
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun rejectsUnsupportedTaxonomyWithoutPersisting() = runBlocking {
-        createInstrument()
-        repository.saveAssetClassification(classification(taxonomyVersion = "unknown-taxonomy"))
+    fun rejectsUnsupportedTaxonomyWithoutPersisting() {
+        runBlocking {
+            createInstrument()
+            repository.saveAssetClassification(classification(taxonomyVersion = "unknown-taxonomy"))
+        }
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun rejectsClassificationForUnknownInstrument() = runBlocking {
-        repository.createPortfolio("Classification", "EUR")
-        repository.saveAssetClassification(classification())
+    fun rejectsClassificationForUnknownInstrument() {
+        runBlocking {
+            repository.saveAssetClassification(classification())
+        }
     }
 }
