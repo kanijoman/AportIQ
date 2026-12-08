@@ -254,8 +254,8 @@ object BacktestExecutionEngine {
             val positionKey = intent.instrumentId to intent.listingId
             val existingPosition = positions[positionKey]
             if (intent.side == BacktestSide.SELL) {
-                require(existingPosition != null && existingPosition.quantity >= fillQuantity) {
-                    "Backtest sell quantity exceeds the position available at execution time"
+                require(existingPosition != null && existingPosition.quantity >= intent.quantity) {
+                    "Backtest sell order exceeds the position available at execution time"
                 }
             }
 
