@@ -53,14 +53,19 @@ class EodhdMarketPriceProviderTest {
     @Test
     fun mapsRawDailyCloseToListingScopedObservationAtExchangeSessionClose() = runBlocking {
         val requestedUrls = mutableListOf<String>()
+        var dailyResponseReceived = false
         val receivedAt = Instant.parse("2026-12-06T10:00:00Z").toEpochMilli()
         val provider = EodhdMarketPriceProvider(
             apiToken = "test-token",
             httpGet = { url ->
                 requestedUrls += url
-                if (url.contains("/api/v2/exchange-details/")) standardExchangeDetails else dailyBar
+                if (url.contains("/api/v2/exchange-details/")) standardExchangeDetails
+                else dailyBar.also { dailyResponseReceived = true }
             },
-            nowEpochMillis = { receivedAt }
+            nowEpochMillis = {
+                assertTrue("Receipt time must be captured after the EOD response", dailyResponseReceived)
+                receivedAt
+            }
         )
 
         val result = provider.fetch(request)
