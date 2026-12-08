@@ -67,6 +67,7 @@ class PaperBrokerTest {
         type: BrokerOrderType = BrokerOrderType.MARKET,
         quantity: String = "2",
         limit: String? = null,
+        stop: String? = null,
         tif: BrokerTimeInForce = BrokerTimeInForce.DAY
     ) = BrokerOrderRequest(
         clientOrderId = id,
@@ -76,6 +77,7 @@ class PaperBrokerTest {
         orderType = type,
         quantity = d(quantity),
         limitPrice = limit?.let(::d),
+        stopPrice = stop?.let(::d),
         currency = "EUR",
         timeInForce = tif
     )
@@ -220,10 +222,9 @@ class PaperBrokerTest {
     @Test
     fun unsupportedStopAndReplacementAreExplicitlyRejected() = runBlocking {
         val (paper) = broker()
-        val stop = runCatching {
-            order(type = BrokerOrderType.STOP).copy(stopPrice = d("95"))
-        }
-        assertTrue(stop.isFailure)
+        val stop = paper.submitOrder(order(type = BrokerOrderType.STOP, stop = "95"))
+            as BrokerOrderSubmission.Rejected
+        assertEquals(BrokerErrorCategory.UNSUPPORTED_OPERATION, stop.reason.category)
         val result = paper.replaceOrder("missing", d("99")) as BrokerReplaceResult.Rejected
         assertEquals(BrokerErrorCategory.UNSUPPORTED_OPERATION, result.error.category)
     }
