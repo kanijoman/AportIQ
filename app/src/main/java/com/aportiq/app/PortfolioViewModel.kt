@@ -32,6 +32,7 @@ import java.math.BigDecimal
 import java.util.UUID
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -284,6 +285,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         sessionDate: String,
         type: MarketSessionOverrideType,
         finalCloseTimeLocal: String?,
+        announcedAtUtc: String,
         operatorBulletinUrl: String,
         governmentDecreeUrl: String?
     ) {
@@ -298,7 +300,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     finalCloseTimeLocal = finalCloseTimeLocal?.trim()?.takeIf { it.isNotBlank() }?.let(LocalTime::parse),
                     operatorBulletinUrl = operatorBulletinUrl.trim(),
                     governmentDecreeUrl = governmentDecreeUrl?.trim()?.takeIf { it.isNotBlank() },
-                    announcedAtEpochMillis = now,
+                    announcedAtEpochMillis = Instant.parse(announcedAtUtc.trim()).toEpochMilli(),
                     recordedAtEpochMillis = now
                 )
                 sessionOverrideRepository.record(override)
