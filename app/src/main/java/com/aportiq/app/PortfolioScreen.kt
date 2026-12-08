@@ -293,8 +293,10 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                     screenState.eodhdTokenConfigured &&
                                     !screenState.paperExecutionInProgress &&
                                     operationAccountId != null &&
-                                    screenState.paperProposals.any {
-                                        it.status == "APPROVED" && it.brokerAccountId == operationAccountId
+                                    screenState.paperProposals.any { proposal ->
+                                        proposal.status == "APPROVED" &&
+                                            proposal.brokerAccountId == operationAccountId &&
+                                            screenState.paperOrders.none { it.proposalId == proposal.id }
                                     }
                             ) {
                                 Text(if (screenState.paperExecutionInProgress) "Ejecutando paper…" else "Ejecutar propuestas aprobadas")
