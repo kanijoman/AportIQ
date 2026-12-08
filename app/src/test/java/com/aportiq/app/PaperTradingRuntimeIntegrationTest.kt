@@ -267,5 +267,6 @@ class PaperTradingRuntimeIntegrationTest {
         // With no orders or fills, no durable simulator state should freeze
         // the account seed. A fresh process can safely rebuild from the ledger.
         runtime().sessionFor(portfolioId, accountId, "USD")
+        Unit
     }
 }
