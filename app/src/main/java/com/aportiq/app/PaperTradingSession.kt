@@ -31,6 +31,9 @@ class PaperTradingSession(
             nowEpochMillis = nowEpochMillis()
         )
         if (submission is BrokerOrderSubmission.Accepted) {
+            // Persist the simulator image before ledger synchronization. If the
+            // process stops afterwards, recovery can replay fills idempotently.
+            persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
             repository.synchronizeOrder(
                 proposalId = proposalId,
                 broker = broker,
@@ -38,7 +41,6 @@ class PaperTradingSession(
                 encodeOrder = PaperBrokerStateCodec::encodeOrderPayload,
                 nowEpochMillis = nowEpochMillis()
             )
-            persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
         }
         return submission
     }
@@ -49,6 +51,7 @@ class PaperTradingSession(
             val persisted = repository.ordersForPortfolio(portfolioId)
                 .singleOrNull { it.id == result.order.brokerOrderId }
                 ?: throw IllegalStateException("Paper order has no persisted proposal")
+            persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
             repository.synchronizeOrder(
                 proposalId = persisted.proposalId,
                 broker = broker,
@@ -56,7 +59,6 @@ class PaperTradingSession(
                 encodeOrder = PaperBrokerStateCodec::encodeOrderPayload,
                 nowEpochMillis = nowEpochMillis()
             )
-            persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
         }
         return result
     }
@@ -64,6 +66,7 @@ class PaperTradingSession(
     /** Processes resting DAY/GTC orders against the latest injected local quotes. */
     suspend fun processPendingOrders() = broker.processPendingOrders().also { updated ->
         if (updated.isNotEmpty()) {
+            persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
             val persistedOrders = repository.ordersForPortfolio(portfolioId)
             updated.forEach { order ->
                 val persisted = persistedOrders.singleOrNull { it.id == order.brokerOrderId }
@@ -76,7 +79,31 @@ class PaperTradingSession(
                     nowEpochMillis = nowEpochMillis()
                 )
             }
-            persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
         }
+    }
+
+    /**
+     * Run immediately after restoring the broker snapshot. Replays fills into
+     * the ledger idempotently and fails closed if Room has an order missing
+     * from the restored simulator image.
+     */
+    suspend fun recoverLedgerFromRestoredState() {
+        val simulatorOrders = broker.listOrders(accountId).associateBy { it.brokerOrderId }
+        val persistedOrders = repository.ordersForPortfolio(portfolioId)
+            .filter { it.brokerAccountId == accountId }
+        persistedOrders.forEach { persisted ->
+            val order = simulatorOrders[persisted.id]
+                ?: throw IllegalStateException(
+                    "Persisted paper order ${persisted.id} is missing from the restored simulator snapshot"
+                )
+            repository.synchronizeOrder(
+                proposalId = persisted.proposalId,
+                broker = broker,
+                order = order,
+                encodeOrder = PaperBrokerStateCodec::encodeOrderPayload,
+                nowEpochMillis = nowEpochMillis()
+            )
+        }
+        persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
     }
 }
