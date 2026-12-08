@@ -118,7 +118,8 @@ interface MarketPriceObservationDao {
      * unchanged observations or bypassing the revision ordering check.
      */
     @androidx.room.Transaction
-    suspend fun insertAll(observations: List<MarketPriceObservationEntity>) {
+    suspend fun insertAll(observations: List<MarketPriceObservationEntity>): Int {
+        var insertedCount = 0
         observations.forEach { observation ->
             val existingIdentity = findByIdentity(
                 observation.instrumentId,
@@ -166,7 +167,9 @@ interface MarketPriceObservationDao {
             require(persisted == observation) {
                 "Conflicting market price payload for an existing observation identity"
             }
+            insertedCount++
         }
+        return insertedCount
     }
 
     /**
@@ -359,8 +362,8 @@ abstract class MarketPriceObservationDatabase : RoomDatabase() {
  * does not fetch prices or choose providers; those concerns remain upstream.
  */
 class MarketPriceObservationRepository(private val dao: MarketPriceObservationDao) {
-    suspend fun save(observations: List<MarketPriceObservation>) {
-        if (observations.isEmpty()) return
+    suspend fun save(observations: List<MarketPriceObservation>): Int {
+        if (observations.isEmpty()) return 0
         observations.forEach(::validate)
 
         val keys = observations.map {
@@ -376,7 +379,7 @@ class MarketPriceObservationRepository(private val dao: MarketPriceObservationDa
         }
         require(keys.size == keys.toSet().size) { "Duplicate market price observations in one batch" }
 
-        dao.insertAll(observations.map(MarketPriceObservationEntity::fromDomain))
+        return dao.insertAll(observations.map(MarketPriceObservationEntity::fromDomain))
     }
 
     suspend fun observationsAsOf(
