@@ -132,6 +132,7 @@ class PaperBroker(
         }
     }
 
+    @Synchronized
     override suspend fun capabilities() = BrokerCapabilities(
         paperTrading = true,
         liveTrading = false,
@@ -150,6 +151,7 @@ class PaperBroker(
         supportedMarkets = supportedMarkets
     )
 
+    @Synchronized
     override suspend fun listAccounts(): List<BrokerAccount> =
         accountStates.values.map { state ->
             BrokerAccount(
@@ -160,9 +162,11 @@ class PaperBroker(
             )
         }
 
+    @Synchronized
     override suspend fun getAccountSnapshot(accountId: String): BrokerAccountSnapshot =
         snapshot(requireAccount(accountId))
 
+    @Synchronized
     override suspend fun listOrders(
         accountId: String,
         status: Set<BrokerOrderStatus>
@@ -173,6 +177,7 @@ class PaperBroker(
         }
     }
 
+    @Synchronized
     override suspend fun findOrderByClientOrderId(
         accountId: String,
         clientOrderId: String
@@ -183,6 +188,7 @@ class PaperBroker(
         }
     }
 
+    @Synchronized
     override suspend fun submitOrder(request: BrokerOrderRequest): BrokerOrderSubmission {
         val account = accountStates[request.accountId]
             ?: return rejected(BrokerErrorCategory.NOT_FOUND, "Paper account not found")
@@ -284,6 +290,7 @@ class PaperBroker(
         return BrokerOrderSubmission.Accepted(result)
     }
 
+    @Synchronized
     override suspend fun cancelOrder(brokerOrderId: String): BrokerCancellationResult {
         val order = orders[brokerOrderId] ?: return BrokerCancellationResult.Unknown(
             brokerOrderId,
@@ -303,6 +310,7 @@ class PaperBroker(
         return BrokerCancellationResult.Cancelled(cancelled)
     }
 
+    @Synchronized
     override suspend fun replaceOrder(
         brokerOrderId: String,
         newLimitPrice: BigDecimal
@@ -311,6 +319,7 @@ class PaperBroker(
         BrokerError(BrokerErrorCategory.UNSUPPORTED_OPERATION, "Paper order replacement is not supported")
     )
 
+    @Synchronized
     override suspend fun listExecutions(
         accountId: String,
         sinceEpochMillis: Long?
@@ -321,6 +330,7 @@ class PaperBroker(
         }
     }
 
+    @Synchronized
     override suspend fun reconcile(accountId: String): BrokerReconciliation {
         val snapshot = snapshot(requireAccount(accountId))
         return BrokerReconciliation(
@@ -333,6 +343,7 @@ class PaperBroker(
     }
 
     /** Re-evaluates resting DAY/GTC orders against the latest local quotes. */
+    @Synchronized
     suspend fun processPendingOrders(): List<BrokerOrder> {
         val evaluatedAt = now()
         val updated = mutableListOf<BrokerOrder>()
@@ -370,6 +381,7 @@ class PaperBroker(
     }
 
     /** Expires resting DAY orders at/after their quoted session close. */
+    @Synchronized
     suspend fun expireDayOrders(atEpochMillis: Long): List<BrokerOrder> {
         require(atEpochMillis >= 0L) { "Expiry timestamp cannot be negative" }
         val expired = orders.values.filter { order ->
