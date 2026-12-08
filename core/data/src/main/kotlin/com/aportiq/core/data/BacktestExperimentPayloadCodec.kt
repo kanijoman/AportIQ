@@ -41,7 +41,7 @@ object BacktestExperimentPayloadCodec {
     }
 
     fun encodeResult(result: BacktestRunResult): String = buildString {
-        append("aportiq-backtest-result-v6\n")
+        append("aportiq-backtest-result-v7\n")
         append(record("header", listOf(
             result.runId, result.datasetFingerprint, decimal(result.endingCash),
             decimal(result.totalCostsBase), decimal(result.realizedPnlBase),
@@ -66,6 +66,13 @@ object BacktestExperimentPayloadCodec {
             append(record("valuation", listOf(valuation.instrumentId, valuation.listingId, valuation.currency,
                 decimal(valuation.quantity), decimal(valuation.price), valuation.priceAtEpochMillis.toString(),
                 decimal(valuation.fxRate), decimal(valuation.marketValueBase))))
+        }
+        result.equityCurve.sortedBy(BacktestEquityPoint::timestampEpochMillis).forEach { point ->
+            append(record("equity", listOf(
+                point.timestampEpochMillis.toString(), decimal(point.cashBase),
+                decimal(point.marketValueBase), decimal(point.dividendReceivablesBase),
+                decimal(point.equityBase), decimal(point.realizedPnlBase), decimal(point.unrealizedPnlBase)
+            )))
         }
         result.unfilledIntentIds.sorted().forEach { append(record("unfilled", listOf(it))) }
         result.corporateActionEffects.sortedWith(compareBy({ it.effectiveAtEpochMillis }, { it.actionId }))
