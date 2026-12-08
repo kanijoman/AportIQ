@@ -67,7 +67,7 @@ object BacktestExperimentPayloadCodec {
                 decimal(valuation.quantity), decimal(valuation.price), valuation.priceAtEpochMillis.toString(),
                 decimal(valuation.fxRate), decimal(valuation.marketValueBase))))
         }
-        result.equityCurve.sortedBy(BacktestEquityPoint::timestampEpochMillis).forEach { point ->
+        result.equityCurve.sortedBy { it.timestampEpochMillis }.forEach { point ->
             append(record("equity", listOf(
                 point.timestampEpochMillis.toString(), decimal(point.cashBase),
                 decimal(point.marketValueBase), decimal(point.dividendReceivablesBase),
