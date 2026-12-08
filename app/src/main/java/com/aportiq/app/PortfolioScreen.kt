@@ -14,6 +14,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.aportiq.core.data.BrokerAccountEntity
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.PortfolioEntity
+import com.aportiq.core.domain.AssetClass
 import com.aportiq.core.domain.ListingStatus
 import com.aportiq.core.domain.MarketSessionOverrideType
 import java.math.BigDecimal
@@ -157,6 +158,26 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                         enabled = isSelectable,
                                         label = { Text("${listing.localSymbol} · ${listing.mic} · ${listing.tradingCurrency} · ${listing.status}") }
                                     )
+                                }
+                            }
+                            if (selectedInstrumentId != null) {
+                                HorizontalDivider()
+                                Text("Clasificación de riesgo", style = MaterialTheme.typography.titleSmall)
+                                Text("La clasificación requiere confirmación explícita. No se infiere del ticker, del proveedor ni del campo histórico assetType.")
+                                Text(screenState.assetClassificationSummary, style = MaterialTheme.typography.bodySmall)
+                                AssetClass.values().filter { it != AssetClass.CASH }.chunked(3).forEach { classRow ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        classRow.forEach { assetClass ->
+                                            FilterChip(
+                                                selected = screenState.assetClassSelection == assetClass.name,
+                                                onClick = { portfolioViewModel.selectAssetClass(assetClass.name) },
+                                                label = { Text(assetClass.name) }
+                                            )
+                                        }
+                                    }
+                                }
+                                Button(onClick = portfolioViewModel::confirmSelectedInstrumentClassification) {
+                                    Text("Confirmar clasificación seleccionada")
                                 }
                             }
                             Text(if (selectedInstrumentId == null) "Crear instrumento y primer listing" else "Añadir otro listing")
