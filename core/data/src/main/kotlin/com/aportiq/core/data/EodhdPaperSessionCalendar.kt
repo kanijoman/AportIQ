@@ -37,15 +37,24 @@ class EodhdPaperSessionCalendar(
     }
 
     suspend fun sessionWindow(target: PaperQuoteTarget, date: LocalDate): PaperQuoteSessionWindow? {
-        require(target.providerExchange == "US" && target.mic in SUPPORTED_MICS) {
-            "Only XNAS/XNYS sessions are supported by this EODHD calendar adapter"
+        if (target.providerExchange != "US" || target.mic !in SUPPORTED_MICS) {
+            throw MarketPriceProviderException(
+                "Only XNAS/XNYS sessions are supported by this EODHD calendar adapter",
+                retryable = false
+            )
         }
-        require(target.timezone == US_EASTERN_ZONE) {
-            "US listing timezone must be America/New_York"
+        if (target.timezone != US_EASTERN_ZONE) {
+            throw MarketPriceProviderException(
+                "US listing timezone must be America/New_York",
+                retryable = false
+            )
         }
         val calendar = exchangeCalendar(target.providerExchange)
-        require(calendar.timezone == target.timezone) {
-            "Listing timezone does not match EODHD exchange calendar"
+        if (calendar.timezone != target.timezone) {
+            throw MarketPriceProviderException(
+                "Listing timezone does not match EODHD exchange calendar",
+                retryable = false
+            )
         }
         if (date.dayOfWeek.name.take(3).lowercase().replaceFirstChar { it.uppercase() } !in calendar.workingDays) {
             return null
