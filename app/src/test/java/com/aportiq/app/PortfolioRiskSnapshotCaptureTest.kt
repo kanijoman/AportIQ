@@ -75,6 +75,36 @@ class PortfolioRiskSnapshotCaptureTest {
     }
 
     @Test
+    fun capturesEachPortfolioWithoutMixingTheirLedgerValues() = runBlocking {
+        val dao = portfolioDb.portfolioDao()
+        dao.insertPortfolio(PortfolioEntity("p1", "One", "EUR", 1L))
+        dao.insertPortfolio(PortfolioEntity("p2", "Two", "EUR", 2L))
+        dao.appendValidatedLedgerEvent(
+            LedgerEventEntity(
+                id = "deposit-p1", portfolioId = "p1", instrumentId = null, type = "DEPOSIT",
+                currency = "EUR", quantity = "0", unitPrice = "0", fee = "0",
+                cashAmount = "100", occurredAtEpochMillis = valuationAt - 1_000L,
+                accountAttribution = "PORTFOLIO"
+            )
+        )
+        dao.appendValidatedLedgerEvent(
+            LedgerEventEntity(
+                id = "deposit-p2", portfolioId = "p2", instrumentId = null, type = "DEPOSIT",
+                currency = "EUR", quantity = "0", unitPrice = "0", fee = "0",
+                cashAmount = "250", occurredAtEpochMillis = valuationAt - 1_000L,
+                accountAttribution = "PORTFOLIO"
+            )
+        )
+
+        val result = capture().captureAll()
+
+        assertEquals(2, result.captured)
+        val snapshots = portfolioDb.portfolioValuationSnapshotDao()
+        assertEquals(BigDecimal("100"), snapshots.getHistory("p1").single().toCompleteDomain().performance.totalEquityBase)
+        assertEquals(BigDecimal("250"), snapshots.getHistory("p2").single().toCompleteDomain().performance.totalEquityBase)
+    }
+
+    @Test
     fun skipsPositionWhenOnlyPriceWasReceivedAfterValuationInstant() = runBlocking {
         val dao = portfolioDb.portfolioDao()
         dao.insertPortfolio(PortfolioEntity("p1", "Portfolio", "EUR", 1L))
