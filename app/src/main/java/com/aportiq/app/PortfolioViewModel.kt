@@ -910,6 +910,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }.ifBlank { "sin comisiones registradas" }
         val operations = report.operationCounts.entries.joinToString("; ") { "${it.key}: ${it.value}" }
             .ifBlank { "sin operaciones" }
+        val operationDetails = report.operations.takeLast(10).joinToString("\\n") { operation ->
+            val instrument = operation.instrumentId?.let { " · $it" } ?: ""
+            val fee = if (operation.fee.signum() > 0) " · comisión ${operation.fee.toPlainString()} ${operation.currency}" else ""
+            "${Instant.ofEpochMilli(operation.occurredAtEpochMillis)} · ${operation.type} · ${operation.currency} ${operation.cashAmount.toPlainString()}$instrument$fee"
+        }.ifBlank { "Sin operaciones en el periodo" }
         return buildString {
             append("${report.portfolioName} · ${report.baseCurrency}\n")
             append("Periodo UTC: ${Instant.ofEpochMilli(report.periodStartEpochMillis)} – ${Instant.ofEpochMilli(report.periodEndEpochMillis)}\n")
