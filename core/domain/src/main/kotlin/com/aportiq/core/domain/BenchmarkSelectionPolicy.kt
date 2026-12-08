@@ -7,13 +7,19 @@ import java.security.MessageDigest
 
 enum class BenchmarkHorizon { SHORT_TERM, MEDIUM_TERM, LONG_TERM }
 enum class BenchmarkReturnVariant { PRICE_RETURN, TOTAL_RETURN, NET_RETURN }
+enum class BenchmarkGeographyBasis {
+    LISTING_MARKET, ISSUER_DOMICILE, REVENUE_EXPOSURE, COMMODITY_MARKET, CASH_CURRENCY_AREA, USER_DEFINED
+}
 
 /** Portfolio exposure enriched with explicit geography and point-in-time classification. */
 data class BenchmarkExposure(
     val exposureId: String,
     val instrumentId: String,
     val assetClass: AssetClass,
+    val geographyBasis: BenchmarkGeographyBasis,
     val geography: String,
+    val geographySourceId: String,
+    val geographyKnownAtEpochMillis: Long,
     val quoteCurrency: String,
     /** Already reconciled and converted to the portfolio base currency. */
     val marketValueBase: BigDecimal,
@@ -25,6 +31,7 @@ data class BenchmarkReference(
     val id: String,
     val seriesId: String,
     val assetClass: AssetClass,
+    val geographyBasis: BenchmarkGeographyBasis,
     val geography: String,
     val currency: String,
     val horizon: BenchmarkHorizon,
@@ -60,6 +67,7 @@ data class BenchmarkSelectionResult(
 object BenchmarkSelectionPolicySelector {
     private data class BucketKey(
         val assetClass: AssetClass,
+        val geographyBasis: BenchmarkGeographyBasis,
         val geography: String,
         val currency: String
     )
@@ -104,6 +112,12 @@ object BenchmarkSelectionPolicySelector {
             require(exposure.geography.matches(geographyPattern)) {
                 "Benchmark exposure geography must be an explicit uppercase region code"
             }
+            require(exposure.geographySourceId.isNotBlank()) {
+                "Benchmark exposure geography source is required"
+            }
+            require(exposure.geographyKnownAtEpochMillis in 0L..valuationAtEpochMillis) {
+                "Benchmark exposure geography must have been known at selection time"
+            }
             require(exposure.quoteCurrency.matches(currencyPattern)) {
                 "Benchmark exposure quote currency is invalid"
             }
@@ -114,11 +128,13 @@ object BenchmarkSelectionPolicySelector {
         }
 
         val referencesByBucket = policy.references.associateBy {
-            BucketKey(it.assetClass, it.geography, it.currency)
+            BucketKey(it.assetClass, it.geographyBasis, it.geography, it.currency)
         }
         val valueByReference = linkedMapOf<String, BigDecimal>()
         exposures.forEach { exposure ->
-            val key = BucketKey(exposure.assetClass, exposure.geography, exposure.quoteCurrency)
+            val key = BucketKey(
+                exposure.assetClass, exposure.geographyBasis, exposure.geography, exposure.quoteCurrency
+            )
             val reference = referencesByBucket[key]
                 ?: throw IllegalArgumentException(
                     "No benchmark reference for ${key.assetClass}/${key.geography}/${key.currency} " +
@@ -243,7 +259,10 @@ object BenchmarkSelectionPolicySelector {
                 part(exposure.exposureId)
                 part(exposure.instrumentId)
                 part(exposure.assetClass.name)
+                part(exposure.geographyBasis.name)
                 part(exposure.geography)
+                part(exposure.geographySourceId)
+                part(exposure.geographyKnownAtEpochMillis.toString())
                 part(exposure.quoteCurrency)
                 part(exposure.marketValueBase.stripTrailingZeros().toPlainString())
                 val classification = exposure.classification
@@ -261,6 +280,7 @@ object BenchmarkSelectionPolicySelector {
                 part(reference.id)
                 part(reference.seriesId)
                 part(reference.assetClass.name)
+                part(reference.geographyBasis.name)
                 part(reference.geography)
                 part(reference.currency)
                 part(reference.horizon.name)

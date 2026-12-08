@@ -26,6 +26,12 @@ class BenchmarkSelectionPolicyTest {
         validToEpochMillis = validTo
     )
 
+    private fun geographyBasis(assetClass: AssetClass) = when (assetClass) {
+        AssetClass.CASH -> BenchmarkGeographyBasis.CASH_CURRENCY_AREA
+        AssetClass.COMMODITY -> BenchmarkGeographyBasis.COMMODITY_MARKET
+        else -> BenchmarkGeographyBasis.ISSUER_DOMICILE
+    }
+
     private fun reference(
         id: String,
         assetClass: AssetClass,
@@ -36,6 +42,7 @@ class BenchmarkSelectionPolicyTest {
         id = id,
         seriesId = seriesId,
         assetClass = assetClass,
+        geographyBasis = geographyBasis(assetClass),
         geography = geography,
         currency = currency,
         horizon = BenchmarkHorizon.MEDIUM_TERM,
@@ -63,7 +70,18 @@ class BenchmarkSelectionPolicyTest {
         currency: String,
         value: String,
         verified: VerifiedAssetClassification? = null
-    ) = BenchmarkExposure(id, instrumentId, assetClass, geography, currency, d(value), verified)
+    ) = BenchmarkExposure(
+        exposureId = id,
+        instrumentId = instrumentId,
+        assetClass = assetClass,
+        geographyBasis = geographyBasis(assetClass),
+        geography = geography,
+        geographySourceId = "geo-map-$id",
+        geographyKnownAtEpochMillis = 500L,
+        quoteCurrency = currency,
+        marketValueBase = d(value),
+        classification = verified
+    )
 
     @Test
     fun selectsReferencesByClassGeographyCurrencyAndHorizonAndWeightsByPortfolioValue() {
@@ -168,6 +186,20 @@ class BenchmarkSelectionPolicyTest {
                     "us-equity", AssetClass.EQUITY, "US", "USD"
                 ).copy(horizon = BenchmarkHorizon.LONG_TERM))),
                 listOf(usStock), valuationAt
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BenchmarkSelectionPolicySelector.select(
+                policy,
+                listOf(usStock.copy(geographyBasis = BenchmarkGeographyBasis.REVENUE_EXPOSURE)),
+                valuationAt
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BenchmarkSelectionPolicySelector.select(
+                policy,
+                listOf(usStock.copy(geographyKnownAtEpochMillis = valuationAt + 1)),
+                valuationAt
             )
         }
     }
