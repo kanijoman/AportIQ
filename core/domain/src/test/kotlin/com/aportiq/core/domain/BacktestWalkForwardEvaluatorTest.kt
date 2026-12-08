@@ -97,6 +97,20 @@ class BacktestWalkForwardEvaluatorTest {
         }
     }
 
+
+    @Test
+    fun rejectsUniverseCoverageThatStartsAfterTheTrainingWindow() {
+        val partialDataset = dataset.copy(
+            manifest = manifest.copy(universeCoverageStartAtEpochMillis = 60L)
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestWalkForwardEvaluator.evaluate(
+                partialDataset, request, config, definition,
+                listOf(foldInput(0, 69L), foldInput(1, 79L))
+            )
+        }
+    }
+
     @Test
     fun rejectsMissingFoldInputsAndBenchmarkComponents() {
         assertThrows(IllegalArgumentException::class.java) {
