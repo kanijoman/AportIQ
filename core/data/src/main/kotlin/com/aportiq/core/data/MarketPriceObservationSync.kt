@@ -118,7 +118,7 @@ class MarketPriceObservationSync(
         }
 
         // Validate the complete provider batch before the repository's atomic insert.
-        repository.save(observations)
-        return MarketPriceSyncResult(MarketPriceSyncStatus.PERSISTED, observations.size, attempts)
+        val savedCount = repository.save(observations)
+        return MarketPriceSyncResult(MarketPriceSyncStatus.PERSISTED, savedCount, attempts)
     }
 }
