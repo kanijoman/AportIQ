@@ -663,7 +663,6 @@ class PaperBroker(
         ) {
             return null to BrokerError(BrokerErrorCategory.VALIDATION, "Out-of-order paper bid/ask quote")
         }
-        val key = quoteKey(quote)
         val quoteAdvanced = latest == null || quote.observedAtEpochMillis > latest ||
             latestBid == null || quote.bidObservedAtEpochMillis > latestBid ||
             latestAsk == null || quote.askObservedAtEpochMillis > latestAsk
