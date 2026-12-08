@@ -111,10 +111,10 @@ object PaperBrokerStateCodec {
                         quote.optLong("bidObservedAtEpochMillis", quote.getLong("observedAtEpochMillis")),
                         quote.optLong("askObservedAtEpochMillis", quote.getLong("observedAtEpochMillis")),
                         quote.optString("source", "UNSPECIFIED"),
-                        quote.optString("bidPrice").takeIf { it.isNotBlank() }?.let(::BigDecimal),
-                        quote.optString("askPrice").takeIf { it.isNotBlank() }?.let(::BigDecimal),
-                        quote.optString("bidAvailableQuantity").takeIf { it.isNotBlank() }?.let(::BigDecimal),
-                        quote.optString("askAvailableQuantity").takeIf { it.isNotBlank() }?.let(::BigDecimal)
+                        quote.optString("bidPrice").takeIf { it.isNotBlank() }?.let { BigDecimal(it) },
+                        quote.optString("askPrice").takeIf { it.isNotBlank() }?.let { BigDecimal(it) },
+                        quote.optString("bidAvailableQuantity").takeIf { it.isNotBlank() }?.let { BigDecimal(it) },
+                        quote.optString("askAvailableQuantity").takeIf { it.isNotBlank() }?.let { BigDecimal(it) }
                     )
                 },
                 orderSequence = root.getLong("orderSequence"),
