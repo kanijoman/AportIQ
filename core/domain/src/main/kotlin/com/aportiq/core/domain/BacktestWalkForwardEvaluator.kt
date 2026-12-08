@@ -65,6 +65,9 @@ object BacktestWalkForwardEvaluator {
         require(benchmark.baseCurrency == request.baseCurrency) {
             "Benchmark and portfolio base currencies must match"
         }
+        require(request.initialCash.signum() > 0) {
+            "Walk-forward benchmark comparison requires positive initial cash"
+        }
         require(config.testDurationMillis >= 2L) {
             "Walk-forward test windows must contain distinct opening and closing valuation timestamps"
         }
