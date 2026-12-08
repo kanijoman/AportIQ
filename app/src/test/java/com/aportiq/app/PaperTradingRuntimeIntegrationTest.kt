@@ -65,7 +65,7 @@ class PaperTradingRuntimeIntegrationTest {
                 localSymbol = "AAPL",
                 tradingCurrency = "USD",
                 timezone = "America/New_York",
-                providerExchange = "XNAS",
+                calendarId = "XNAS",
                 status = "ACTIVE"
             )
         )
