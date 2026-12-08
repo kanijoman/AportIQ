@@ -14,7 +14,7 @@ class EcbFxProviderTest {
         private val onGet: (() -> Unit)? = null
     ) : EcbFxTransport {
         var requestedUrl: String? = null
-        override fun get(url: String): String {
+        override suspend fun get(url: String): String {
             requestedUrl = url
             onGet?.invoke()
             return response
