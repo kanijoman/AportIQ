@@ -150,4 +150,83 @@ class PortfolioRiskMetricsCalculatorTest {
             listOf(RiskExposureInput("asset-a", "EQUITY", "USD", BigDecimal.ZERO))
         )
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsSingleReturnBecauseSampleVolatilityIsUndefined() {
+        PortfolioRiskMetricsCalculator.calculate(
+            listOf(RiskValuationPoint(0L, d("100")), RiskValuationPoint(1L, d("110")))
+        )
+    }
+
+    @Test
+    fun reportsZeroDrawdownWithoutInventingPeakOrRecoveryDates() {
+        val result = PortfolioRiskMetricsCalculator.calculate(
+            listOf(
+                RiskValuationPoint(0L, d("100")),
+                RiskValuationPoint(1L, d("110")),
+                RiskValuationPoint(2L, d("120"))
+            )
+        )
+
+        assertEquals(0, result.maximumDrawdown.compareTo(BigDecimal.ZERO))
+        assertNull(result.maximumDrawdownPeakAtEpochMillis)
+        assertNull(result.maximumDrawdownTroughAtEpochMillis)
+        assertNull(result.maximumDrawdownRecoveryAtEpochMillis)
+        assertNull(result.maximumDrawdownRecoveryDurationMillis)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeValuationTimestamp() {
+        PortfolioRiskMetricsCalculator.calculate(
+            listOf(
+                RiskValuationPoint(-1L, d("100")),
+                RiskValuationPoint(0L, d("110")),
+                RiskValuationPoint(1L, d("105"))
+            )
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsLowercaseQuoteCurrency() {
+        PortfolioRiskMetricsCalculator.calculateExposureConcentration(
+            listOf(RiskExposureInput("asset-a", "EQUITY", "usd", d("10")))
+        )
+    }
+
+    @Test
+    fun assemblesRiskMetricsAndExposureIntoOneBaseCurrencyReport() {
+        val report = PortfolioRiskReportCalculator.calculate(
+            baseCurrency = "EUR",
+            valuations = listOf(
+                RiskValuationPoint(10L, d("100")),
+                RiskValuationPoint(20L, d("110")),
+                RiskValuationPoint(30L, d("99"))
+            ),
+            exposures = listOf(
+                RiskExposureInput("asset-a", "EQUITY", "USD", d("75")),
+                RiskExposureInput("asset-b", "METAL", "EUR", d("25"))
+            )
+        )
+
+        assertEquals("EUR", report.baseCurrency)
+        assertEquals(10L, report.metrics.periodStartEpochMillis)
+        assertEquals(30L, report.metrics.periodEndEpochMillis)
+        assertEquals(2, report.metrics.returnSampleCount)
+        assertEquals(0, report.concentration.totalExposureBase.compareTo(d("100")))
+        assertEquals(listOf("asset-a", "asset-b"), report.concentration.byAsset.map { it.id })
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun reportRejectsInvalidBaseCurrency() {
+        PortfolioRiskReportCalculator.calculate(
+            baseCurrency = "EURO",
+            valuations = listOf(
+                RiskValuationPoint(0L, d("100")),
+                RiskValuationPoint(1L, d("110")),
+                RiskValuationPoint(2L, d("105"))
+            ),
+            exposures = listOf(RiskExposureInput("asset-a", "EQUITY", "EUR", d("10")))
+        )
+    }
+
 }
