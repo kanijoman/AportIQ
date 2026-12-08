@@ -115,10 +115,6 @@ object PortfolioRiskReportBuilder {
                     "FX observation is stale for risk reporting"
                 }
             }
-            val currenciesRequiringFx = (
-                snapshot.positionExposuresBase.map { it.quoteCurrency } +
-                    snapshot.cashExposuresBase.map { it.currency }
-                ).filter { it != snapshot.baseCurrency }.toSet()
             val nonZeroExposureCurrencies = (
                 snapshot.positionExposuresBase
                     .filter { it.marketValueBase.signum() != 0 }
