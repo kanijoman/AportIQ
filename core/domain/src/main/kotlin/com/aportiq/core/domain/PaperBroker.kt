@@ -16,11 +16,7 @@ data class PaperMarketQuote(
     val sessionClosesAtEpochMillis: Long,
     val bidObservedAtEpochMillis: Long = observedAtEpochMillis,
     val askObservedAtEpochMillis: Long = observedAtEpochMillis,
-    val source: String = "UNSPECIFIED",
-    val bidPrice: BigDecimal? = null,
-    val askPrice: BigDecimal? = null,
-    val bidAvailableQuantity: BigDecimal? = null,
-    val askAvailableQuantity: BigDecimal? = null
+    val source: String = "UNSPECIFIED"
 )
 
 fun interface PaperMarketDataSource {
@@ -69,7 +65,11 @@ data class PaperBrokerQuoteLiquiditySnapshot(
     val askRemaining: BigDecimal,
     val bidObservedAtEpochMillis: Long = observedAtEpochMillis,
     val askObservedAtEpochMillis: Long = observedAtEpochMillis,
-    val source: String = "UNSPECIFIED"
+    val source: String = "UNSPECIFIED",
+    val bidPrice: BigDecimal? = null,
+    val askPrice: BigDecimal? = null,
+    val bidAvailableQuantity: BigDecimal? = null,
+    val askAvailableQuantity: BigDecimal? = null
 )
 
 /** Complete versioned state needed to resume the deterministic simulator without resetting liquidity or idempotency. */
