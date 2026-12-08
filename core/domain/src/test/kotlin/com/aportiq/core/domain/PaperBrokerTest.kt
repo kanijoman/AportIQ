@@ -122,7 +122,7 @@ class PaperBrokerTest {
         assertEquals(BrokerOrderStatus.ACCEPTED, accepted.order.status)
         assertTrue(paper.listExecutions("paper-1").isEmpty())
 
-        quotes.quote = quote(bid = "97", ask = "98")
+        quotes.quote = quote(bid = "97", ask = "98", observedAt = 950L)
         val processed = paper.processPendingOrders().single()
         assertEquals(BrokerOrderStatus.FILLED, processed.status)
         assertEquals(0, paper.listExecutions("paper-1").single().price.compareTo(d("98.098")))
@@ -137,7 +137,7 @@ class PaperBrokerTest {
         assertEquals(BrokerOrderStatus.PARTIALLY_FILLED, accepted.order.status)
         assertEquals(0, accepted.order.filledQuantity.compareTo(d("1.5")))
 
-        quotes.quote = quote(askLiquidity = "0.5")
+        quotes.quote = quote(askLiquidity = "0.5", observedAt = 950L)
         val completed = paper.processPendingOrders().single()
         assertEquals(BrokerOrderStatus.FILLED, completed.status)
         assertEquals(0, completed.filledQuantity.compareTo(d("2")))
@@ -291,7 +291,7 @@ class PaperBrokerTest {
             order(type = BrokerOrderType.LIMIT, limit = "90", tif = BrokerTimeInForce.DAY)
         ) as BrokerOrderSubmission.Accepted
 
-        quotes.quote = quote(open = false).copy(sessionClosesAtEpochMillis = 2_000L)
+        quotes.quote = quote(open = false, observedAt = 950L).copy(sessionClosesAtEpochMillis = 2_000L)
         paper.processPendingOrders()
         val expired = paper.expireDayOrders(2_000L).single()
 
@@ -325,6 +325,26 @@ class PaperBrokerTest {
         assertEquals(0, paper.getAccountSnapshot("paper-1").balances.single().cash
             .compareTo(d("10197.104198")))
         assertTrue(paper.getAccountSnapshot("paper-1").positions.isEmpty())
+    }
+
+    @Test
+    fun multipleOrdersCannotConsumeTheSameQuoteLiquidityTwice() = runBlocking {
+        val (paper, quotes) = broker(quote(askLiquidity = "1"))
+        val first = paper.submitOrder(order(id = "first", quantity = "1"))
+            as BrokerOrderSubmission.Accepted
+        val second = paper.submitOrder(order(id = "second", quantity = "1"))
+            as BrokerOrderSubmission.Accepted
+
+        assertEquals(BrokerOrderStatus.FILLED, first.order.status)
+        assertEquals(BrokerOrderStatus.CANCELLED, second.order.status)
+        assertEquals(0, second.order.filledQuantity.compareTo(BigDecimal.ZERO))
+        assertEquals(1, paper.listExecutions("paper-1").size)
+
+        quotes.quote = quote(askLiquidity = "1", observedAt = 950L)
+        val third = paper.submitOrder(order(id = "third", quantity = "1"))
+            as BrokerOrderSubmission.Accepted
+        assertEquals(BrokerOrderStatus.FILLED, third.order.status)
+        assertEquals(2, paper.listExecutions("paper-1").size)
     }
 
 }
