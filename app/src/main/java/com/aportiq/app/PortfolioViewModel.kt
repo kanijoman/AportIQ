@@ -37,6 +37,8 @@ import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.LedgerType
 import com.aportiq.core.domain.BrokerOrderRequest
+import com.aportiq.core.domain.BrokerOrderSubmission
+import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.domain.BrokerOrderSide
 import com.aportiq.core.domain.BrokerOrderType
 import com.aportiq.core.domain.BrokerTimeInForce
@@ -100,6 +102,15 @@ data class PortfolioScreenState(
     val paperExecutions: List<PaperExecutionRecordEntity> = emptyList(),
     val paperQuoteSummary: String = "Cotización paper todavía no consultada.",
     val paperQuoteInProgress: Boolean = false,
+    val paperQuoteListingId: String? = null,
+    val paperPolicyConfigured: Boolean = false,
+    val paperPolicySummary: String = "Configura antigüedad, slippage y comisiones antes de aprobar o ejecutar.",
+    val paperMaxQuoteAgeMinutes: String = "20",
+    val paperSlippageBps: String = "10",
+    val paperFixedFee: String = "",
+    val paperProportionalFeeRate: String = "",
+    val paperExecutionInProgress: Boolean = false,
+    val paperExecutionSummary: String = "No se han ejecutado propuestas paper.",
     val message: String? = null
 ) {
     fun selectingPortfolio(portfolio: PortfolioEntity?): PortfolioScreenState = copy(
@@ -120,7 +131,10 @@ data class PortfolioScreenState(
         paperOrders = emptyList(),
         paperExecutions = emptyList(),
         paperQuoteSummary = "Cotización paper todavía no consultada.",
-        paperQuoteInProgress = false
+        paperQuoteInProgress = false,
+        paperQuoteListingId = null,
+        paperExecutionInProgress = false,
+        paperExecutionSummary = "No se han ejecutado propuestas paper."
     )
 
     fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
@@ -130,7 +144,8 @@ data class PortfolioScreenState(
         assetClassSelection = AssetClass.EQUITY.name,
         assetClassificationSummary = if (instrumentId == null) "Selecciona un instrumento para clasificarlo." else "Consultando clasificación verificada…",
         paperQuoteSummary = "Selecciona un listing para consultar su bid/ask.",
-        paperQuoteInProgress = false
+        paperQuoteInProgress = false,
+        paperQuoteListingId = null
     )
 
     fun selectingAccount(accountId: String?): PortfolioScreenState = copy(selectedAccountId = accountId)
@@ -150,6 +165,10 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     private val portfolioDatabase = PortfolioDatabase.get(application)
     private val repository = PortfolioRepository(portfolioDatabase.portfolioDao())
     private val paperTradingRepository = PaperTradingRepository(portfolioDatabase.portfolioDao())
+    private val paperBrokerPersistence = PaperBrokerPersistence(paperTradingRepository)
+    private val paperQuoteSource = MutablePaperMarketDataSource()
+    private val paperExecutionPolicyStore = PaperExecutionPolicyStore(application)
+    private var lastPaperQuoteListingId: String? = null
     private val snapshotDao = portfolioDatabase.portfolioValuationSnapshotDao()
     private val marketPriceDatabase = MarketPriceObservationDatabase.get(application)
     private val marketPriceRepository = MarketPriceObservationRepository(marketPriceDatabase.marketPriceObservationDao())
@@ -173,9 +192,18 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         val syncStatus = runCatching { marketPriceSyncStatusStore.read().toDisplayText() }
             .getOrDefault("No se pudo leer el estado de sincronización EODHD.")
+        val savedPaperPolicy = runCatching { paperExecutionPolicyStore.read() }.getOrNull()
         mutableScreenState.value = mutableScreenState.value.copy(
             eodhdTokenConfigured = runCatching { !credentialStore.read().isNullOrBlank() }.getOrDefault(false),
-            marketDataStatus = syncStatus
+            marketDataStatus = syncStatus,
+            paperPolicyConfigured = savedPaperPolicy != null,
+            paperPolicySummary = savedPaperPolicy?.let {
+                "Política guardada · edad máx. ${it.maxQuoteAgeMillis / 60_000L} min · slippage ${it.slippageBps} bps · comisión fija ${it.fixedFee} · tasa ${it.proportionalFeeRate}"
+            } ?: "Política pendiente: introduce comisiones (0 permitido) y guarda los supuestos.",
+            paperMaxQuoteAgeMinutes = savedPaperPolicy?.maxQuoteAgeMillis?.div(60_000L)?.toString() ?: "20",
+            paperSlippageBps = savedPaperPolicy?.slippageBps?.toPlainString() ?: "10",
+            paperFixedFee = savedPaperPolicy?.fixedFee?.toPlainString() ?: "",
+            paperProportionalFeeRate = savedPaperPolicy?.proportionalFeeRate?.toPlainString() ?: ""
         )
         viewModelScope.launch {
             repository.observePortfolios().collect { portfolios ->
