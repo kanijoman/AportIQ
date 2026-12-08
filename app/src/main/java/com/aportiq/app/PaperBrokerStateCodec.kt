@@ -143,6 +143,14 @@ object PaperBrokerStateCodec {
         timeInForce = BrokerTimeInForce.valueOf(value.getString("timeInForce"))
     )
 
+    fun encodeOrderPayload(order: BrokerOrder): String = encodeOrder(order).toString()
+
+    fun decodeOrderPayload(payload: String): BrokerOrder = try {
+        decodeOrder(JSONObject(payload))
+    } catch (failure: Exception) {
+        throw IllegalArgumentException("Invalid paper order payload", failure)
+    }
+
     private fun encodeOrder(order: BrokerOrder) = JSONObject()
         .put("brokerOrderId", order.brokerOrderId)
         .put("clientOrderId", order.clientOrderId)
