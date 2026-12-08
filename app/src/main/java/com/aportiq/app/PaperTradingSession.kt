@@ -5,6 +5,8 @@ import com.aportiq.core.domain.BrokerOrderRequest
 import com.aportiq.core.domain.BrokerOrderSubmission
 import com.aportiq.core.domain.BrokerCancellationResult
 import com.aportiq.core.domain.PaperBroker
+import com.aportiq.core.domain.PaperExecutionPolicy
+import com.aportiq.core.domain.PaperMarketDataSource
 
 /**
  * Coordinates the only permitted paper-order path: approved proposal -> local
@@ -16,18 +18,24 @@ class PaperTradingSession(
     private val broker: PaperBroker,
     private val repository: PaperTradingRepository,
     private val persistence: PaperBrokerPersistence,
+    private val marketDataSource: PaperMarketDataSource,
+    private val policy: PaperExecutionPolicy,
     private val nowEpochMillis: () -> Long
 ) {
     suspend fun submitApprovedProposal(
         proposalId: String,
-        request: BrokerOrderRequest,
-        currentQuotePayload: String
+        listingId: String,
+        request: BrokerOrderRequest
     ): BrokerOrderSubmission {
         require(request.accountId == accountId) { "Request account does not match this paper session" }
+        val quote = marketDataSource.quoteFor(request.instrumentId)
+            ?: throw IllegalStateException("No current quote is available for the approved proposal")
+        val currentQuotePayload = PaperQuoteApprovalCodec.encode(listingId, quote, policy)
         val submission = repository.submitApprovedProposal(
             proposalId = proposalId,
             broker = broker,
             request = request,
+            listingId = listingId,
             currentQuotePayload = currentQuotePayload,
             encodeRequest = PaperBrokerStateCodec::encodeRequestPayload,
             encodeOrder = PaperBrokerStateCodec::encodeOrderPayload,
