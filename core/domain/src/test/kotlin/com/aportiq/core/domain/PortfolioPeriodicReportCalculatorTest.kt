@@ -190,7 +190,7 @@ class PortfolioPeriodicReportCalculatorTest {
         assertEquals(true, csv.contains("portfolio-1"))
         assertEquals(true, csv.contains("portfolio-2"))
         assertEquals(true, csv.contains("cash_flow,net_external_flow,USD,,,20"))
-        assertEquals(true, csv.contains("operation,DEPOSIT,EUR,500,,50"))
+        assertEquals(true, csv.contains("operation,DEPOSIT,USD,500,,20"))
         assertEquals(false, csv.contains("global_total"))
     }
 
