@@ -38,11 +38,6 @@ class EodhdMarketPriceProvider(
     }
 
     override suspend fun fetch(request: MarketPriceSyncRequest): List<MarketPriceObservation> {
-        val receivedAt = nowEpochMillis()
-        if (receivedAt < 0L) {
-            throw MarketPriceProviderException("Current timestamp is invalid", retryable = false)
-        }
-
         val observations = mutableListOf<MarketPriceObservation>()
         val exchangeDetailsByCode = mutableMapOf<String, ExchangeDetails>()
 
@@ -79,7 +74,12 @@ class EodhdMarketPriceProvider(
                     "fmt" to "json"
                 )
             )
-            val bars = parseDailyBars(getProviderBody(eodUrl, "EOD history"))
+            val eodBody = getProviderBody(eodUrl, "EOD history")
+            val receivedAt = nowEpochMillis()
+            if (receivedAt < 0L) {
+                throw MarketPriceProviderException("Current timestamp is invalid", retryable = false)
+            }
+            val bars = parseDailyBars(eodBody)
             if (bars.isEmpty()) return@forEach
 
             val exchange = exchangeDetailsByCode[exchangeCode] ?: run {
