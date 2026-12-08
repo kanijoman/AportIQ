@@ -513,7 +513,9 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     when (session.submitApprovedProposal(item.proposal.id, item.target, item.request)) {
                         is BrokerOrderSubmission.Accepted -> accepted++
                         is BrokerOrderSubmission.Rejected -> rejected++
-                        is BrokerOrderSubmission.Unknown -> rejected++
+                        is BrokerOrderSubmission.Unknown -> throw IllegalStateException(
+                            "Resultado de envío desconocido para ${item.proposal.id}; detener el lote y reconciliar antes de reintentar"
+                        )
                     }
                 }
                 refreshPaperTrading(portfolio.id)
