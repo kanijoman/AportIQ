@@ -68,13 +68,31 @@ class PaperTradingSession(
         return result
     }
 
-    /** Processes resting DAY/GTC orders against the latest injected local quotes. */
-    suspend fun processPendingOrders() = broker.processPendingOrders().also { updated ->
+    /** Processes resting DAY/GTC orders only when the injected quote still belongs to each order's listing. */
+    suspend fun processPendingOrders() : List<com.aportiq.core.domain.BrokerOrder> {
+        val persistedOrders = repository.ordersForPortfolio(portfolioId)
+            .filter { it.brokerAccountId == accountId }
+            .associateBy { it.id }
+        val proposals = repository.proposalsForPortfolio(portfolioId).associateBy { it.id }
+        broker.listOrders(accountId).filter {
+            it.status.name !in setOf("FILLED", "CANCELLED", "REJECTED", "EXPIRED")
+        }.forEach { order ->
+            val persisted = persistedOrders[order.brokerOrderId]
+                ?: throw IllegalStateException("Open paper order has no persisted proposal")
+            val proposal = proposals[persisted.proposalId]
+                ?: throw IllegalStateException("Open paper order references a missing proposal")
+            val activeListingId = listingIdForInstrument(order.instrumentId)
+            if (activeListingId != null) {
+                require(activeListingId == proposal.listingId) {
+                    "Pending order listing does not match the currently injected quote"
+                }
+            }
+        }
+        val updated = broker.processPendingOrders()
         if (updated.isNotEmpty()) {
             persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
-            val persistedOrders = repository.ordersForPortfolio(portfolioId)
             updated.forEach { order ->
-                val persisted = persistedOrders.singleOrNull { it.id == order.brokerOrderId }
+                val persisted = persistedOrders[order.brokerOrderId]
                     ?: throw IllegalStateException("Updated paper order has no persisted proposal")
                 repository.synchronizeOrder(
                     proposalId = persisted.proposalId,
@@ -85,6 +103,7 @@ class PaperTradingSession(
                 )
             }
         }
+        return updated
     }
 
     /**
@@ -94,20 +113,34 @@ class PaperTradingSession(
      */
     suspend fun recoverLedgerFromRestoredState() {
         val simulatorOrders = broker.listOrders(accountId).associateBy { it.brokerOrderId }
-        val persistedOrders = repository.ordersForPortfolio(portfolioId)
-            .filter { it.brokerAccountId == accountId }
-        persistedOrders.forEach { persisted ->
-            val order = simulatorOrders[persisted.id]
-                ?: throw IllegalStateException(
-                    "Persisted paper order ${persisted.id} is missing from the restored simulator snapshot"
-                )
+        val proposals = repository.proposalsForPortfolio(portfolioId)
+            .filter { it.brokerAccountId == accountId && it.status == "APPROVED" }
+        // A crash may occur after the broker snapshot is durable but before
+        // Room receives the order row. Recover by the exact approved client ID.
+        simulatorOrders.values.forEach { order ->
+            val proposal = proposals.singleOrNull { candidate ->
+                PaperBrokerStateCodec.decodeRequestPayload(candidate.requestPayload).clientOrderId ==
+                    order.clientOrderId
+            } ?: throw IllegalStateException(
+                "Restored simulator order ${order.brokerOrderId} has no unique approved proposal"
+            )
+            require(proposal.instrumentId == order.instrumentId) {
+                "Restored simulator order does not match its approved instrument"
+            }
             repository.synchronizeOrder(
-                proposalId = persisted.proposalId,
+                proposalId = proposal.id,
                 broker = broker,
                 order = order,
                 encodeOrder = PaperBrokerStateCodec::encodeOrderPayload,
                 nowEpochMillis = nowEpochMillis()
             )
+        }
+        val persistedOrders = repository.ordersForPortfolio(portfolioId)
+            .filter { it.brokerAccountId == accountId }
+        persistedOrders.forEach { persisted ->
+            require(persisted.id in simulatorOrders) {
+                "Persisted paper order ${persisted.id} is missing from the restored simulator snapshot"
+            }
         }
         persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
     }
