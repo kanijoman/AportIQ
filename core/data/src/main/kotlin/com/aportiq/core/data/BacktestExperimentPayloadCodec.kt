@@ -1,0 +1,68 @@
+package com.aportiq.core.data
+
+import com.aportiq.core.domain.BacktestRunRequest
+import com.aportiq.core.domain.BacktestRunResult
+import java.math.BigDecimal
+
+/**
+ * Stable, versioned serialization for experiment evidence.
+ * It deliberately avoids data-class toString(), whose format is not a storage contract.
+ */
+object BacktestExperimentPayloadCodec {
+    fun encodeRequest(request: BacktestRunRequest): String = buildString {
+        append("aportiq-backtest-request-v1\n")
+        append(record("header", listOf(
+            request.runId, request.baseCurrency, request.startAtEpochMillis.toString(),
+            request.endAtEpochMillis.toString(), decimal(request.initialCash)
+        )))
+        request.intents.sortedWith(compareBy({ it.generatedAtEpochMillis }, { it.intentId })).forEach { intent ->
+            append(record("intent", listOf(
+                intent.intentId, intent.signalId, intent.instrumentId, intent.listingId,
+                intent.side.name, decimal(intent.quantity), intent.generatedAtEpochMillis.toString()
+            )))
+        }
+        request.fxRates.sortedWith(compareBy(
+            { it.baseCurrency }, { it.quoteCurrency }, { it.observedAtEpochMillis },
+            { it.availableAtEpochMillis }, { decimal(it.rate) }
+        )).forEach { fx ->
+            append(record("fx", listOf(
+                fx.baseCurrency, fx.quoteCurrency, decimal(fx.rate),
+                fx.observedAtEpochMillis.toString(), fx.availableAtEpochMillis.toString()
+            )))
+        }
+        append(record("costs", listOf(
+            decimal(request.costs.fixedCommission),
+            decimal(request.costs.proportionalCommissionRate),
+            decimal(request.costs.spreadBasisPoints),
+            decimal(request.costs.slippageBasisPoints)
+        )))
+    }
+
+    fun encodeResult(result: BacktestRunResult): String = buildString {
+        append("aportiq-backtest-result-v1\n")
+        append(record("header", listOf(
+            result.runId, result.datasetFingerprint, decimal(result.endingCash),
+            decimal(result.totalCostsBase)
+        )))
+        result.fills.sortedWith(compareBy({ it.filledAtEpochMillis }, { it.intentId })).forEach { fill ->
+            append(record("fill", listOf(
+                fill.intentId, fill.signalId, fill.instrumentId, fill.listingId, fill.side.name,
+                fill.filledAtEpochMillis.toString(), decimal(fill.quantity), decimal(fill.executionPrice),
+                decimal(fill.fxRate), decimal(fill.grossValueBase), decimal(fill.commissionBase),
+                decimal(fill.executionCostBase), decimal(fill.totalCostsBase)
+            )))
+        }
+        result.unfilledIntentIds.sorted().forEach { append(record("unfilled", listOf(it))) }
+    }
+
+    private fun record(tag: String, fields: List<String>): String = buildString {
+        append(field(tag))
+        fields.forEach { append(field(it)) }
+        append('\n')
+    }
+
+    private fun field(value: String): String = "${value.toByteArray(Charsets.UTF_8).size}:$value"
+
+    private fun decimal(value: BigDecimal): String =
+        value.stripTrailingZeros().toPlainString().let { if (it == "-0") "0" else it }
+}

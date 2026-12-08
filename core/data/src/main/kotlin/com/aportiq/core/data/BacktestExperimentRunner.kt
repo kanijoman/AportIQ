@@ -54,8 +54,8 @@ class BacktestExperimentRunner(
                 strategyId = strategyId,
                 strategyVersion = strategyVersion,
                 configurationFingerprint = configurationFingerprint,
-                requestPayload = "backtest-request-v1|$request",
-                resultPayload = "backtest-result-v1|$result",
+                requestPayload = BacktestExperimentPayloadCodec.encodeRequest(request),
+                resultPayload = BacktestExperimentPayloadCodec.encodeResult(result),
                 createdAtEpochMillis = createdAtEpochMillis
             )
         )
