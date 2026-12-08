@@ -15,7 +15,8 @@ object PortfolioRiskReportBuilder {
         classifications: Map<String, VerifiedAssetClassification>,
         knowledgeAtEpochMillis: Long,
         periodsPerYear: Int = 252,
-        maxDataAgeMillis: Long = 7L * 24L * 60L * 60L * 1000L
+        maxDataAgeMillis: Long = 7L * 24L * 60L * 60L * 1000L,
+        maxSnapshotAgeMillis: Long? = null
     ): PortfolioRiskReport {
         require(knowledgeAtEpochMillis >= 0L) { "Report knowledge timestamp cannot be negative" }
         require(maxDataAgeMillis >= 0L) { "Maximum data age cannot be negative" }
@@ -137,6 +138,13 @@ object PortfolioRiskReportBuilder {
         }
 
         val latest = snapshots.last()
+        maxSnapshotAgeMillis?.let { maximumAge ->
+            require(maximumAge > 0L) { "Maximum current snapshot age must be positive" }
+            require(knowledgeAtEpochMillis >= latest.valuationAtEpochMillis &&
+                knowledgeAtEpochMillis - latest.valuationAtEpochMillis <= maximumAge) {
+                "Latest risk snapshot is stale for a current portfolio report"
+            }
+        }
         val exposures = buildList {
             latest.positionExposuresBase.forEach { position ->
                 val classification = classifications[position.instrumentId]
