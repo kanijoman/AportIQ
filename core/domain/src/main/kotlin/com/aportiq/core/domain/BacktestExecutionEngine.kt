@@ -516,27 +516,27 @@ object BacktestExecutionEngine {
             }
         }
 
-        scheduled.forEach { scheduledIntent ->
+        fun executeScheduledIntent(scheduledIntent: ScheduledIntent) {
             val intent = scheduledIntent.intent
             val bar = scheduledIntent.bar
             applyActionsThrough(bar.openAtEpochMillis)
             val positionKey = intent.instrumentId to intent.listingId
             if (positionKey in delistedListings) {
                 unfilled += intent.intentId
-                return@forEach
+                return
             }
             if (pointInTimeUniverse && !dataset.universeMembership.any {
                     it.instrumentId == intent.instrumentId && it.listingId == intent.listingId &&
                         it.isActiveAndKnownAt(bar.openAtEpochMillis)
                 }) {
                 unfilled += intent.intentId
-                return@forEach
+                return
             }
             val liquidityKey = Triple(bar.listingId, bar.openAtEpochMillis, bar.instrumentId)
             val remainingLiquidity = bar.availableQuantity.subtract(consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO)
             val requestedQuantity = requireNotNull(pendingQuantities[intent.intentId])
             val fillQuantity = requestedQuantity.min(remainingLiquidity)
-            if (fillQuantity.signum() <= 0) { unfilled += intent.intentId; return@forEach }
+            if (fillQuantity.signum() <= 0) { unfilled += intent.intentId; return }
             if (fillQuantity < requestedQuantity) unfilled += intent.intentId
             consumedLiquidity[liquidityKey] = (consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO).add(fillQuantity)
 
@@ -604,6 +604,95 @@ object BacktestExecutionEngine {
                 executionCostBase = executionCost, totalCostsBase = fillCosts
             )
         }
+
+        fun valuationsAt(timestamp: Long): List<BacktestPositionValuation>? {
+            val result = mutableListOf<BacktestPositionValuation>()
+            positions.values.sortedWith(
+                compareBy<BacktestPosition> { it.instrumentId }.thenBy { it.listingId }
+            ).forEach { position ->
+                val lastPrice = dataset.bars.asSequence()
+                    .filter {
+                        it.instrumentId == position.instrumentId && it.listingId == position.listingId &&
+                            it.currency == position.currency && it.openAtEpochMillis <= timestamp &&
+                            it.availableAtEpochMillis <= timestamp
+                    }
+                    .maxByOrNull(BacktestPriceBar::openAtEpochMillis) ?: return null
+                if (timestamp - lastPrice.openAtEpochMillis > request.maxValuationPriceAgeMillis) return null
+                val latestActionAt = dataset.corporateActions.asSequence()
+                    .filter {
+                        it.instrumentId == position.instrumentId && it.listingId == position.listingId &&
+                            it.effectiveAtEpochMillis <= timestamp
+                    }
+                    .maxOfOrNull(BacktestCorporateAction::effectiveAtEpochMillis)
+                if (latestActionAt != null && lastPrice.openAtEpochMillis < latestActionAt) return null
+                val fx = if (position.currency == request.baseCurrency) {
+                    BigDecimal.ONE
+                } else {
+                    val selected = request.fxRates.asSequence()
+                        .filter {
+                            it.baseCurrency == request.baseCurrency && it.quoteCurrency == position.currency &&
+                                it.observedAtEpochMillis <= timestamp && it.availableAtEpochMillis <= timestamp
+                        }
+                        .maxByOrNull(BacktestFxRate::observedAtEpochMillis) ?: return null
+                    if (timestamp - selected.observedAtEpochMillis > request.maxValuationFxAgeMillis) return null
+                    selected.rate
+                }
+                result += BacktestPositionValuation(
+                    instrumentId = position.instrumentId,
+                    listingId = position.listingId,
+                    currency = position.currency,
+                    quantity = position.quantity,
+                    price = lastPrice.openPrice,
+                    priceAtEpochMillis = lastPrice.openAtEpochMillis,
+                    fxRate = fx,
+                    marketValueBase = position.quantity.multiply(lastPrice.openPrice, mc).multiply(fx, mc)
+                )
+            }
+            return result
+        }
+
+        fun equityPointAt(timestamp: Long): BacktestEquityPoint? {
+            val valuations = valuationsAt(timestamp) ?: return null
+            val marketValue = valuations.fold(BigDecimal.ZERO) { total, valuation ->
+                total.add(valuation.marketValueBase, mc)
+            }
+            val costBasis = positions.values.fold(BigDecimal.ZERO) { total, position ->
+                total.add(position.costBasisBase, mc)
+            }
+            val unrealized = marketValue.subtract(costBasis, mc)
+            val equity = cash.add(marketValue, mc).add(dividendReceivablesBase, mc)
+            return BacktestEquityPoint(
+                timestampEpochMillis = timestamp,
+                cashBase = cash,
+                marketValueBase = marketValue,
+                dividendReceivablesBase = dividendReceivablesBase,
+                equityBase = equity,
+                realizedPnlBase = realizedPnl,
+                unrealizedPnlBase = unrealized
+            )
+        }
+
+        val scheduledByTime = scheduled.groupBy { it.bar.openAtEpochMillis }
+        val barTimes = dataset.bars.asSequence()
+            .filter { it.openAtEpochMillis in request.startAtEpochMillis..request.endAtEpochMillis }
+            .map(BacktestPriceBar::openAtEpochMillis).toSet()
+        val actionTimes = actions.map(BacktestCorporateAction::effectiveAtEpochMillis)
+        val paymentTimes = dataset.corporateActions.filterIsInstance<BacktestCashDividend>()
+            .map(BacktestCashDividend::payableAtEpochMillis)
+        val timeline = (
+            setOf(request.startAtEpochMillis, request.endAtEpochMillis) +
+                barTimes + scheduledByTime.keys + actionTimes + paymentTimes
+            ).filter { it in request.startAtEpochMillis..request.endAtEpochMillis }.distinct().sorted()
+        val equityCurve = mutableListOf<BacktestEquityPoint>()
+        timeline.forEach { timestamp ->
+            applyActionsThrough(timestamp)
+            scheduledByTime[timestamp].orEmpty().forEach(::executeScheduledIntent)
+            if (timestamp == request.startAtEpochMillis || timestamp == request.endAtEpochMillis ||
+                timestamp in barTimes) {
+                equityPointAt(timestamp)?.let(equityCurve::add)
+            }
+        }
+
         applyActionsThrough(request.endAtEpochMillis)
 
         val valuations = positions.values.sortedWith(
@@ -688,7 +777,8 @@ object BacktestExecutionEngine {
             corporateActionEffects = actionEffects,
             dividendReceivablesBase = dividendReceivablesBase,
             universeBasis = dataset.manifest.universeBasis,
-            survivorshipBiasRisk = !pointInTimeUniverse
+            survivorshipBiasRisk = !pointInTimeUniverse,
+            equityCurve = equityCurve
         )
     }
 }
