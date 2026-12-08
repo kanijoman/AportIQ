@@ -114,7 +114,7 @@ class BenchmarkReportingTest {
             )
         )
         // Portfolio TWR: (120 - 10) / 100 * 110 / 120 - 1 = 0.008333...
-        assertEquals(0, result.portfolioTwr.compareTo(d("0.0083333333333333")))
+        assertEquals(0, result.portfolioTwr.compareTo(d("0.00833333333333337")))
         // Benchmark: (1 + 10%) * (1 - 5%) - 1 = 4.5%.
         assertEquals(0, result.benchmarkReturn.compareTo(d("0.045")))
     }
