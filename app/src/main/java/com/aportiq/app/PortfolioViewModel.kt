@@ -477,8 +477,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             publishScreenError(IllegalStateException("Configura el token EODHD"), "Configura el token EODHD")
             return
         }
+        lastPaperQuoteListingId = null
+        paperQuoteSource.clear(listing.instrumentId)
         mutableScreenState.value = state.copy(
             paperQuoteInProgress = true,
+            paperQuoteListingId = null,
             paperQuoteSummary = "Consultando bid/ask retrasado de EODHD…"
         )
         viewModelScope.launch {
@@ -510,23 +513,38 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                         sessionOverrideRepository.findLatest(mic, date)
                     }
                 )
+                val policy = paperExecutionPolicyStore.read()
                 val quote = EodhdPaperQuoteProvider(
                     apiToken = token,
+                    maxQuoteAgeMillis = policy?.maxQuoteAgeMillis ?: 20L * 60L * 1_000L,
                     sessionWindowLookup = calendar::sessionWindow
                 ).fetch(target)
-                val summary = quote?.let {
-                    "EODHD delayed · bid ${it.bidPrice} (${it.bidAvailableQuantity}) · ask ${it.askPrice} (${it.askAvailableQuantity}) · ${it.currency} · ${Instant.ofEpochMilli(it.observedAtEpochMillis)} · ${if (it.sessionOpen) "sesión abierta" else "sesión cerrada"}"
-                } ?: "EODHD no ha resuelto una cotización bid/ask para este listing."
                 if (mutableScreenState.value.selectedListingId == listing.id) {
-                    mutableScreenState.value = mutableScreenState.value.copy(paperQuoteSummary = summary)
+                    if (quote != null) {
+                        paperQuoteSource.update(quote)
+                        lastPaperQuoteListingId = listing.id
+                    } else {
+                        paperQuoteSource.clear(listing.instrumentId)
+                        lastPaperQuoteListingId = null
+                    }
+                    val summary = quote?.let {
+                        "EODHD delayed · bid ${it.bidPrice} (${it.bidAvailableQuantity}) · ask ${it.askPrice} (${it.askAvailableQuantity}) · ${it.currency} · bid ${Instant.ofEpochMilli(it.bidObservedAtEpochMillis)} · ask ${Instant.ofEpochMilli(it.askObservedAtEpochMillis)} · ${if (it.sessionOpen) "sesión abierta" else "sesión cerrada"}"
+                    } ?: "EODHD no ha resuelto una cotización bid/ask para este listing."
+                    mutableScreenState.value = mutableScreenState.value.copy(
+                        paperQuoteSummary = summary,
+                        paperQuoteListingId = quote?.let { listing.id }
+                    )
                 }
                 publishMessage(if (quote == null) "No hay bid/ask verificable para el listing seleccionado" else "Cotización paper retrasada actualizada")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                paperQuoteSource.clear(listing.instrumentId)
+                lastPaperQuoteListingId = null
                 if (mutableScreenState.value.selectedListingId == listing.id) {
                     mutableScreenState.value = mutableScreenState.value.copy(
-                        paperQuoteSummary = "Cotización no disponible: ${failure.message ?: failure.javaClass.simpleName}"
+                        paperQuoteSummary = "Cotización no disponible: ${failure.message ?: failure.javaClass.simpleName}",
+                        paperQuoteListingId = null
                     )
                 }
                 publishScreenError(failure, "No se pudo consultar la cotización paper")
@@ -537,7 +555,6 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             }
         }
     }
-
 
     fun saveEodhdToken(token: String) {
         try {
