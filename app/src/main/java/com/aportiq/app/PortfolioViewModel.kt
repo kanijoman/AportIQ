@@ -500,7 +500,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 var rejected = 0
                 prepared.forEach { item ->
                     val payload = requireNotNull(quotesByListing[item.listing.id]).second
-                    when (session.submitApprovedProposal(item.proposal.id, item.request, payload)) {
+                    when (session.submitApprovedProposal(item.proposal.id, item.listing.id, item.request)) {
                         is BrokerOrderSubmission.Accepted -> accepted++
                         is BrokerOrderSubmission.Rejected -> rejected++
                     }
