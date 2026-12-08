@@ -132,9 +132,8 @@ class EodhdMarketPriceProvider(
             throw cancelled
         } catch (failure: HttpTextTransportException) {
             throw MarketPriceProviderException(
-                "EODHD $operation request failed: ${failure.message}",
-                retryable = failure.retryable,
-                cause = failure
+                "EODHD $operation request failed",
+                retryable = failure.retryable
             )
         } catch (failure: Exception) {
             throw MarketPriceProviderException(
