@@ -1,6 +1,10 @@
 package com.aportiq.core.domain
 
 import java.math.BigDecimal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -349,6 +353,20 @@ class PaperBrokerTest {
         quotes.quote = quote(askLiquidity = "10", observedAt = 940L)
         assertTrue(paper.submitOrder(order(id = "out-of-order", quantity = "1"))
             is BrokerOrderSubmission.Rejected)
+    }
+
+    @Test
+    fun concurrentRetriesOfSameClientOrderIdProduceExactlyOneExecution() = runBlocking {
+        val (paper) = broker()
+        val results = coroutineScope {
+            (1..16).map {
+                async(Dispatchers.Default) { paper.submitOrder(order()) }
+            }.awaitAll()
+        }
+        val accepted = results.map { it as BrokerOrderSubmission.Accepted }
+
+        assertEquals(1, accepted.map { it.order.brokerOrderId }.distinct().size)
+        assertEquals(1, paper.listExecutions("paper-1").size)
     }
 
 }
