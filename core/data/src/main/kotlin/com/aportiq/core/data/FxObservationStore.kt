@@ -240,6 +240,11 @@ class FxObservationRepository(private val dao: FxObservationDao) {
         return dao.getAllAsOf(asOfEpochMillis, oldestAllowed).map { it.toDomain() }
     }
 
+
+    /** Returns every retained revision received by the requested instant. */
+    suspend fun observationsReceivedBy(asOfEpochMillis: Long): List<FxObservation> =
+        throw UnsupportedOperationException("Historical FX revision retrieval is not implemented")
+
     private fun validate(observation: FxObservation) {
         require(observation.baseCurrency.matches(Regex("[A-Z]{3}"))) { "Invalid FX base currency" }
         require(observation.quoteCurrency.matches(Regex("[A-Z]{3}"))) { "Invalid FX quote currency" }
