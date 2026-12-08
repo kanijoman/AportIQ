@@ -73,7 +73,7 @@ class PaperBroker(
     private val marketDataSource: PaperMarketDataSource,
     private val policy: PaperExecutionPolicy,
     private val now: () -> Long,
-    private val supportedMarkets: Set<String> = emptySet()
+    private val supportedMarkets: Set<String>
 ) : BrokerPort {
     override val providerId: String = "aportiq-paper"
 
@@ -98,7 +98,9 @@ class PaperBroker(
         require(policy.fixedFee.signum() >= 0 && policy.proportionalFeeRate.signum() >= 0) {
             "Paper fees cannot be negative"
         }
-        require(supportedMarkets.all { it.isNotBlank() }) { "Supported market IDs cannot be blank" }
+        require(supportedMarkets.isNotEmpty() && supportedMarkets.all { it.isNotBlank() }) {
+            "At least one explicit supported market ID is required"
+        }
 
         accounts.forEach { config ->
             require(config.accountId.isNotBlank() && config.displayName.isNotBlank()) {
@@ -436,7 +438,7 @@ class PaperBroker(
             ?: return null to BrokerError(BrokerErrorCategory.NOT_FOUND, "No paper market quote is available")
         if (quote.instrumentId != instrumentId || quote.marketId.isBlank() ||
             quote.currency != currency ||
-            (supportedMarkets.isNotEmpty() && quote.marketId !in supportedMarkets) ||
+            quote.marketId !in supportedMarkets ||
             quote.bidPrice.signum() <= 0 || quote.askPrice.signum() <= 0 ||
             quote.askPrice < quote.bidPrice ||
             quote.bidAvailableQuantity.signum() < 0 || quote.askAvailableQuantity.signum() < 0 ||
