@@ -188,6 +188,7 @@ class PaperBrokerTest {
     @Test
     fun rejectsQuoteWhenEitherSideTimestampIsStaleEvenIfObservedAtIsFresh() = runBlocking {
         val staleBid = quote().copy(
+            observedAtEpochMillis = 400L,
             bidObservedAtEpochMillis = 400L,
             askObservedAtEpochMillis = 950L
         )
