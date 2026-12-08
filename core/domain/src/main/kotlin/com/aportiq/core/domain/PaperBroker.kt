@@ -62,7 +62,10 @@ data class PaperBrokerQuoteLiquiditySnapshot(
     val currency: String,
     val observedAtEpochMillis: Long,
     val bidRemaining: BigDecimal,
-    val askRemaining: BigDecimal
+    val askRemaining: BigDecimal,
+    val bidObservedAtEpochMillis: Long = observedAtEpochMillis,
+    val askObservedAtEpochMillis: Long = observedAtEpochMillis,
+    val source: String = "UNSPECIFIED"
 )
 
 /** Complete versioned state needed to resume the deterministic simulator without resetting liquidity or idempotency. */
@@ -77,7 +80,9 @@ data class PaperBrokerStateSnapshot(
     val latestQuoteTimestamps: Map<String, Long>,
     val quoteLiquidity: List<PaperBrokerQuoteLiquiditySnapshot>,
     val orderSequence: Long,
-    val executionSequence: Long
+    val executionSequence: Long,
+    val latestBidQuoteTimestamps: Map<String, Long> = emptyMap(),
+    val latestAskQuoteTimestamps: Map<String, Long> = emptyMap()
 )
 
 data class PaperExecutionPolicy(
@@ -104,7 +109,10 @@ private data class PaperQuoteKey(
     val instrumentId: String,
     val marketId: String,
     val currency: String,
-    val observedAtEpochMillis: Long
+    val observedAtEpochMillis: Long,
+    val bidObservedAtEpochMillis: Long,
+    val askObservedAtEpochMillis: Long,
+    val source: String
 )
 
 private class PaperLiquidity(
@@ -141,6 +149,8 @@ class PaperBroker(
     private val orderSessionCloses = mutableMapOf<String, Long>()
     private val buyReservationPrices = mutableMapOf<String, BigDecimal>()
     private val latestQuoteTimestamps = mutableMapOf<String, Long>()
+    private val latestBidQuoteTimestamps = mutableMapOf<String, Long>()
+    private val latestAskQuoteTimestamps = mutableMapOf<String, Long>()
     private val quoteLiquidity = mutableMapOf<PaperQuoteKey, PaperLiquidity>()
     private val executions = mutableListOf<BrokerExecution>()
     private var orderSequence = 0L
@@ -205,11 +215,14 @@ class PaperBroker(
             quoteLiquidity = quoteLiquidity.map { (key, liquidity) ->
                 PaperBrokerQuoteLiquiditySnapshot(
                     key.instrumentId, key.marketId, key.currency, key.observedAtEpochMillis,
-                    liquidity.bidRemaining, liquidity.askRemaining
+                    liquidity.bidRemaining, liquidity.askRemaining,
+                    key.bidObservedAtEpochMillis, key.askObservedAtEpochMillis, key.source
                 )
             },
             orderSequence = orderSequence,
-            executionSequence = executionSequence
+            executionSequence = executionSequence,
+            latestBidQuoteTimestamps = latestBidQuoteTimestamps.toMap(),
+            latestAskQuoteTimestamps = latestAskQuoteTimestamps.toMap()
         )
     }
 
@@ -253,9 +266,22 @@ class PaperBroker(
         orderSessionCloses.putAll(state.orderSessionCloses)
         buyReservationPrices.putAll(state.buyReservationPrices)
         latestQuoteTimestamps.putAll(state.latestQuoteTimestamps)
+        latestBidQuoteTimestamps.putAll(state.latestBidQuoteTimestamps)
+        latestAskQuoteTimestamps.putAll(state.latestAskQuoteTimestamps)
         state.quoteLiquidity.forEach { saved ->
-            quoteLiquidity[PaperQuoteKey(saved.instrumentId, saved.marketId, saved.currency, saved.observedAtEpochMillis)] =
-                PaperLiquidity(saved.bidRemaining, saved.askRemaining)
+            val key = PaperQuoteKey(
+                saved.instrumentId, saved.marketId, saved.currency, saved.observedAtEpochMillis,
+                saved.bidObservedAtEpochMillis, saved.askObservedAtEpochMillis, saved.source
+            )
+            quoteLiquidity[key] = PaperLiquidity(saved.bidRemaining, saved.askRemaining)
+            latestBidQuoteTimestamps[saved.instrumentId] = maxOf(
+                latestBidQuoteTimestamps[saved.instrumentId] ?: 0L,
+                saved.bidObservedAtEpochMillis
+            )
+            latestAskQuoteTimestamps[saved.instrumentId] = maxOf(
+                latestAskQuoteTimestamps[saved.instrumentId] ?: 0L,
+                saved.askObservedAtEpochMillis
+            )
         }
         orderSequence = state.orderSequence
         executionSequence = state.executionSequence
@@ -611,11 +637,21 @@ class PaperBroker(
             return null to BrokerError(BrokerErrorCategory.VALIDATION, "Paper bid or ask quote is stale")
         }
         val latest = latestQuoteTimestamps[instrumentId]
-        if (latest != null && quote.observedAtEpochMillis < latest) {
-            return null to BrokerError(BrokerErrorCategory.VALIDATION, "Out-of-order paper market quote")
+        val latestBid = latestBidQuoteTimestamps[instrumentId]
+        val latestAsk = latestAskQuoteTimestamps[instrumentId]
+        if ((latest != null && quote.observedAtEpochMillis < latest) ||
+            (latestBid != null && quote.bidObservedAtEpochMillis < latestBid) ||
+            (latestAsk != null && quote.askObservedAtEpochMillis < latestAsk)
+        ) {
+            return null to BrokerError(BrokerErrorCategory.VALIDATION, "Out-of-order paper bid/ask quote")
         }
-        if (latest == null || quote.observedAtEpochMillis > latest) {
-            latestQuoteTimestamps[instrumentId] = quote.observedAtEpochMillis
+        val quoteAdvanced = latest == null || quote.observedAtEpochMillis > latest ||
+            latestBid == null || quote.bidObservedAtEpochMillis > latestBid ||
+            latestAsk == null || quote.askObservedAtEpochMillis > latestAsk
+        if (quoteAdvanced) {
+            latestQuoteTimestamps[instrumentId] = maxOf(latest ?: 0L, quote.observedAtEpochMillis)
+            latestBidQuoteTimestamps[instrumentId] = maxOf(latestBid ?: 0L, quote.bidObservedAtEpochMillis)
+            latestAskQuoteTimestamps[instrumentId] = maxOf(latestAsk ?: 0L, quote.askObservedAtEpochMillis)
             quoteLiquidity.keys.removeAll { it.instrumentId == instrumentId }
         }
         val key = quoteKey(quote)
@@ -630,7 +666,10 @@ class PaperBroker(
         instrumentId = quote.instrumentId,
         marketId = quote.marketId,
         currency = quote.currency,
-        observedAtEpochMillis = quote.observedAtEpochMillis
+        observedAtEpochMillis = quote.observedAtEpochMillis,
+        bidObservedAtEpochMillis = quote.bidObservedAtEpochMillis,
+        askObservedAtEpochMillis = quote.askObservedAtEpochMillis,
+        source = quote.source
     )
 
     private fun isMarketable(request: BrokerOrderRequest, quote: PaperMarketQuote): Boolean =
