@@ -43,3 +43,10 @@ BacktestExecutionEngine consume un dataset inmutable/versionado y una lista de i
 **Límites de este primer corte:** el motor no genera señales ni persiste experimentos; tampoco implementa todavía posiciones/caja multiactivo completas, corporate actions, dividendos, survivorship-free universe point-in-time, walk-forward, particiones train/validation/test, benchmarks ejecutables ni métricas de riesgo. No incorpora impuestos, custodia, impacto de mercado ni latencia. No debe interpretarse como validación estadística de una estrategia ni como autorización para paper/real.
 
 La huella es declarada por el publicador del dataset; la verificación criptográfica del contenido y el almacenamiento durable de datasets/configuraciones forman parte del siguiente lote.
+
+
+### Persistencia de experimentos (segundo corte IP-15)
+
+Room schema v8 incorpora `backtest_experiments`, un registro append-only por ejecución con ID, dataset/version/fingerprint, estrategia/version, fingerprint de configuración, request y resultado serializados y timestamp. El DAO permite consultar por dataset y estrategia; repetir el mismo ID con evidencia idéntica es idempotente y reutilizarlo con contenido distinto falla sin sobrescribir el original. La migración 7→8 añade la tabla e índices sin modificar el ledger ni los datos existentes.
+
+El caller sigue siendo responsable de canonicalizar los payloads y calcular sus fingerprints: esta entrega conserva la evidencia declarada, pero todavía no verifica criptográficamente que el fingerprint corresponda al contenido. Tampoco almacena el dataset de barras en sí. La siguiente fase debe añadir canonicalización/hash verificable y almacenamiento de dataset versionado, además de vincular el registro directamente al resultado tipado del motor.
