@@ -11,15 +11,17 @@ class PortfolioRiskReportBuilderTest {
     private fun snapshot(
         at: Long,
         equity: String,
-        positionExposure: String = "80",
+        positionExposure: String? = null,
         cashExposure: String = "20",
         fxPolicy: String = "fx-selection-v1"
-    ) = PortfolioPerformanceSnapshot(
+    ): PortfolioPerformanceSnapshot {
+        val resolvedPositionExposure = positionExposure?.let(::d) ?: d(equity).subtract(d(cashExposure))
+        return PortfolioPerformanceSnapshot(
         baseCurrency = "EUR",
         valuationAtEpochMillis = at,
         fxSelectionPolicyVersion = fxPolicy,
         cashValueBase = d(cashExposure),
-        marketValueBase = d(positionExposure),
+        marketValueBase = resolvedPositionExposure,
         totalEquityBase = d(equity),
         openCostBasisBase = d("70"),
         realizedPnlBase = BigDecimal.ZERO,
@@ -31,10 +33,11 @@ class PortfolioRiskReportBuilderTest {
         ),
         fxDataUsed = emptyList(),
         positionExposuresBase = listOf(
-            PositionExposureValue("instrument-1", "listing-1", "USD", d(positionExposure))
+            PositionExposureValue("instrument-1", "listing-1", "USD", resolvedPositionExposure)
         ),
         cashExposuresBase = listOf(CashExposureValue("EUR", d(cashExposure)))
-    )
+        )
+    }
 
     private fun classification(
         assetClass: AssetClass = AssetClass.EQUITY,
