@@ -198,7 +198,7 @@ class EodhdMarketPriceProvider(
 
     private data class DailyBar(val sessionDate: LocalDate, val close: BigDecimal)
 
-    private class ExchangeDetails(
+    private inner class ExchangeDetails(
         val timezone: String,
         private val regularClose: LocalTime,
         private val holidays: JSONObject?
