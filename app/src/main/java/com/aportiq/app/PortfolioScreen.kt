@@ -68,6 +68,10 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                 var paperOrderType by remember { mutableStateOf(BrokerOrderType.MARKET) }
                 var paperQuantity by remember { mutableStateOf("") }
                 var paperLimitPrice by remember { mutableStateOf("") }
+                var paperMaxQuoteAgeMinutes by remember { mutableStateOf(screenState.paperMaxQuoteAgeMinutes) }
+                var paperSlippageBps by remember { mutableStateOf(screenState.paperSlippageBps) }
+                var paperFixedFee by remember { mutableStateOf(screenState.paperFixedFee) }
+                var paperProportionalFeeRate by remember { mutableStateOf(screenState.paperProportionalFeeRate) }
 
                 val selectedInstrumentId = screenState.selectedInstrumentId
                 val selectedListingId = screenState.selectedListingId
@@ -137,6 +141,54 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                 }
                             }
                             Text(screenState.paperQuoteSummary, style = MaterialTheme.typography.bodySmall)
+                            Text("Supuestos de ejecución paper", style = MaterialTheme.typography.titleSmall)
+                            OutlinedTextField(
+                                value = paperMaxQuoteAgeMinutes,
+                                onValueChange = { paperMaxQuoteAgeMinutes = it },
+                                label = { Text("Antigüedad máxima de cotización (min)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = paperSlippageBps,
+                                onValueChange = { paperSlippageBps = it },
+                                label = { Text("Slippage adverso (bps)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = paperFixedFee,
+                                onValueChange = { paperFixedFee = it },
+                                label = { Text("Comisión fija por fill (USD; 0 permitido)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = paperProportionalFeeRate,
+                                onValueChange = { paperProportionalFeeRate = it },
+                                label = { Text("Comisión proporcional (decimal; 0.001 = 0,1%)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                onClick = {
+                                    portfolioViewModel.savePaperExecutionPolicy(
+                                        paperMaxQuoteAgeMinutes,
+                                        paperSlippageBps,
+                                        paperFixedFee,
+                                        paperProportionalFeeRate
+                                    )
+                                },
+                                enabled = paperMaxQuoteAgeMinutes.isNotBlank() &&
+                                    paperSlippageBps.isNotBlank() &&
+                                    paperFixedFee.isNotBlank() &&
+                                    paperProportionalFeeRate.isNotBlank()
+                            ) { Text("Guardar supuestos paper") }
+                            Text(screenState.paperPolicySummary, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "La aprobación queda ligada a esta cotización y a estos costes. Si cambian antes de ejecutar, el lote se bloquea y exige una nueva aprobación.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 BrokerOrderSide.entries.forEach { side ->
                                     FilterChip(selected = paperSide == side, onClick = { paperSide = side }, label = { Text(side.name) })
@@ -207,7 +259,12 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                         Text("Creada: ${proposal.createdAtEpochMillis}")
                                         if (proposal.status == "PENDING") {
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Button(onClick = { portfolioViewModel.approvePaperProposal(proposal.id) }) { Text("Aprobar") }
+                                                Button(
+                                                    onClick = { portfolioViewModel.approvePaperProposal(proposal.id) },
+                                                    enabled = screenState.paperPolicyConfigured &&
+                                                        screenState.paperQuoteListingId == proposal.listingId &&
+                                                        operationAccountId == proposal.brokerAccountId
+                                                ) { Text("Aprobar") }
                                                 OutlinedButton(onClick = { portfolioViewModel.rejectPaperProposal(proposal.id) }) { Text("Rechazar") }
                                             }
                                         } else {
@@ -217,6 +274,19 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                     }
                                 }
                             }
+                            Button(
+                                onClick = portfolioViewModel::executeApprovedPaperProposals,
+                                enabled = screenState.paperPolicyConfigured &&
+                                    screenState.eodhdTokenConfigured &&
+                                    !screenState.paperExecutionInProgress &&
+                                    operationAccountId != null &&
+                                    screenState.paperProposals.any {
+                                        it.status == "APPROVED" && it.brokerAccountId == operationAccountId
+                                    }
+                            ) {
+                                Text(if (screenState.paperExecutionInProgress) "Ejecutando paper…" else "Ejecutar propuestas aprobadas")
+                            }
+                            Text(screenState.paperExecutionSummary, style = MaterialTheme.typography.bodySmall)
                             Text("Órdenes y ejecuciones persistidas", style = MaterialTheme.typography.titleSmall)
                             screenState.paperOrders.forEach { order ->
                                 Text("Orden ${order.id.take(8)} · ${order.status} · cuenta ${order.brokerAccountId}")
