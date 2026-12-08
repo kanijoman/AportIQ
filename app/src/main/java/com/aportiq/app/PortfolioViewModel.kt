@@ -37,6 +37,8 @@ import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.LedgerType
 import com.aportiq.core.domain.BrokerOrderRequest
+import com.aportiq.core.domain.BrokerOrderSubmission
+import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.domain.BrokerOrderSide
 import com.aportiq.core.domain.BrokerOrderType
 import com.aportiq.core.domain.BrokerTimeInForce
@@ -99,6 +101,7 @@ data class PortfolioScreenState(
     val paperOrders: List<PaperOrderRecordEntity> = emptyList(),
     val paperExecutions: List<PaperExecutionRecordEntity> = emptyList(),
     val paperQuoteSummary: String = "Cotización paper todavía no consultada.",
+    val paperExecutionPolicySummary: String = "Política paper no configurada.",
     val paperQuoteInProgress: Boolean = false,
     val message: String? = null
 ) {
@@ -156,6 +159,21 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     private val sessionOverrideRepository = MarketSessionOverrideRepository(marketPriceDatabase.marketSessionOverrideDao())
     private val credentialStore = EodhdCredentialStore(application)
     private val marketPriceSyncStatusStore = EodhdMarketPriceSyncStatusStore(application)
+    private val paperMarketDataSource = MutablePaperMarketDataSource()
+    private val paperExecutionPolicyStore = PaperExecutionPolicyStore(application)
+    private val paperExecutionPolicy = paperExecutionPolicyStore.read() ?: PaperExecutionPolicy(
+        maxQuoteAgeMillis = 20L * 60L * 1_000L,
+        slippageBps = BigDecimal("10"),
+        fixedFee = BigDecimal.ZERO,
+        proportionalFeeRate = BigDecimal("0.001")
+    ).also(paperExecutionPolicyStore::save)
+    private val paperTradingRuntime = PaperTradingRuntime(
+        portfolioRepository = repository,
+        paperTradingRepository = paperTradingRepository,
+        persistence = PaperBrokerPersistence(paperTradingRepository),
+        marketDataSource = paperMarketDataSource,
+        policy = paperExecutionPolicy
+    )
     private val operationUseCase = PortfolioOperationUseCase(
         object : PortfolioOperationGateway {
             override suspend fun appendEvent(event: LedgerEventEntity) = repository.appendEvent(event)
