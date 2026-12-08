@@ -1,6 +1,7 @@
 package com.aportiq.core.domain
 
 import java.math.BigDecimal
+import java.math.MathContext
 
 data class PaperMarketQuote(
     val instrumentId: String,
@@ -16,6 +17,7 @@ data class PaperMarketQuote(
 )
 
 fun interface PaperMarketDataSource {
+    /** Local quote source only. This contract has no URL, credentials or HTTP client. */
     fun quoteFor(instrumentId: String): PaperMarketQuote?
 }
 
@@ -35,52 +37,507 @@ data class PaperBrokerAccountConfig(
 
 data class PaperExecutionPolicy(
     val maxQuoteAgeMillis: Long,
+    /** 10 means ten basis points; applied adversely to bid/ask. */
     val slippageBps: BigDecimal,
     val fixedFee: BigDecimal,
+    /** Fractional fee rate: 0.001 means 0.1% of notional per fill. */
     val proportionalFeeRate: BigDecimal
 )
 
+private data class PaperPositionState(
+    var quantity: BigDecimal,
+    var averageEntryPrice: BigDecimal
+)
+
+private data class PaperAccountState(
+    val config: PaperBrokerAccountConfig,
+    var cash: BigDecimal,
+    val positions: MutableMap<String, PaperPositionState>
+)
+
+private class PaperLiquidity(quote: PaperMarketQuote) {
+    var bidRemaining: BigDecimal = quote.bidAvailableQuantity
+    var askRemaining: BigDecimal = quote.askAvailableQuantity
+}
+
+/**
+ * Deterministic, in-memory paper implementation of [BrokerPort].
+ *
+ * It has no transport, credentials, endpoint or live-broker dependency. Fills
+ * use only the injected local quote source and explicit slippage/fee policy.
+ * State is intentionally process-local; callers that need durable simulation
+ * history must persist orders and executions in their own repository.
+ */
 class PaperBroker(
     accounts: List<PaperBrokerAccountConfig>,
     private val marketDataSource: PaperMarketDataSource,
     private val policy: PaperExecutionPolicy,
-    private val now: () -> Long
+    private val now: () -> Long,
+    private val supportedMarkets: Set<String> = emptySet()
 ) : BrokerPort {
     override val providerId: String = "aportiq-paper"
 
-    override suspend fun capabilities(): BrokerCapabilities =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+    private val accountStates = linkedMapOf<String, PaperAccountState>()
+    private val requests = mutableMapOf<Pair<String, String>, BrokerOrderRequest>()
+    private val orders = linkedMapOf<String, BrokerOrder>()
+    private val orderSessionCloses = mutableMapOf<String, Long>()
+    private val executions = mutableListOf<BrokerExecution>()
+    private var orderSequence = 0L
+    private var executionSequence = 0L
+
+    init {
+        require(accounts.isNotEmpty()) { "Paper broker requires at least one account" }
+        require(accounts.map { it.accountId }.distinct().size == accounts.size) {
+            "Paper broker account IDs must be unique"
+        }
+        require(policy.maxQuoteAgeMillis > 0L) { "Maximum quote age must be positive" }
+        require(policy.slippageBps.signum() >= 0 &&
+            policy.slippageBps < BigDecimal("10000")
+        ) { "Slippage must be non-negative and below 10000 bps" }
+        require(policy.fixedFee.signum() >= 0 && policy.proportionalFeeRate.signum() >= 0) {
+            "Paper fees cannot be negative"
+        }
+        require(supportedMarkets.all { it.isNotBlank() }) { "Supported market IDs cannot be blank" }
+
+        accounts.forEach { config ->
+            require(config.accountId.isNotBlank() && config.displayName.isNotBlank()) {
+                "Paper account ID and display name are required"
+            }
+            require(config.currency.matches(Regex("[A-Z]{3}"))) {
+                "Paper account currency must be an uppercase ISO code"
+            }
+            require(config.initialCash.signum() >= 0) { "Initial cash cannot be negative" }
+            require(config.initialPositions.map { it.instrumentId }.distinct().size ==
+                config.initialPositions.size
+            ) { "Initial paper positions must have unique instrument IDs" }
+            val positions = config.initialPositions.associate { seed ->
+                require(seed.instrumentId.isNotBlank() && seed.quantity.signum() > 0 &&
+                    seed.averageEntryPrice.signum() > 0
+                ) { "Initial paper positions require an instrument, positive quantity and price" }
+                seed.instrumentId to PaperPositionState(seed.quantity, seed.averageEntryPrice)
+            }.toMutableMap()
+            accountStates[config.accountId] = PaperAccountState(config, config.initialCash, positions)
+        }
+    }
+
+    override suspend fun capabilities() = BrokerCapabilities(
+        paperTrading = true,
+        liveTrading = false,
+        supportsMarketOrders = true,
+        supportsLimitOrders = true,
+        supportsStopOrders = false,
+        supportsFractionalQuantity = true,
+        supportsOrderReplacement = false,
+        supportedTimeInForce = setOf(
+            BrokerTimeInForce.DAY,
+            BrokerTimeInForce.GOOD_TIL_CANCELLED,
+            BrokerTimeInForce.IMMEDIATE_OR_CANCEL,
+            BrokerTimeInForce.FILL_OR_KILL
+        ),
+        supportedCurrencies = accountStates.values.map { it.config.currency }.toSet(),
+        supportedMarkets = supportedMarkets
+    )
 
     override suspend fun listAccounts(): List<BrokerAccount> =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+        accountStates.values.map { state ->
+            BrokerAccount(
+                accountId = state.config.accountId,
+                displayName = state.config.displayName,
+                currency = state.config.currency,
+                status = BrokerAccountStatus.ACTIVE
+            )
+        }
 
     override suspend fun getAccountSnapshot(accountId: String): BrokerAccountSnapshot =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+        snapshot(requireAccount(accountId))
 
-    override suspend fun listOrders(accountId: String, status: Set<BrokerOrderStatus>): List<BrokerOrder> =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+    override suspend fun listOrders(
+        accountId: String,
+        status: Set<BrokerOrderStatus>
+    ): List<BrokerOrder> {
+        requireAccount(accountId)
+        return orders.values.filter {
+            it.accountId == accountId && (status.isEmpty() || it.status in status)
+        }
+    }
 
-    override suspend fun findOrderByClientOrderId(accountId: String, clientOrderId: String): BrokerOrder? =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+    override suspend fun findOrderByClientOrderId(
+        accountId: String,
+        clientOrderId: String
+    ): BrokerOrder? {
+        requireAccount(accountId)
+        return orders.values.singleOrNull {
+            it.accountId == accountId && it.clientOrderId == clientOrderId
+        }
+    }
 
-    override suspend fun submitOrder(request: BrokerOrderRequest): BrokerOrderSubmission =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+    override suspend fun submitOrder(request: BrokerOrderRequest): BrokerOrderSubmission {
+        val account = accountStates[request.accountId]
+            ?: return rejected(BrokerErrorCategory.NOT_FOUND, "Paper account not found")
+        val key = request.accountId to request.clientOrderId
+        requests[key]?.let { previous ->
+            if (previous != request) {
+                return rejected(
+                    BrokerErrorCategory.IDEMPOTENCY_CONFLICT,
+                    "clientOrderId was already used with a different order payload"
+                )
+            }
+            val existing = orders.values.single {
+                it.accountId == request.accountId && it.clientOrderId == request.clientOrderId
+            }
+            return BrokerOrderSubmission.Accepted(existing)
+        }
 
-    override suspend fun cancelOrder(brokerOrderId: String): BrokerCancellationResult =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+        if (request.orderType == BrokerOrderType.STOP) {
+            return rejected(BrokerErrorCategory.UNSUPPORTED_OPERATION, "Paper broker does not support stop orders")
+        }
+        if (request.currency != account.config.currency) {
+            return rejected(BrokerErrorCategory.VALIDATION, "Order currency must match the paper account currency")
+        }
+        val evaluatedAt = now()
+        if (evaluatedAt < 0L) {
+            return rejected(BrokerErrorCategory.VALIDATION, "Paper broker clock must be non-negative")
+        }
+        val quoteResult = validatedQuote(request.instrumentId, request.currency, evaluatedAt)
+        val quote = quoteResult.first
+            ?: return BrokerOrderSubmission.Rejected(requireNotNull(quoteResult.second))
+        if (!quote.sessionOpen || quote.sessionClosesAtEpochMillis <= evaluatedAt) {
+            return rejected(BrokerErrorCategory.VALIDATION, "Market session is closed")
+        }
 
-    override suspend fun replaceOrder(brokerOrderId: String, newLimitPrice: BigDecimal): BrokerReplaceResult =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+        if (request.side == BrokerOrderSide.SELL) {
+            val position = account.positions[request.instrumentId]
+                ?: return rejected(BrokerErrorCategory.VALIDATION, "No paper position is available to sell")
+            val reserved = reservedSellQuantity(request.accountId, request.instrumentId)
+            if (position.quantity.subtract(reserved) < request.quantity) {
+                return rejected(BrokerErrorCategory.VALIDATION, "Insufficient unreserved paper position quantity")
+            }
+        } else {
+            val worstPrice = if (request.orderType == BrokerOrderType.LIMIT) {
+                requireNotNull(request.limitPrice)
+            } else adversePrice(quote.askPrice, BrokerOrderSide.BUY)
+            val estimatedNotional = request.quantity.multiply(worstPrice)
+            val estimatedFee = feeFor(estimatedNotional)
+            if (estimatedNotional.add(estimatedFee) > account.cash) {
+                return rejected(BrokerErrorCategory.VALIDATION, "Insufficient paper cash for order and estimated fees")
+            }
+        }
 
-    override suspend fun listExecutions(accountId: String, sinceEpochMillis: Long?): List<BrokerExecution> =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+        val marketable = isMarketable(request, quote)
+        val liquidity = PaperLiquidity(quote)
+        val available = availableLiquidity(request.side, liquidity)
+        if (request.timeInForce == BrokerTimeInForce.FILL_OR_KILL &&
+            (!marketable || available < request.quantity)
+        ) {
+            return rejected(BrokerErrorCategory.VALIDATION, "FILL_OR_KILL order cannot be filled completely")
+        }
 
-    override suspend fun reconcile(accountId: String): BrokerReconciliation =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+        val submitted = BrokerOrder(
+            brokerOrderId = "paper-order-${++orderSequence}",
+            clientOrderId = request.clientOrderId,
+            accountId = request.accountId,
+            instrumentId = request.instrumentId,
+            side = request.side,
+            orderType = request.orderType,
+            quantity = request.quantity,
+            filledQuantity = BigDecimal.ZERO,
+            limitPrice = request.limitPrice,
+            stopPrice = request.stopPrice,
+            currency = request.currency,
+            timeInForce = request.timeInForce,
+            status = BrokerOrderStatus.ACCEPTED,
+            submittedAtEpochMillis = evaluatedAt,
+            updatedAtEpochMillis = evaluatedAt
+        )
+        var result = if (marketable) {
+            executeAvailable(submitted, account, quote, liquidity, evaluatedAt)
+        } else submitted
 
-    suspend fun processPendingOrders(): List<BrokerOrder> =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+        if (request.timeInForce == BrokerTimeInForce.IMMEDIATE_OR_CANCEL &&
+            result.filledQuantity < result.quantity
+        ) {
+            result = result.copy(status = BrokerOrderStatus.CANCELLED, updatedAtEpochMillis = evaluatedAt)
+        }
+        orders[result.brokerOrderId] = result
+        requests[key] = request
+        orderSessionCloses[result.brokerOrderId] = quote.sessionClosesAtEpochMillis
+        return BrokerOrderSubmission.Accepted(result)
+    }
 
-    suspend fun expireDayOrders(atEpochMillis: Long): List<BrokerOrder> =
-        throw UnsupportedOperationException("Paper broker is not implemented")
+    override suspend fun cancelOrder(brokerOrderId: String): BrokerCancellationResult {
+        val order = orders[brokerOrderId] ?: return BrokerCancellationResult.Unknown(
+            brokerOrderId,
+            BrokerError(BrokerErrorCategory.NOT_FOUND, "Paper order not found")
+        )
+        if (order.status == BrokerOrderStatus.CANCELLED) {
+            return BrokerCancellationResult.Cancelled(order)
+        }
+        if (order.status in terminalStatuses) {
+            return BrokerCancellationResult.Rejected(
+                order,
+                BrokerError(BrokerErrorCategory.PERMANENT, "Paper order is already terminal")
+            )
+        }
+        val cancelled = order.copy(status = BrokerOrderStatus.CANCELLED, updatedAtEpochMillis = now())
+        orders[brokerOrderId] = cancelled
+        return BrokerCancellationResult.Cancelled(cancelled)
+    }
+
+    override suspend fun replaceOrder(
+        brokerOrderId: String,
+        newLimitPrice: BigDecimal
+    ): BrokerReplaceResult = BrokerReplaceResult.Rejected(
+        orders[brokerOrderId],
+        BrokerError(BrokerErrorCategory.UNSUPPORTED_OPERATION, "Paper order replacement is not supported")
+    )
+
+    override suspend fun listExecutions(
+        accountId: String,
+        sinceEpochMillis: Long?
+    ): List<BrokerExecution> {
+        requireAccount(accountId)
+        return executions.filter {
+            it.accountId == accountId && (sinceEpochMillis == null || it.executedAtEpochMillis >= sinceEpochMillis)
+        }
+    }
+
+    override suspend fun reconcile(accountId: String): BrokerReconciliation {
+        val snapshot = snapshot(requireAccount(accountId))
+        return BrokerReconciliation(
+            accountId = accountId,
+            reconciledAtEpochMillis = now(),
+            snapshot = snapshot,
+            warnings = emptyList(),
+            complete = true
+        )
+    }
+
+    /** Re-evaluates resting DAY/GTC orders against the latest local quotes. */
+    suspend fun processPendingOrders(): List<BrokerOrder> {
+        val evaluatedAt = now()
+        val liquidityByInstrument = mutableMapOf<String, PaperLiquidity>()
+        val updated = mutableListOf<BrokerOrder>()
+        val pending = orders.values.filter { it.status in openStatuses }
+            .sortedWith(compareBy<BrokerOrder> { it.submittedAtEpochMillis }.thenBy { it.brokerOrderId })
+        pending.forEach { order ->
+            val account = accountStates[order.accountId] ?: return@forEach
+            val quoteResult = validatedQuote(order.instrumentId, order.currency, evaluatedAt)
+            val quote = quoteResult.first ?: return@forEach
+            if (!quote.sessionOpen || quote.sessionClosesAtEpochMillis <= evaluatedAt ||
+                !isMarketable(order.toRequest(), quote)
+            ) return@forEach
+            val liquidity = liquidityByInstrument.getOrPut(order.instrumentId) { PaperLiquidity(quote) }
+            val result = executeAvailable(order, account, quote, liquidity, evaluatedAt)
+            if (result != order) {
+                orders[order.brokerOrderId] = result
+                updated += result
+            }
+        }
+        return updated
+    }
+
+    /** Expires resting DAY orders at/after their quoted session close. */
+    suspend fun expireDayOrders(atEpochMillis: Long): List<BrokerOrder> {
+        require(atEpochMillis >= 0L) { "Expiry timestamp cannot be negative" }
+        val expired = orders.values.filter { order ->
+            order.timeInForce == BrokerTimeInForce.DAY &&
+                order.status in openStatuses &&
+                (orderSessionCloses[order.brokerOrderId] ?: Long.MAX_VALUE) <= atEpochMillis
+        }.map { order ->
+            order.copy(status = BrokerOrderStatus.EXPIRED, updatedAtEpochMillis = atEpochMillis)
+        }
+        expired.forEach { orders[it.brokerOrderId] = it }
+        return expired
+    }
+
+    private fun executeAvailable(
+        order: BrokerOrder,
+        account: PaperAccountState,
+        quote: PaperMarketQuote,
+        liquidity: PaperLiquidity,
+        evaluatedAt: Long
+    ): BrokerOrder {
+        val remaining = order.quantity.subtract(order.filledQuantity)
+        if (remaining.signum() <= 0) return order.copy(status = BrokerOrderStatus.FILLED)
+        val available = availableLiquidity(order.side, liquidity)
+        val fillQuantity = minOf(remaining, available)
+        if (fillQuantity.signum() <= 0) return order
+
+        val price = executionPrice(order, quote)
+        val notional = fillQuantity.multiply(price)
+        val fee = feeFor(notional)
+        if (order.side == BrokerOrderSide.BUY && notional.add(fee) > account.cash) return order
+        val currentPosition = account.positions[order.instrumentId]
+        if (order.side == BrokerOrderSide.SELL &&
+            (currentPosition == null || currentPosition.quantity < fillQuantity)
+        ) return order
+
+        if (order.side == BrokerOrderSide.BUY) {
+            account.cash = account.cash.subtract(notional).subtract(fee)
+            val previousQuantity = currentPosition?.quantity ?: BigDecimal.ZERO
+            val previousCost = currentPosition?.averageEntryPrice?.multiply(previousQuantity) ?: BigDecimal.ZERO
+            val newQuantity = previousQuantity.add(fillQuantity)
+            val averageEntry = previousCost.add(price.multiply(fillQuantity))
+                .divide(newQuantity, MathContext.DECIMAL128)
+            account.positions[order.instrumentId] = PaperPositionState(newQuantity, averageEntry)
+            liquidity.askRemaining = liquidity.askRemaining.subtract(fillQuantity)
+        } else {
+            account.cash = account.cash.add(notional).subtract(fee)
+            val newQuantity = requireNotNull(currentPosition).quantity.subtract(fillQuantity)
+            if (newQuantity.signum() == 0) {
+                account.positions.remove(order.instrumentId)
+            } else {
+                currentPosition.quantity = newQuantity
+            }
+            liquidity.bidRemaining = liquidity.bidRemaining.subtract(fillQuantity)
+        }
+
+        executions += BrokerExecution(
+            executionId = "paper-execution-${++executionSequence}",
+            brokerOrderId = order.brokerOrderId,
+            accountId = order.accountId,
+            instrumentId = order.instrumentId,
+            side = order.side,
+            quantity = fillQuantity,
+            price = price,
+            fee = fee,
+            currency = order.currency,
+            executedAtEpochMillis = evaluatedAt
+        )
+        val filled = order.filledQuantity.add(fillQuantity)
+        return order.copy(
+            filledQuantity = filled,
+            status = if (filled.compareTo(order.quantity) >= 0) {
+                BrokerOrderStatus.FILLED
+            } else {
+                BrokerOrderStatus.PARTIALLY_FILLED
+            },
+            updatedAtEpochMillis = evaluatedAt
+        )
+    }
+
+    private fun validatedQuote(
+        instrumentId: String,
+        currency: String,
+        evaluatedAt: Long
+    ): Pair<PaperMarketQuote?, BrokerError?> {
+        val quote = marketDataSource.quoteFor(instrumentId)
+            ?: return null to BrokerError(BrokerErrorCategory.NOT_FOUND, "No paper market quote is available")
+        if (quote.instrumentId != instrumentId || quote.marketId.isBlank() ||
+            quote.currency != currency ||
+            (supportedMarkets.isNotEmpty() && quote.marketId !in supportedMarkets) ||
+            quote.bidPrice.signum() <= 0 || quote.askPrice.signum() <= 0 ||
+            quote.askPrice < quote.bidPrice ||
+            quote.bidAvailableQuantity.signum() < 0 || quote.askAvailableQuantity.signum() < 0 ||
+            quote.observedAtEpochMillis < 0L || quote.observedAtEpochMillis > evaluatedAt ||
+            quote.sessionClosesAtEpochMillis <= quote.observedAtEpochMillis
+        ) {
+            return null to BrokerError(BrokerErrorCategory.VALIDATION, "Paper market quote is invalid or mismatched")
+        }
+        if (evaluatedAt - quote.observedAtEpochMillis > policy.maxQuoteAgeMillis) {
+            return null to BrokerError(BrokerErrorCategory.VALIDATION, "Paper market quote is stale")
+        }
+        return quote to null
+    }
+
+    private fun isMarketable(request: BrokerOrderRequest, quote: PaperMarketQuote): Boolean =
+        when (request.orderType) {
+            BrokerOrderType.MARKET -> true
+            BrokerOrderType.LIMIT -> when (request.side) {
+                BrokerOrderSide.BUY -> quote.askPrice <= requireNotNull(request.limitPrice)
+                BrokerOrderSide.SELL -> quote.bidPrice >= requireNotNull(request.limitPrice)
+            }
+            BrokerOrderType.STOP -> false
+        }
+
+    private fun executionPrice(order: BrokerOrder, quote: PaperMarketQuote): BigDecimal {
+        val raw = adversePrice(
+            if (order.side == BrokerOrderSide.BUY) quote.askPrice else quote.bidPrice,
+            order.side
+        )
+        val limit = order.limitPrice ?: return raw
+        return when (order.side) {
+            BrokerOrderSide.BUY -> minOf(raw, limit)
+            BrokerOrderSide.SELL -> maxOf(raw, limit)
+        }
+    }
+
+    private fun adversePrice(price: BigDecimal, side: BrokerOrderSide): BigDecimal {
+        val slippage = policy.slippageBps.divide(BigDecimal("10000"), MathContext.DECIMAL128)
+        return when (side) {
+            BrokerOrderSide.BUY -> price.multiply(BigDecimal.ONE.add(slippage))
+            BrokerOrderSide.SELL -> price.multiply(BigDecimal.ONE.subtract(slippage))
+        }
+    }
+
+    private fun feeFor(notional: BigDecimal): BigDecimal =
+        policy.fixedFee.add(notional.multiply(policy.proportionalFeeRate))
+
+    private fun availableLiquidity(side: BrokerOrderSide, liquidity: PaperLiquidity): BigDecimal =
+        if (side == BrokerOrderSide.BUY) liquidity.askRemaining else liquidity.bidRemaining
+
+    private fun reservedSellQuantity(accountId: String, instrumentId: String): BigDecimal =
+        orders.values.asSequence()
+            .filter {
+                it.accountId == accountId && it.instrumentId == instrumentId &&
+                    it.side == BrokerOrderSide.SELL && it.status in openStatuses
+            }
+            .fold(BigDecimal.ZERO) { total, order ->
+                total.add(order.quantity.subtract(order.filledQuantity))
+            }
+
+    private fun snapshot(account: PaperAccountState): BrokerAccountSnapshot =
+        BrokerAccountSnapshot(
+            accountId = account.config.accountId,
+            observedAtEpochMillis = now(),
+            balances = listOf(
+                BrokerBalance(
+                    currency = account.config.currency,
+                    cash = account.cash,
+                    buyingPower = account.cash,
+                    unsettledCash = BigDecimal.ZERO
+                )
+            ),
+            positions = account.positions.toSortedMap().map { (instrumentId, position) ->
+                BrokerPosition(
+                    instrumentId = instrumentId,
+                    quantity = position.quantity,
+                    availableQuantity = position.quantity.subtract(
+                        reservedSellQuantity(account.config.accountId, instrumentId)
+                    ).max(BigDecimal.ZERO),
+                    averageEntryPrice = position.averageEntryPrice,
+                    currency = account.config.currency
+                )
+            }
+        )
+
+    private fun requireAccount(accountId: String): PaperAccountState =
+        accountStates[accountId] ?: throw BrokerPortException(
+            BrokerError(BrokerErrorCategory.NOT_FOUND, "Paper account not found")
+        )
+
+    private fun rejected(category: BrokerErrorCategory, message: String) =
+        BrokerOrderSubmission.Rejected(BrokerError(category, message))
+
+    private fun BrokerOrder.toRequest() = BrokerOrderRequest(
+        clientOrderId = clientOrderId,
+        accountId = accountId,
+        instrumentId = instrumentId,
+        side = side,
+        orderType = orderType,
+        quantity = quantity,
+        limitPrice = limitPrice,
+        stopPrice = stopPrice,
+        currency = currency,
+        timeInForce = timeInForce
+    )
+
+    private companion object {
+        val openStatuses = setOf(BrokerOrderStatus.ACCEPTED, BrokerOrderStatus.PARTIALLY_FILLED)
+        val terminalStatuses = setOf(
+            BrokerOrderStatus.FILLED,
+            BrokerOrderStatus.REJECTED,
+            BrokerOrderStatus.EXPIRED
+        )
+    }
 }
