@@ -46,7 +46,7 @@ Las operaciones de red del puerto son suspendibles. Los adaptadores deben ejecut
 
 ## Paper broker de dominio (IP-20, primera entrega)
 
-`PaperBroker` es una implementación concreta y aislada del puerto, no el fake de contrato. No contiene rutas de red ni credenciales y anuncia siempre `liveTrading=false`. La fuente de cotizaciones y la política de ejecución se inyectan, permitiendo tests deterministas y supuestos transparentes. Los fills se reflejan en saldos/posiciones y aparecen en `listExecutions`; `reconcile` devuelve el snapshot local.
+`PaperBroker` es una implementación concreta y aislada del puerto, no el fake de contrato. No contiene rutas de red ni credenciales y anuncia siempre `liveTrading=false`. La fuente de cotizaciones y la política de ejecución se inyectan, permitiendo tests deterministas y supuestos transparentes. Los fills se reflejan en saldos/posiciones y aparecen en `listExecutions`; `reconcile` devuelve el snapshot local. La simulación liquida efectivo/posiciones inmediatamente y no modela latencia, prioridad de cola, impacto de mercado, impuestos, custodia, FX ni settlement diferido; la liquidez disponible procede solo de la cotización inyectada y la comisión fija se aplica por fill.
 
 La simulación incluye MARKET/LIMIT, liquidez bid/ask, slippage y comisión fija/proporcional, fills parciales, IOC/FOK, cancelación, expiración DAY y reservas de buying power/cantidad. STOP y replace no están soportados. Los IDs de cliente se deduplican por cuenta y un payload distinto con la misma clave se rechaza.
 
