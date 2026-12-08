@@ -82,7 +82,7 @@ class PaperTradingRuntimeIntegrationTest {
                 fee = "0",
                 cashAmount = "10000",
                 occurredAtEpochMillis = now - 10_000L,
-                brokerAccountId = accountId,
+                accountId = accountId,
                 accountAttribution = "ACCOUNT"
             )
         )
