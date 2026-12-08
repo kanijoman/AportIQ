@@ -81,7 +81,7 @@ class EodhdPaperSessionCalendarTest {
         val zone = ZoneId.of("America/New_York")
         assertEquals(date.atTime(13, 0).atZone(zone).toInstant().toEpochMilli(), providerWindow.closesAtEpochMillis)
 
-        val override = MarketSessionOverride(
+        val earlyCloseOverride = MarketSessionOverride(
             id = "xnas-early-close",
             exchangeCode = "XNAS",
             sessionDate = date,
@@ -91,7 +91,7 @@ class EodhdPaperSessionCalendarTest {
             announcedAtEpochMillis = Instant.parse("2026-12-08T10:00:00Z").toEpochMilli(),
             recordedAtEpochMillis = Instant.parse("2026-12-08T10:01:00Z").toEpochMilli()
         )
-        val overrideWindow = requireNotNull(calendar(body = earlyBody, sessionOverride = override).sessionWindow(target, date))
+        val overrideWindow = requireNotNull(calendar(body = earlyBody, sessionOverride = earlyCloseOverride).sessionWindow(target, date))
         assertEquals(date.atTime(12, 15).atZone(zone).toInstant().toEpochMilli(), overrideWindow.closesAtEpochMillis)
     }
 
