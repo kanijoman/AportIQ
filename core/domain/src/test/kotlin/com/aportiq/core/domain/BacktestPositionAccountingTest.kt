@@ -1,0 +1,62 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class BacktestPositionAccountingTest {
+    private fun d(value: String) = BigDecimal(value)
+
+    private val manifest = BacktestDatasetManifest(
+        "dataset", "1", "provider", "universe-v1", 1_000L,
+        BacktestPriceBasis.RAW_OPEN, "sha256:positions"
+    )
+
+    private fun dataset() = BacktestDataset(manifest, listOf(
+        BacktestPriceBar("asset", "listing", "EUR", 2_000L, 2_000L, d("100"), d("100")),
+        BacktestPriceBar("asset", "listing", "EUR", 3_000L, 3_000L, d("110"), d("100"))
+    ))
+
+    private fun intent(id: String, side: BacktestSide, quantity: String, generatedAt: Long) =
+        BacktestTradeIntent(id, "signal-$id", "asset", "listing", side, d(quantity), generatedAt)
+
+    private fun request(intents: List<BacktestTradeIntent>) = BacktestRunRequest(
+        "run-position", "EUR", 1_000L, 4_000L, d("1_000"),
+        intents, emptyList(), BacktestCostModel(d("0"), d("0"), d("0"), d("0"))
+    )
+
+    @Test
+    fun rejectsSellOrdersThatExceedThePositionAvailableAtExecutionTime() {
+        val request = request(listOf(
+            intent("buy", BacktestSide.BUY, "1", 1_500L),
+            intent("oversell", BacktestSide.SELL, "2", 2_500L)
+        ))
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestExecutionEngine.run(dataset(), request)
+        }
+    }
+
+    @Test
+    fun tracksRemainingPositionCostBasisAndRealizedProfitAfterPartialSale() {
+        val result = BacktestExecutionEngine.run(dataset(), request(listOf(
+            intent("buy", BacktestSide.BUY, "2", 1_500L),
+            intent("sell", BacktestSide.SELL, "1", 2_500L)
+        )))
+
+        assertEquals(1, result.openPositions.size)
+        assertEquals(0, result.openPositions.single().quantity.compareTo(d("1")))
+        assertEquals(0, result.openPositions.single().costBasisBase.compareTo(d("100")))
+        assertEquals(0, result.realizedPnlBase.compareTo(d("10")))
+        assertEquals(0, result.endingCash.compareTo(d("910")))
+    }
+
+    @Test
+    fun removesPositionWhenAllUnitsAreSold() {
+        val result = BacktestExecutionEngine.run(dataset(), request(listOf(
+            intent("buy", BacktestSide.BUY, "2", 1_500L),
+            intent("sell", BacktestSide.SELL, "2", 2_500L)
+        )))
+        assertEquals(emptyList<BacktestPosition>(), result.openPositions)
+    }
+}
