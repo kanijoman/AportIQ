@@ -746,19 +746,17 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 require(histories.values.all { it.size >= 2 }) {
                     "Todas las carteras necesitan al menos dos snapshots completos para el informe global"
                 }
-                val commonTimestamps = histories.values
-                    .map { rows -> rows.map { it.valuationAtEpochMillis }.toSet() }
+                val commonDates = histories.values
+                    .map { rows -> rows.map { it.valuationDateUtc }.toSet() }
                     .reduce { common, next -> common intersect next }
                     .sorted()
-                require(commonTimestamps.size >= 2) {
-                    "Las carteras no comparten al menos dos fechas de valoración"
+                require(commonDates.size >= 2) {
+                    "Las carteras no comparten al menos dos fechas de valoración UTC"
                 }
-                val start = commonTimestamps.first()
-                val end = commonTimestamps.last()
                 val inputs = portfolios.map { portfolio ->
                     val rows = histories.getValue(portfolio.id)
-                        .filter { it.valuationAtEpochMillis in commonTimestamps }
-                    buildPeriodicReportInput(portfolio, rows, start, end)
+                        .filter { it.valuationDateUtc in commonDates }
+                    buildPeriodicReportInput(portfolio, rows)
                 }
                 val collection = PortfolioPeriodicReportCollectionCalculator.calculate(inputs)
                 val csv = PortfolioPeriodicReportCsvExporter.export(collection)
