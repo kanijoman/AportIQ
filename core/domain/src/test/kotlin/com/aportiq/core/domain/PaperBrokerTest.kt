@@ -240,4 +240,42 @@ class PaperBrokerTest {
         assertEquals(paper.getAccountSnapshot("paper-1"), reconciliation.snapshot)
         assertEquals(1, paper.listExecutions("paper-1").size)
     }
+    @Test
+    fun restingBuyReservesCashAndCancellationReleasesBuyingPower() = runBlocking {
+        val (paper) = broker(cash = "1000")
+        val resting = paper.submitOrder(
+            order(type = BrokerOrderType.LIMIT, quantity = "2", limit = "90",
+                tif = BrokerTimeInForce.GOOD_TIL_CANCELLED)
+        ) as BrokerOrderSubmission.Accepted
+
+        assertEquals(BrokerOrderStatus.ACCEPTED, resting.order.status)
+        assertEquals(0, paper.getAccountSnapshot("paper-1").balances.single().buyingPower
+            .compareTo(d("819.32")))
+        val overcommitted = paper.submitOrder(order(id = "market", quantity = "9"))
+        assertTrue(overcommitted is BrokerOrderSubmission.Rejected)
+
+        paper.cancelOrder(resting.order.brokerOrderId)
+        assertEquals(0, paper.getAccountSnapshot("paper-1").balances.single().buyingPower
+            .compareTo(d("1000")))
+    }
+
+    @Test
+    fun restingSellReservesPositionQuantityFromOtherOrders() = runBlocking {
+        val (paper) = broker(
+            positions = listOf(PaperPositionSeed("instrument-1", d("2"), d("80")))
+        )
+        val resting = paper.submitOrder(
+            order(side = BrokerOrderSide.SELL, type = BrokerOrderType.LIMIT,
+                quantity = "1", limit = "110", tif = BrokerTimeInForce.GOOD_TIL_CANCELLED)
+        ) as BrokerOrderSubmission.Accepted
+        assertEquals(0, paper.getAccountSnapshot("paper-1").positions.single().availableQuantity
+            .compareTo(d("1")))
+        assertTrue(paper.submitOrder(
+            order(id = "second-sell", side = BrokerOrderSide.SELL, quantity = "2")
+        ) is BrokerOrderSubmission.Rejected)
+        paper.cancelOrder(resting.order.brokerOrderId)
+        assertEquals(0, paper.getAccountSnapshot("paper-1").positions.single().availableQuantity
+            .compareTo(d("2")))
+    }
+
 }
