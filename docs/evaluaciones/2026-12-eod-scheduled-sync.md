@@ -35,7 +35,7 @@ La identidad del precio de mercado incluye instrumento, listing, moneda, timesta
 SharedPreferences de aplicación guarda solo:
 - timestamp del último intento;
 - timestamp de la última sincronización correcta;
-- número de observaciones de la última sincronización correcta;
+- número de nuevas observaciones persistidas en la última sincronización correcta;
 - resultado (`NOT_CONFIGURED`, `SUCCEEDED`, `EMPTY`, `RETRYABLE_FAILURE` o `PERMANENT_FAILURE`);
 - nombre de clase de error, nunca el mensaje ni la URL.
 
@@ -46,7 +46,7 @@ El estado se restaura al abrir la pantalla. Un fallo conserva la última sincron
 - Worker: test-first, RED de comportamiento en CI #812 (seis escenarios fallan contra el scaffold); GREEN tras implementar el worker, clasificación de errores y estado persistido.
 - Scheduler: prueba de idempotencia de `schedule()` y unicidad de `WorkManager` en CI #820 (verde).
 - Replay EOD: RED en CI #821: el replay idéntico con nueva recepción desplazaba indebidamente la revisión visible (expected receipt 105, actual 120).
-- GREEN: DAO consulta la última revisión por identidad de sesión, omite replays de igual valor numérico y conserva como nueva fila una corrección real. Validación final pendiente en CI del HEAD de esta rama.
+- GREEN: DAO consulta la última revisión por identidad de sesión, omite replays de igual valor numérico y conserva como nueva fila una corrección real (CI #824 verde).
 - Se mantienen fuera de alcance los Compose UI tests, en cuarentena.
 
 ## Límites
