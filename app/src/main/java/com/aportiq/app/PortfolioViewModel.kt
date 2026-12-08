@@ -741,7 +741,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 if (mutableScreenState.value.selectedListingId == listing.id) {
                     if (quote != null) {
                         paperQuoteSource.update(quote)
-                        lastPaperQuoteListingId = listing.id
+                        lastPaperQuoteListingId = listing.id.takeIf { quote.sessionOpen }
                     } else {
                         paperQuoteSource.clear(listing.instrumentId)
                         lastPaperQuoteListingId = null
@@ -751,7 +751,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     } ?: "EODHD no ha resuelto una cotización bid/ask para este listing."
                     mutableScreenState.value = mutableScreenState.value.copy(
                         paperQuoteSummary = summary,
-                        paperQuoteListingId = quote?.let { listing.id }
+                        paperQuoteListingId = quote?.takeIf { it.sessionOpen }?.let { listing.id }
                     )
                 }
                 publishMessage(if (quote == null) "No hay bid/ask verificable para el listing seleccionado" else "Cotización paper retrasada actualizada")
