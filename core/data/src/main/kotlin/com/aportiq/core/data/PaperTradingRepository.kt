@@ -112,7 +112,9 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
             require(existing.id == order.brokerOrderId && existing.clientOrderId == order.clientOrderId) {
                 "Approved proposal already has a different broker order"
             }
-            return existing
+            require(nowEpochMillis >= existing.updatedAtEpochMillis) { "Order update timestamp cannot move backwards" }
+            dao.updatePaperOrder(existing.id, encodedOrder, order.status.name, nowEpochMillis)
+            return existing.copy(orderPayload = encodedOrder, status = order.status.name, updatedAtEpochMillis = nowEpochMillis)
         }
         val record = PaperOrderRecordEntity(
             id = order.brokerOrderId, proposalId = proposalId, portfolioId = proposal.portfolioId,
@@ -182,6 +184,25 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
             ledgerEventId = ledger.id
         )
         return dao.appendPaperExecutionAndLedger(record, ledger)
+    }
+
+    /** Persists the latest broker order state and imports all its executions exactly once. */
+    suspend fun synchronizeOrder(
+        proposalId: String,
+        broker: BrokerPort,
+        order: BrokerOrder,
+        encodeOrder: (BrokerOrder) -> String,
+        nowEpochMillis: Long
+    ): List<Boolean> {
+        val capabilities = broker.capabilities()
+        require(capabilities.paperTrading && !capabilities.liveTrading) {
+            "Only a paper-only broker may synchronize paper executions"
+        }
+        persistApprovedOrder(proposalId, order, encodeOrder(order), nowEpochMillis)
+        return broker.listExecutions(order.accountId)
+            .filter { it.brokerOrderId == order.brokerOrderId }
+            .sortedWith(compareBy<BrokerExecution> { it.executedAtEpochMillis }.thenBy { it.executionId })
+            .map { recordExecution(order.brokerOrderId, it) }
     }
 
     suspend fun executionsForOrder(orderId: String): List<PaperExecutionRecordEntity> =
