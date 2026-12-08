@@ -83,11 +83,16 @@ class PaperBrokerStateCodecTest {
             quoteLiquidity = listOf(
                 PaperBrokerQuoteLiquiditySnapshot(
                     "instrument-1", "XNAS", "EUR", 110L,
-                    BigDecimal("4.5"), BigDecimal("3.25")
+                    BigDecimal("4.5"), BigDecimal("3.25"),
+                    bidObservedAtEpochMillis = 110L,
+                    askObservedAtEpochMillis = 115L,
+                    source = "EODHD_US_DELAYED"
                 )
             ),
             orderSequence = 4L,
-            executionSequence = 2L
+            executionSequence = 2L,
+            latestBidQuoteTimestamps = mapOf("instrument-1" to 110L),
+            latestAskQuoteTimestamps = mapOf("instrument-1" to 115L)
         )
 
         val decoded = PaperBrokerStateCodec.decode(PaperBrokerStateCodec.encode(snapshot))
