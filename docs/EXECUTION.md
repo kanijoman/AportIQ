@@ -25,7 +25,7 @@ Mostrar cartera, instrumento, lado, cantidad, tipo, límite, precio observado, c
 `PaperBroker` implementa `BrokerPort` en `core/domain` sin cliente HTTP, URL, credenciales ni ruta de ejecución real. Su `capabilities()` declara `paperTrading=true` y `liveTrading=false`. Solo acepta mercados incluidos explícitamente en su allowlist y cuentas/monedas configuradas.
 
 - Acepta órdenes MARKET y LIMIT; STOP y replace se rechazan explícitamente.
-- Usa cotización local con bid/ask, liquidez disponible por lado, moneda, mercado, timestamp y sesión. Rechaza cotizaciones ausentes, futuras, stale, de otra moneda/mercado o fuera de sesión.
+- Usa cotización local con bid/ask, liquidez disponible por lado, moneda, mercado, timestamp y sesión. Rechaza cotizaciones ausentes, futuras, stale, fuera de orden, de otra moneda/mercado o fuera de sesión. La liquidez de cada snapshot de cotización se comparte entre todas las órdenes y se consume una sola vez; una cotización con timestamp anterior al último observado se rechaza.
 - BUY se ejecuta contra ask y SELL contra bid, aplicando slippage adverso configurable en bps. LIMIT nunca ejecuta peor que su precio límite.
 - Cada fill aplica comisión fija + tasa proporcional al nominal. Los supuestos se inyectan como `PaperExecutionPolicy`; no se infieren del broker real. La simulación liquida efectivo/posiciones inmediatamente y no modela latencia, prioridad de cola, impacto de mercado, impuestos, custodia, FX ni settlement diferido; la liquidez disponible procede solo de la cotización inyectada y la comisión fija se aplica por fill.
 - Admite fills parciales y completa órdenes resting al volver a procesar liquidez. IOC cancela el remanente; FOK rechaza sin fill parcial; las órdenes MARKET no dejan remanente resting.
