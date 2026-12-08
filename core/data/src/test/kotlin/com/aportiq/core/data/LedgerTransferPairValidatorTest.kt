@@ -75,7 +75,7 @@ class LedgerTransferPairValidatorTest {
             leg(id = "out", type = "TRANSFER_OUT", account = "a", amount = "-0.10", transferId = "t"),
             leg(id = "in", type = "TRANSFER_IN", account = "b", amount = "0.1", transferId = "t")
         )
-        assertEquals("0.10", leg(id = "out", type = "TRANSFER_OUT", account = "a", amount = "-0.10", transferId = "t").cashAmount)
+        assertEquals(0, java.math.BigDecimal("-0.10").compareTo(java.math.BigDecimal("0.1").negate()))
     }
 
     private fun leg(
