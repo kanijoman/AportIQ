@@ -6,6 +6,8 @@ import androidx.work.WorkManager
 class AportIqApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        EcbFxWorkScheduler(WorkManager.getInstance(this)).schedule()
+        val workManager = WorkManager.getInstance(this)
+        EcbFxWorkScheduler(workManager).schedule()
+        EodhdMarketPriceWorkScheduler(workManager).schedule()
     }
 }

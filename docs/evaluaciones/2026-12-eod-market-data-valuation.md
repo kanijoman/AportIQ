@@ -9,7 +9,7 @@
 1. El usuario guarda el token EODHD desde la pantalla de cartera. Se cifra con AES-GCM y una clave no exportable de Android Keystore; SharedPreferences conserva IV y ciphertext, nunca el token en claro.
 2. El usuario selecciona un listing y registra explícitamente el símbolo y exchange exactos de EODHD. La confirmación del usuario queda como procedencia del mapping verificado. No se infiere un símbolo a partir del ticker local.
 3. El usuario puede registrar un cierre extraordinario, cierre anticipado o suspensión para exchange/fecha, incluyendo el boletín HTTPS oficial del operador y, opcionalmente, el decreto gubernamental.
-4. La acción manual «Sincronizar cierres EOD» consulta el rango reciente (30 días) para mappings EODHD vigentes y verificados, valida las observaciones y las persiste append-only en Room.
+4. La acción manual «Sincronizar cierres EOD» y el worker periódico consultan el rango reciente (30 días) para mappings EODHD vigentes y verificados, validan las observaciones y las persisten en Room. Los replays de un cierre RAW sin cambios son idempotentes; un precio revisado para la misma sesión se conserva como nueva revisión.
 5. La cartera muestra efectivo y valor de posiciones por divisa, usando únicamente observaciones RAW, listing-aware y recientes (máximo siete días).
 
 ## Reglas de valoración
@@ -31,11 +31,11 @@ No existe detección automática de decretos, lectura de boletines ni feed de in
 ## Límites
 
 - El usuario debe verificar manualmente símbolo y exchange del proveedor antes de confirmar el mapping.
-- El rango de sincronización inicial es de 30 días; no representa un backfill histórico completo.
+- La sincronización automática WorkManager utiliza una ventana solapada de 30 días; no representa un backfill histórico completo.
 - No hay conversión FX, rentabilidad TWR/MWR, benchmark ni valoración consolidada multi-divisa en esta primera pantalla.
 - La antigüedad máxima de precio de siete días es una política conservadora inicial; puede marcar como no valorada una posición durante cierres prolongados o festivos extensos.
 - El CI usa transporte simulado. No acredita conectividad real, disponibilidad de símbolos, cobertura de mercados, licencia de redistribución, plan comercial ni exactitud de datos del proveedor.
-- La aplicación sincroniza bajo acción explícita del usuario; no hay trabajo periódico automático.
+- La aplicación mantiene la sincronización manual y programa además una sincronización diaria flexible mediante WorkManager cuando hay conectividad. WorkManager no garantiza ejecución a una hora exacta.
 
 ## Trazabilidad de pruebas
 

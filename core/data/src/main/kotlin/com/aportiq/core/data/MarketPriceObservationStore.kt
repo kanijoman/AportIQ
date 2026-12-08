@@ -88,18 +88,40 @@ interface MarketPriceObservationDao {
         basis: String
     ): MarketPriceObservationEntity?
 
+    @Query("""
+        SELECT * FROM market_price_observations
+        WHERE instrumentId = :instrumentId
+          AND listingId = :listingId
+          AND currency = :currency
+          AND observedAtEpochMillis = :observedAtEpochMillis
+          AND source = :source
+          AND basis = :basis
+        ORDER BY receivedAtEpochMillis DESC
+        LIMIT 1
+    """)
+    suspend fun findLatestRevision(
+        instrumentId: String,
+        listingId: String,
+        currency: String,
+        observedAtEpochMillis: Long,
+        source: String,
+        basis: String
+    ): MarketPriceObservationEntity?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(observation: MarketPriceObservationEntity)
 
     /**
-     * Identical replays are harmless, but an existing identity must never
-     * silently hide a contradictory payload. The transaction also prevents
-     * concurrent writers from bypassing the identity check.
+     * Replaying an unchanged close with a new receipt timestamp is a no-op.
+     * A changed value for the same market timestamp is appended as a revision.
+     * The transaction prevents concurrent syncs from creating duplicate
+     * unchanged observations or bypassing the revision ordering check.
      */
     @androidx.room.Transaction
-    suspend fun insertAll(observations: List<MarketPriceObservationEntity>) {
+    suspend fun insertAll(observations: List<MarketPriceObservationEntity>): Int {
+        var insertedCount = 0
         observations.forEach { observation ->
-            val existing = findByIdentity(
+            val existingIdentity = findByIdentity(
                 observation.instrumentId,
                 observation.listingId,
                 observation.currency,
@@ -108,26 +130,46 @@ interface MarketPriceObservationDao {
                 observation.source,
                 observation.basis
             )
-            if (existing != null) {
-                require(existing == observation) {
+            if (existingIdentity != null) {
+                require(existingIdentity == observation) {
                     "Conflicting market price payload for an existing observation identity"
                 }
-            } else {
-                insert(observation)
-                val persisted = findByIdentity(
-                    observation.instrumentId,
-                    observation.listingId,
-                    observation.currency,
-                    observation.observedAtEpochMillis,
-                    observation.receivedAtEpochMillis,
-                    observation.source,
-                    observation.basis
-                )
-                require(persisted == observation) {
-                    "Conflicting market price payload for an existing observation identity"
+                return@forEach
+            }
+
+            val latestRevision = findLatestRevision(
+                observation.instrumentId,
+                observation.listingId,
+                observation.currency,
+                observation.observedAtEpochMillis,
+                observation.source,
+                observation.basis
+            )
+            if (latestRevision != null && BigDecimal(latestRevision.price).compareTo(BigDecimal(observation.price)) == 0) {
+                return@forEach
+            }
+            if (latestRevision != null) {
+                require(observation.receivedAtEpochMillis > latestRevision.receivedAtEpochMillis) {
+                    "Market price revision receipt timestamp must increase"
                 }
             }
+
+            insert(observation)
+            val persisted = findByIdentity(
+                observation.instrumentId,
+                observation.listingId,
+                observation.currency,
+                observation.observedAtEpochMillis,
+                observation.receivedAtEpochMillis,
+                observation.source,
+                observation.basis
+            )
+            require(persisted == observation) {
+                "Conflicting market price payload for an existing observation identity"
+            }
+            insertedCount++
         }
+        return insertedCount
     }
 
     /**
@@ -320,8 +362,8 @@ abstract class MarketPriceObservationDatabase : RoomDatabase() {
  * does not fetch prices or choose providers; those concerns remain upstream.
  */
 class MarketPriceObservationRepository(private val dao: MarketPriceObservationDao) {
-    suspend fun save(observations: List<MarketPriceObservation>) {
-        if (observations.isEmpty()) return
+    suspend fun save(observations: List<MarketPriceObservation>): Int {
+        if (observations.isEmpty()) return 0
         observations.forEach(::validate)
 
         val keys = observations.map {
@@ -337,7 +379,7 @@ class MarketPriceObservationRepository(private val dao: MarketPriceObservationDa
         }
         require(keys.size == keys.toSet().size) { "Duplicate market price observations in one batch" }
 
-        dao.insertAll(observations.map(MarketPriceObservationEntity::fromDomain))
+        return dao.insertAll(observations.map(MarketPriceObservationEntity::fromDomain))
     }
 
     suspend fun observationsAsOf(

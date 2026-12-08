@@ -74,6 +74,49 @@ class MarketPriceObservationRepositoryTest {
     }
 
     @Test
+    fun replayingAnUnchangedDailyCloseWithANewReceiptTimeDoesNotCreateANewRevision() = runBlocking {
+        val original = observation(
+            instrumentId = "ABC",
+            listingId = "listing-xnas",
+            currency = "USD",
+            price = "101.25",
+            observedAt = 100,
+            receivedAt = 105
+        )
+        val replay = original.copy(price = BigDecimal("101.250"), receivedAtEpochMillis = 120)
+
+        repository.save(listOf(original))
+        repository.save(listOf(replay))
+
+        val latest = repository.observationsAsOf("feed-a", asOfEpochMillis = 125, maxAgeMillis = 50).single()
+        assertEquals(BigDecimal("101.25"), latest.price)
+        assertEquals(105L, latest.receivedAtEpochMillis)
+    }
+
+    @Test
+    fun changedPriceForTheSameMarketSessionIsAppendedAsARevision() = runBlocking {
+        val original = observation(
+            instrumentId = "ABC",
+            listingId = "listing-xnas",
+            currency = "USD",
+            price = "101.25",
+            observedAt = 100,
+            receivedAt = 105
+        )
+        val revision = original.copy(price = BigDecimal("102.10"), receivedAtEpochMillis = 120)
+
+        repository.save(listOf(original))
+        repository.save(listOf(revision))
+
+        val beforeRevision = repository.observationsAsOf("feed-a", asOfEpochMillis = 110, maxAgeMillis = 50).single()
+        val afterRevision = repository.observationsAsOf("feed-a", asOfEpochMillis = 125, maxAgeMillis = 50).single()
+        assertEquals(BigDecimal("101.25"), beforeRevision.price)
+        assertEquals(105L, beforeRevision.receivedAtEpochMillis)
+        assertEquals(BigDecimal("102.10"), afterRevision.price)
+        assertEquals(120L, afterRevision.receivedAtEpochMillis)
+    }
+
+    @Test
     fun asOfQueryExcludesFutureReceivedFutureObservedAndStalePrices() = runBlocking {
         repository.save(
             listOf(

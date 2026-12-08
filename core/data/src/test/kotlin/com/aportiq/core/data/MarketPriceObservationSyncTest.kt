@@ -155,6 +155,30 @@ class MarketPriceObservationSyncTest {
     }
 
     @Test
+    fun syncReportsOnlyNewlyPersistedRowsWhenAnUnchangedCloseIsFetchedAgain() = runBlocking {
+        var receivedAt = 110L
+        val provider = object : MarketPriceDataProvider {
+            override val sourceId = "provider-a"
+            override suspend fun fetch(request: MarketPriceSyncRequest): List<MarketPriceObservation> =
+                listOf(observation(observedAt = 100, receivedAt = receivedAt++))
+        }
+        val sync = MarketPriceObservationSync(
+            provider = provider,
+            repository = repository,
+            nowEpochMillis = { 120 },
+            maxAttempts = 1
+        )
+
+        val first = sync.sync(setOf(target()), 90, 105)
+        val replay = sync.sync(setOf(target()), 90, 105)
+
+        assertEquals(1, first.observationCount)
+        assertEquals(0, replay.observationCount)
+        assertEquals(MarketPriceSyncStatus.PERSISTED, replay.status)
+        assertEquals(1, repository.observationsAsOf("provider-a", 120, 30).size)
+    }
+
+    @Test
     fun conflictingPayloadForSameObservationIdentityIsRejected() = runBlocking {
         val original = observation(price = "100", observedAt = 100, receivedAt = 110)
         val conflicting = observation(price = "101", observedAt = 100, receivedAt = 110)
