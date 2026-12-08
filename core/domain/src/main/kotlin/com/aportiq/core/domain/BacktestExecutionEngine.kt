@@ -124,7 +124,9 @@ data class BacktestRunRequest(
     val maxValuationPriceAgeMillis: Long,
     /** Maximum permitted age of the final FX observation at the backtest end. */
     val maxValuationFxAgeMillis: Long,
-    val maxCorporateActionFxAgeMillis: Long = maxValuationFxAgeMillis
+    val maxCorporateActionFxAgeMillis: Long = maxValuationFxAgeMillis,
+    /** Require complete point-in-time membership history; otherwise results carry survivorship risk. */
+    val requirePointInTimeUniverse: Boolean = false
 ) {
     init {
         require(runId.isNotBlank()) { "Backtest run ID is required" }
@@ -180,14 +182,16 @@ data class BacktestPositionValuation(
     val marketValueBase: BigDecimal
 )
 
-enum class BacktestCorporateActionType { STOCK_SPLIT, CASH_DIVIDEND }
+enum class BacktestCorporateActionType { STOCK_SPLIT, CASH_DIVIDEND, DELISTING_SETTLEMENT }
 data class BacktestCorporateActionEffect(
     val actionId: String, val actionType: BacktestCorporateActionType, val instrumentId: String,
     val listingId: String, val currency: String, val effectiveAtEpochMillis: Long,
     val affectedQuantity: BigDecimal, val splitRatio: BigDecimal? = null,
     /** Base-currency dividend receivable recognized at ex-date, not necessarily cash paid yet. */
     val dividendReceivableBase: BigDecimal = BigDecimal.ZERO,
-    val payableAtEpochMillis: Long? = null
+    val payableAtEpochMillis: Long? = null,
+    val settlementPrice: BigDecimal? = null,
+    val settlementProceedsBase: BigDecimal = BigDecimal.ZERO
 )
 data class BacktestRunResult(
     val runId: String,
@@ -205,7 +209,9 @@ data class BacktestRunResult(
     val totalPnlBase: BigDecimal = realizedPnlBase,
     val corporateActionEffects: List<BacktestCorporateActionEffect> = emptyList(),
     /** Accrued dividend receivables not yet paid into cash at the backtest end. */
-    val dividendReceivablesBase: BigDecimal = BigDecimal.ZERO
+    val dividendReceivablesBase: BigDecimal = BigDecimal.ZERO,
+    val universeBasis: BacktestUniverseBasis = BacktestUniverseBasis.STATIC_UNVERIFIED,
+    val survivorshipBiasRisk: Boolean = true
 )
 
 /**
