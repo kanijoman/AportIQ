@@ -67,7 +67,7 @@ class PaperTradingRuntime(
     private val portfolioRepository: PortfolioRepository,
     private val paperTradingRepository: PaperTradingRepository,
     private val persistence: PaperBrokerPersistence,
-    private val marketDataSource: PaperMarketDataSource,
+    private val marketDataSource: MutablePaperMarketDataSource,
     private val policy: PaperExecutionPolicy,
     private val nowEpochMillis: () -> Long = System::currentTimeMillis,
     private val supportedMarkets: Set<String> = setOf("XNAS", "XNYS")
