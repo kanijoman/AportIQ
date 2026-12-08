@@ -3,8 +3,6 @@ package com.aportiq.core.data
 import com.aportiq.core.domain.BacktestCostModel
 import com.aportiq.core.domain.BacktestCorporateActionEffect
 import com.aportiq.core.domain.BacktestCorporateActionType
-import com.aportiq.core.domain.BacktestCorporateActionEffect
-import com.aportiq.core.domain.BacktestCorporateActionType
 import com.aportiq.core.domain.BacktestFxRate
 import com.aportiq.core.domain.BacktestFill
 import com.aportiq.core.domain.BacktestPosition

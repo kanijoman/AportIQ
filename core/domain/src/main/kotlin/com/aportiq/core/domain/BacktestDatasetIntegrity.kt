@@ -16,13 +16,13 @@ object BacktestDatasetIntegrity {
         val actions = dataset.corporateActions.sortedWith(compareBy<BacktestCorporateAction> { it.effectiveAtEpochMillis }
             .thenBy { it.listingId }.thenBy { it.actionId })
         return buildString {
-            append(if (actions.isEmpty()) "aportiq-backtest-dataset-v1\\n" else "aportiq-backtest-dataset-v2\\n")
-            append(header).append('\\n')
+            append(if (actions.isEmpty()) "aportiq-backtest-dataset-v1\n" else "aportiq-backtest-dataset-v2\n")
+            append(header).append('\n')
             bars.forEach { bar ->
                 listOf(bar.instrumentId, bar.listingId, bar.currency, bar.openAtEpochMillis.toString(),
                     bar.availableAtEpochMillis.toString(), decimal(bar.openPrice),
                     decimal(bar.availableQuantity)).forEach { append(encode(it)) }
-                append('\\n')
+                append('\n')
             }
             actions.forEach { action ->
                 val fields = when (action) {
@@ -34,7 +34,7 @@ object BacktestDatasetIntegrity {
                         action.availableAtEpochMillis.toString(), decimal(action.amountPerShare))
                 }
                 fields.forEach { append(encode(it)) }
-                append('\\n')
+                append('\n')
             }
         }
     }
