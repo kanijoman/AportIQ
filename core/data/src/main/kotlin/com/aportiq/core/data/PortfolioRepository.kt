@@ -194,6 +194,9 @@ class PortfolioRepository(private val dao: PortfolioDao) {
     suspend fun brokerAccounts(portfolioId: String): List<BrokerAccountEntity> =
         dao.getBrokerAccountsForPortfolio(portfolioId)
 
+    suspend fun portfoliosForBrokerAccount(accountId: String): List<String> =
+        dao.getPortfolioIdsForBrokerAccount(accountId)
+
     suspend fun ledgerEventsForAccount(portfolioId: String, accountId: String): List<LedgerEventEntity> {
         require(portfolioId.isNotBlank() && accountId.isNotBlank()) { "Portfolio and account IDs are required" }
         require(dao.isBrokerAccountLinked(portfolioId, accountId)) {
