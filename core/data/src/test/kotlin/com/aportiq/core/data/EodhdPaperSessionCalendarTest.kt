@@ -36,7 +36,7 @@ class EodhdPaperSessionCalendarTest {
 
     private fun calendar(
         body: String = regularHours,
-        override: MarketSessionOverride? = null,
+        sessionOverride: MarketSessionOverride? = null,
         urls: MutableList<String> = mutableListOf()
     ) = EodhdPaperSessionCalendar(
         apiToken = "test-token",
@@ -44,7 +44,7 @@ class EodhdPaperSessionCalendarTest {
         sessionOverrideLookup = { mic, sessionDate ->
             assertEquals(target.mic, mic)
             assertEquals(date, sessionDate)
-            override
+            sessionOverride
         }
     )
 
@@ -91,7 +91,7 @@ class EodhdPaperSessionCalendarTest {
             announcedAtEpochMillis = Instant.parse("2026-12-08T10:00:00Z").toEpochMilli(),
             recordedAtEpochMillis = Instant.parse("2026-12-08T10:01:00Z").toEpochMilli()
         )
-        val overrideWindow = requireNotNull(calendar(body = earlyBody, override = override).sessionWindow(target, date))
+        val overrideWindow = requireNotNull(calendar(body = earlyBody, sessionOverride = override).sessionWindow(target, date))
         assertEquals(date.atTime(12, 15).atZone(zone).toInstant().toEpochMilli(), overrideWindow.closesAtEpochMillis)
     }
 
@@ -107,13 +107,13 @@ class EodhdPaperSessionCalendarTest {
             announcedAtEpochMillis = 1L,
             recordedAtEpochMillis = 2L
         )
-        assertNull(calendar(override = fullClosure).sessionWindow(target, date))
+        assertNull(calendar(sessionOverride = fullClosure).sessionWindow(target, date))
 
         val suspension = fullClosure.copy(
             id = "xnas-suspension",
             type = MarketSessionOverrideType.SUSPENSION
         )
-        assertNull(calendar(override = suspension).sessionWindow(target, date))
+        assertNull(calendar(sessionOverride = suspension).sessionWindow(target, date))
     }
 
     @Test
