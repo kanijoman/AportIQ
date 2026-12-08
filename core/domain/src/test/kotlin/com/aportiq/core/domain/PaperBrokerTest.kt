@@ -1,0 +1,242 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class PaperBrokerTest {
+    private fun d(value: String) = BigDecimal(value)
+
+    private class MutableQuotes(var quote: PaperMarketQuote?) : PaperMarketDataSource {
+        override fun quoteFor(instrumentId: String): PaperMarketQuote? =
+            quote?.takeIf { it.instrumentId == instrumentId }
+    }
+
+    private fun quote(
+        bid: String = "99",
+        ask: String = "100",
+        bidLiquidity: String = "10",
+        askLiquidity: String = "10",
+        observedAt: Long = 900L,
+        open: Boolean = true
+    ) = PaperMarketQuote(
+        instrumentId = "instrument-1",
+        marketId = "XETR",
+        currency = "EUR",
+        bidPrice = d(bid),
+        askPrice = d(ask),
+        bidAvailableQuantity = d(bidLiquidity),
+        askAvailableQuantity = d(askLiquidity),
+        observedAtEpochMillis = observedAt,
+        sessionOpen = open,
+        sessionClosesAtEpochMillis = 5_000L
+    )
+
+    private fun broker(
+        quote: PaperMarketQuote? = quote(),
+        cash: String = "10000",
+        positions: List<PaperPositionSeed> = emptyList()
+    ): Pair<PaperBroker, MutableQuotes> {
+        val source = MutableQuotes(quote)
+        val paper = PaperBroker(
+            accounts = listOf(
+                PaperBrokerAccountConfig(
+                    accountId = "paper-1",
+                    displayName = "Paper EUR",
+                    currency = "EUR",
+                    initialCash = d(cash),
+                    initialPositions = positions
+                )
+            ),
+            marketDataSource = source,
+            policy = PaperExecutionPolicy(
+                maxQuoteAgeMillis = 500L,
+                slippageBps = d("10"),
+                fixedFee = d("0.50"),
+                proportionalFeeRate = d("0.001")
+            ),
+            now = { 1_000L }
+        )
+        return paper to source
+    }
+
+    private fun order(
+        id: String = "client-1",
+        side: BrokerOrderSide = BrokerOrderSide.BUY,
+        type: BrokerOrderType = BrokerOrderType.MARKET,
+        quantity: String = "2",
+        limit: String? = null,
+        tif: BrokerTimeInForce = BrokerTimeInForce.DAY
+    ) = BrokerOrderRequest(
+        clientOrderId = id,
+        accountId = "paper-1",
+        instrumentId = "instrument-1",
+        side = side,
+        orderType = type,
+        quantity = d(quantity),
+        limitPrice = limit?.let(::d),
+        currency = "EUR",
+        timeInForce = tif
+    )
+
+    @Test
+    fun capabilitiesExplicitlyGuaranteePaperOnlyAndNoLiveTrading() = runBlocking {
+        val (paper) = broker()
+        val capabilities = paper.capabilities()
+
+        assertTrue(capabilities.paperTrading)
+        assertFalse(capabilities.liveTrading)
+        assertTrue(capabilities.supportsMarketOrders)
+        assertTrue(capabilities.supportsLimitOrders)
+        assertFalse(capabilities.supportsStopOrders)
+        assertTrue(capabilities.supportsFractionalQuantity)
+    }
+
+    @Test
+    fun marketBuyUsesAskPlusConfiguredSlippageAndRecordsFeeAndPosition() = runBlocking {
+        val (paper) = broker()
+        val accepted = paper.submitOrder(order()) as BrokerOrderSubmission.Accepted
+
+        assertEquals(BrokerOrderStatus.FILLED, accepted.order.status)
+        assertEquals(0, accepted.order.filledQuantity.compareTo(d("2")))
+        val execution = paper.listExecutions("paper-1").single()
+        assertEquals(0, execution.price.compareTo(d("100.100")))
+        assertEquals(0, execution.fee.compareTo(d("0.700200")))
+        val snapshot = paper.getAccountSnapshot("paper-1")
+        assertEquals(0, snapshot.balances.single().cash.compareTo(d("9799.099800")))
+        assertEquals(0, snapshot.positions.single().quantity.compareTo(d("2")))
+        assertEquals(0, snapshot.positions.single().averageEntryPrice.compareTo(d("100.100")))
+    }
+
+    @Test
+    fun limitOrderWaitsUntilMarketCrossesAndThenFillsAtImprovedPrice() = runBlocking {
+        val (paper, quotes) = broker(quote(ask = "100"))
+        val accepted = paper.submitOrder(
+            order(type = BrokerOrderType.LIMIT, limit = "99")
+        ) as BrokerOrderSubmission.Accepted
+        assertEquals(BrokerOrderStatus.ACCEPTED, accepted.order.status)
+        assertTrue(paper.listExecutions("paper-1").isEmpty())
+
+        quotes.quote = quote(bid = "97", ask = "98")
+        val processed = paper.processPendingOrders().single()
+        assertEquals(BrokerOrderStatus.FILLED, processed.status)
+        assertEquals(0, paper.listExecutions("paper-1").single().price.compareTo(d("98.098")))
+    }
+
+    @Test
+    fun partialFillRemainsOpenAndCanCompleteOnLaterLiquidity() = runBlocking {
+        val (paper, quotes) = broker(quote(askLiquidity = "1.5"))
+        val accepted = paper.submitOrder(order(tif = BrokerTimeInForce.GOOD_TIL_CANCELLED))
+            as BrokerOrderSubmission.Accepted
+        assertEquals(BrokerOrderStatus.PARTIALLY_FILLED, accepted.order.status)
+        assertEquals(0, accepted.order.filledQuantity.compareTo(d("1.5")))
+
+        quotes.quote = quote(askLiquidity = "0.5")
+        val completed = paper.processPendingOrders().single()
+        assertEquals(BrokerOrderStatus.FILLED, completed.status)
+        assertEquals(0, completed.filledQuantity.compareTo(d("2")))
+        assertEquals(2, paper.listExecutions("paper-1").size)
+    }
+
+    @Test
+    fun immediateOrCancelKeepsPartialFillAndCancelsTheRemainder() = runBlocking {
+        val (paper) = broker(quote(askLiquidity = "1"))
+        val accepted = paper.submitOrder(
+            order(tif = BrokerTimeInForce.IMMEDIATE_OR_CANCEL)
+        ) as BrokerOrderSubmission.Accepted
+
+        assertEquals(BrokerOrderStatus.CANCELLED, accepted.order.status)
+        assertEquals(0, accepted.order.filledQuantity.compareTo(d("1")))
+        assertEquals(1, paper.listExecutions("paper-1").size)
+    }
+
+    @Test
+    fun fillOrKillRejectsWithoutAnyPartialExecutionWhenLiquidityIsInsufficient() = runBlocking {
+        val (paper) = broker(quote(askLiquidity = "1"))
+        val result = paper.submitOrder(order(tif = BrokerTimeInForce.FILL_OR_KILL))
+
+        assertTrue(result is BrokerOrderSubmission.Rejected)
+        assertEquals(BrokerErrorCategory.VALIDATION, (result as BrokerOrderSubmission.Rejected).reason.category)
+        assertTrue(paper.listExecutions("paper-1").isEmpty())
+    }
+
+    @Test
+    fun insufficientCashAndInsufficientPositionAreRejectedWithoutMutation() = runBlocking {
+        val (buyer) = broker(cash = "100")
+        val buy = buyer.submitOrder(order())
+        assertTrue(buy is BrokerOrderSubmission.Rejected)
+        assertEquals(0, buyer.getAccountSnapshot("paper-1").balances.single().cash.compareTo(d("100")))
+
+        val (seller) = broker(positions = listOf(PaperPositionSeed("instrument-1", d("1"), d("80"))))
+        val sell = seller.submitOrder(order(side = BrokerOrderSide.SELL, quantity = "2"))
+        assertTrue(sell is BrokerOrderSubmission.Rejected)
+        assertEquals(0, seller.getAccountSnapshot("paper-1").positions.single().quantity.compareTo(d("1")))
+    }
+
+    @Test
+    fun staleMissingOrClosedMarketQuoteRejectsOrderFailClosed() = runBlocking {
+        val (stale) = broker(quote(observedAt = 100L))
+        assertTrue(stale.submitOrder(order()) is BrokerOrderSubmission.Rejected)
+
+        val (missing) = broker(quote = null)
+        assertTrue(missing.submitOrder(order()) is BrokerOrderSubmission.Rejected)
+
+        val (closed) = broker(quote(open = false))
+        assertTrue(closed.submitOrder(order()) is BrokerOrderSubmission.Rejected)
+    }
+
+    @Test
+    fun repeatedClientOrderIdIsIdempotentAndPayloadConflictIsRejected() = runBlocking {
+        val (paper) = broker()
+        val first = paper.submitOrder(order()) as BrokerOrderSubmission.Accepted
+        val retry = paper.submitOrder(order()) as BrokerOrderSubmission.Accepted
+        assertEquals(first.order, retry.order)
+        assertEquals(1, paper.listExecutions("paper-1").size)
+
+        val conflict = paper.submitOrder(order(quantity = "3")) as BrokerOrderSubmission.Rejected
+        assertEquals(BrokerErrorCategory.IDEMPOTENCY_CONFLICT, conflict.reason.category)
+        assertEquals(1, paper.listExecutions("paper-1").size)
+    }
+
+    @Test
+    fun cancellationIsIdempotentAndDayOrdersExpireAtSessionClose() = runBlocking {
+        val (paper) = broker()
+        val resting = paper.submitOrder(
+            order(type = BrokerOrderType.LIMIT, limit = "90", tif = BrokerTimeInForce.GOOD_TIL_CANCELLED)
+        ) as BrokerOrderSubmission.Accepted
+        val cancelled = paper.cancelOrder(resting.order.brokerOrderId) as BrokerCancellationResult.Cancelled
+        assertEquals(BrokerOrderStatus.CANCELLED, cancelled.order.status)
+        assertEquals(cancelled, paper.cancelOrder(resting.order.brokerOrderId))
+
+        val dayOrder = paper.submitOrder(
+            order(id = "day", type = BrokerOrderType.LIMIT, limit = "90", tif = BrokerTimeInForce.DAY)
+        ) as BrokerOrderSubmission.Accepted
+        val expired = paper.expireDayOrders(5_000L).single()
+        assertEquals(dayOrder.order.brokerOrderId, expired.brokerOrderId)
+        assertEquals(BrokerOrderStatus.EXPIRED, expired.status)
+    }
+
+    @Test
+    fun unsupportedStopAndReplacementAreExplicitlyRejected() = runBlocking {
+        val (paper) = broker()
+        val stop = runCatching {
+            order(type = BrokerOrderType.STOP).copy(stopPrice = d("95"))
+        }
+        assertTrue(stop.isFailure)
+        val result = paper.replaceOrder("missing", d("99")) as BrokerReplaceResult.Rejected
+        assertEquals(BrokerErrorCategory.UNSUPPORTED_OPERATION, result.error.category)
+    }
+
+    @Test
+    fun reconciliationReturnsTheSamePaperAccountSnapshotAndExecutionHistory() = runBlocking {
+        val (paper) = broker()
+        paper.submitOrder(order())
+        val reconciliation = paper.reconcile("paper-1")
+
+        assertTrue(reconciliation.complete)
+        assertEquals("paper-1", reconciliation.accountId)
+        assertEquals(paper.getAccountSnapshot("paper-1"), reconciliation.snapshot)
+        assertEquals(1, paper.listExecutions("paper-1").size)
+    }
+}
