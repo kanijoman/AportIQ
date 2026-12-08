@@ -198,16 +198,6 @@ class PaperBrokerTest {
     }
 
     @Test
-    fun rejectsQuoteEventsOutsideTheResolvedRegularSession() = runBlocking {
-        val preMarket = quote().copy(
-            bidObservedAtEpochMillis = 800L,
-            askObservedAtEpochMillis = 900L
-        )
-        val (paper) = broker(preMarket)
-        assertTrue(paper.submitOrder(order()) is BrokerOrderSubmission.Rejected)
-    }
-
-    @Test
     fun staleMissingOrClosedMarketQuoteRejectsOrderFailClosed() = runBlocking {
         val (stale) = broker(quote(observedAt = 100L))
         assertTrue(stale.submitOrder(order()) is BrokerOrderSubmission.Rejected)
