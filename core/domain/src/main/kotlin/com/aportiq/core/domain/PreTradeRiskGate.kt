@@ -1,6 +1,6 @@
 package com.aportiq.core.domain
 
-import java.util.concurrent.CancellationException
+import kotlinx.coroutines.CancellationException
 
 /**
  * Application boundary for mandatory pre-trade evaluation.
@@ -27,8 +27,8 @@ object PreTradeRiskGate {
      * or policy is unavailable. Such failures must never be interpreted as an
      * approval. Coroutine cancellation is deliberately propagated unchanged.
      */
-    fun evaluateSafely(
-        requestProvider: () -> PreTradeEvaluationRequest?
+    suspend fun evaluateSafely(
+        requestProvider: suspend () -> PreTradeEvaluationRequest?
     ): PreTradeRiskGateResult {
         return try {
             evaluate(requestProvider())
