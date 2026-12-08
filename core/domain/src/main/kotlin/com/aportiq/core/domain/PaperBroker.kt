@@ -16,7 +16,11 @@ data class PaperMarketQuote(
     val sessionClosesAtEpochMillis: Long,
     val bidObservedAtEpochMillis: Long = observedAtEpochMillis,
     val askObservedAtEpochMillis: Long = observedAtEpochMillis,
-    val source: String = "UNSPECIFIED"
+    val source: String = "UNSPECIFIED",
+    val bidPrice: BigDecimal? = null,
+    val askPrice: BigDecimal? = null,
+    val bidAvailableQuantity: BigDecimal? = null,
+    val askAvailableQuantity: BigDecimal? = null
 )
 
 fun interface PaperMarketDataSource {
@@ -112,7 +116,11 @@ private data class PaperQuoteKey(
     val observedAtEpochMillis: Long,
     val bidObservedAtEpochMillis: Long,
     val askObservedAtEpochMillis: Long,
-    val source: String
+    val source: String,
+    val bidPrice: BigDecimal?,
+    val askPrice: BigDecimal?,
+    val bidAvailableQuantity: BigDecimal?,
+    val askAvailableQuantity: BigDecimal?
 )
 
 private class PaperLiquidity(
@@ -216,7 +224,8 @@ class PaperBroker(
                 PaperBrokerQuoteLiquiditySnapshot(
                     key.instrumentId, key.marketId, key.currency, key.observedAtEpochMillis,
                     liquidity.bidRemaining, liquidity.askRemaining,
-                    key.bidObservedAtEpochMillis, key.askObservedAtEpochMillis, key.source
+                    key.bidObservedAtEpochMillis, key.askObservedAtEpochMillis, key.source,
+                    key.bidPrice, key.askPrice, key.bidAvailableQuantity, key.askAvailableQuantity
                 )
             },
             orderSequence = orderSequence,
@@ -278,7 +287,8 @@ class PaperBroker(
         state.quoteLiquidity.forEach { saved ->
             val key = PaperQuoteKey(
                 saved.instrumentId, saved.marketId, saved.currency, saved.observedAtEpochMillis,
-                saved.bidObservedAtEpochMillis, saved.askObservedAtEpochMillis, saved.source
+                saved.bidObservedAtEpochMillis, saved.askObservedAtEpochMillis, saved.source,
+                saved.bidPrice, saved.askPrice, saved.bidAvailableQuantity, saved.askAvailableQuantity
             )
             quoteLiquidity[key] = PaperLiquidity(saved.bidRemaining, saved.askRemaining)
             latestBidQuoteTimestamps[saved.instrumentId] = maxOf(
@@ -652,10 +662,13 @@ class PaperBroker(
         ) {
             return null to BrokerError(BrokerErrorCategory.VALIDATION, "Out-of-order paper bid/ask quote")
         }
+        val key = quoteKey(quote)
         val quoteAdvanced = latest == null || quote.observedAtEpochMillis > latest ||
             latestBid == null || quote.bidObservedAtEpochMillis > latestBid ||
             latestAsk == null || quote.askObservedAtEpochMillis > latestAsk
-        if (quoteAdvanced) {
+        val quoteIdentityChanged = quoteLiquidity.keys.any { it.instrumentId == instrumentId } &&
+            key !in quoteLiquidity
+        if (quoteAdvanced || quoteIdentityChanged) {
             latestQuoteTimestamps[instrumentId] = maxOf(latest ?: 0L, quote.observedAtEpochMillis)
             latestBidQuoteTimestamps[instrumentId] = maxOf(latestBid ?: 0L, quote.bidObservedAtEpochMillis)
             latestAskQuoteTimestamps[instrumentId] = maxOf(latestAsk ?: 0L, quote.askObservedAtEpochMillis)
@@ -676,7 +689,11 @@ class PaperBroker(
         observedAtEpochMillis = quote.observedAtEpochMillis,
         bidObservedAtEpochMillis = quote.bidObservedAtEpochMillis,
         askObservedAtEpochMillis = quote.askObservedAtEpochMillis,
-        source = quote.source
+        source = quote.source,
+        bidPrice = quote.bidPrice.takeUnless { quote.source == "UNSPECIFIED" },
+        askPrice = quote.askPrice.takeUnless { quote.source == "UNSPECIFIED" },
+        bidAvailableQuantity = quote.bidAvailableQuantity.takeUnless { quote.source == "UNSPECIFIED" },
+        askAvailableQuantity = quote.askAvailableQuantity.takeUnless { quote.source == "UNSPECIFIED" }
     )
 
     private fun isMarketable(request: BrokerOrderRequest, quote: PaperMarketQuote): Boolean =
