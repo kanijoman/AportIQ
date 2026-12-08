@@ -110,7 +110,7 @@ class BacktestCorporateActionsTest {
         assertEquals(0, result.endingCash.compareTo(d("802.2")))
 
         assertThrows(IllegalArgumentException::class.java) {
-            BacktestExecutionEngine.run(dataset, request(intents, "USD", emptyList(), 500L))
+            BacktestExecutionEngine.run(dataset, request(intents, "USD", listOf(fillFx), 500L))
         }
         assertThrows(IllegalArgumentException::class.java) {
             BacktestExecutionEngine.run(dataset, request(intents, "USD", listOf(
