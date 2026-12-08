@@ -45,8 +45,9 @@ object PortfolioRiskReportBuilder {
                     val previousInterval = previous.valuationAtEpochMillis -
                         snapshots[index - 2].valuationAtEpochMillis
                     val currentInterval = snapshot.valuationAtEpochMillis - previous.valuationAtEpochMillis
-                    require(currentInterval == previousInterval) {
-                        "Risk history must have a regular valuation cadence before annualizing volatility"
+                    val cadenceTolerance = maxOf(1L, previousInterval / 4L)
+                    require(kotlin.math.abs(currentInterval - previousInterval) <= cadenceTolerance) {
+                        "Risk history cadence varies beyond the permitted 25% scheduling tolerance"
                     }
                 }
             }
