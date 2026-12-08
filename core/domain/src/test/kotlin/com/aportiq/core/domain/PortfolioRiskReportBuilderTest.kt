@@ -331,4 +331,21 @@ class PortfolioRiskReportBuilderTest {
         )
     }
 
+
+    @Test
+    fun usesFlowAdjustedTwrReturnsForRiskMetrics() {
+        val report = PortfolioRiskReportBuilder.calculate(
+            snapshots = listOf(
+                snapshot(0L, "100").copy(externalFlowsBase = BigDecimal.ZERO),
+                snapshot(86_400_000L, "200").copy(externalFlowsBase = d("100")),
+                snapshot(172_800_000L, "200").copy(externalFlowsBase = d("100"))
+            ),
+            classifications = mapOf("instrument-1" to classification()),
+            knowledgeAtEpochMillis = 172_800_000L
+        )
+
+        assertEquals(0, report.metrics.annualizedVolatility.compareTo(BigDecimal.ZERO))
+        assertEquals(0, report.metrics.maximumDrawdown.compareTo(BigDecimal.ZERO))
+    }
+
 }
