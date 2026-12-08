@@ -263,7 +263,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         if (mutableScreenState.value.paperExecutionInProgress) return
         try {
             val minutes = maxQuoteAgeMinutes.trim().toLong()
-            require(minutes in 1L..60L) { "La antigüedad máxima debe estar entre 1 y 60 minutos" }
+            require(minutes in 1L..20L) { "La antigüedad máxima debe estar entre 1 y 20 minutos para cotizaciones retrasadas" }
             val policy = PaperExecutionPolicy(
                 maxQuoteAgeMillis = Math.multiplyExact(minutes, 60_000L),
                 slippageBps = BigDecimal(slippageBps.trim()),
