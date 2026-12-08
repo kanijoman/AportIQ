@@ -193,7 +193,12 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             .getOrDefault("No se pudo leer el estado de sincronización EODHD.")
         mutableScreenState.value = mutableScreenState.value.copy(
             eodhdTokenConfigured = runCatching { !credentialStore.read().isNullOrBlank() }.getOrDefault(false),
-            marketDataStatus = syncStatus
+            marketDataStatus = syncStatus,
+            paperExecutionPolicySummary = "Supuestos paper: antigüedad máxima " +
+                (paperExecutionPolicy.maxQuoteAgeMillis / 60_000L) + " min · slippage " +
+                paperExecutionPolicy.slippageBps + " pb · comisión fija " +
+                paperExecutionPolicy.fixedFee + " + " +
+                paperExecutionPolicy.proportionalFeeRate.multiply(BigDecimal("100")) + "%"
         )
         viewModelScope.launch {
             repository.observePortfolios().collect { portfolios ->
