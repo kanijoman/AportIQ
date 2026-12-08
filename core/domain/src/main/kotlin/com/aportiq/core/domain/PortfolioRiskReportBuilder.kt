@@ -100,6 +100,14 @@ object PortfolioRiskReportBuilder {
                 }
             }
             snapshot.fxDataUsed.forEach { fx ->
+                require(fx.baseCurrency.matches(Regex("[A-Z]{3}")) &&
+                    fx.quoteCurrency.matches(Regex("[A-Z]{3}")) &&
+                    fx.baseCurrency != fx.quoteCurrency &&
+                    fx.rate.signum() > 0 &&
+                    fx.source.isNotBlank() &&
+                    fx.observedAtEpochMillis >= 0L &&
+                    fx.receivedAtEpochMillis >= fx.observedAtEpochMillis
+                ) { "FX observation metadata or receipt chronology is invalid" }
                 require(fx.observedAtEpochMillis <= snapshot.valuationAtEpochMillis &&
                     fx.receivedAtEpochMillis <= snapshot.valuationAtEpochMillis
                 ) { "FX observation was not known at valuation time" }
@@ -111,7 +119,15 @@ object PortfolioRiskReportBuilder {
                 snapshot.positionExposuresBase.map { it.quoteCurrency } +
                     snapshot.cashExposuresBase.map { it.currency }
                 ).filter { it != snapshot.baseCurrency }.toSet()
-            currenciesRequiringFx.forEach { currency ->
+            val nonZeroExposureCurrencies = (
+                snapshot.positionExposuresBase
+                    .filter { it.marketValueBase.signum() != 0 }
+                    .map { it.quoteCurrency } +
+                    snapshot.cashExposuresBase
+                        .filter { it.marketValueBase.signum() != 0 }
+                        .map { it.currency }
+                ).filter { it != snapshot.baseCurrency }.toSet()
+            nonZeroExposureCurrencies.forEach { currency ->
                 require(snapshot.fxDataUsed.any { fx ->
                     val directOrInverse =
                         (fx.baseCurrency == currency && fx.quoteCurrency == snapshot.baseCurrency) ||
