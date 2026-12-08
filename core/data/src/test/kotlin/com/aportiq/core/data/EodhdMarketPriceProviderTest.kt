@@ -4,14 +4,17 @@ import com.aportiq.core.domain.MarketPriceBasis
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class EodhdMarketPriceProviderTest {
     private val target = MarketPriceSyncTarget(
         listingId = "listing-lse",
@@ -30,18 +33,32 @@ class EodhdMarketPriceProviderTest {
         toEpochMillis = Instant.parse("2026-12-06T23:59:59Z").toEpochMilli()
     )
 
+    private val standardExchangeDetails = """
+        {"data":{
+          "Name":"London Exchange",
+          "Code":"LSE",
+          "Timezone":"Europe/London",
+          "TradingHours":{"Open":"08:00:00","Close":"16:30:00","WorkingDays":"Mon,Tue,Wed,Thu,Fri"},
+          "ExchangeHolidays":{}
+        }}
+    """.trimIndent()
+
+    private val dailyBar = """
+        [
+          {"date":"2026-12-04","open":1.0,"high":1.3,"low":0.9,"close":1.2345,
+           "adjusted_close":1.1111,"volume":12345}
+        ]
+    """.trimIndent()
+
     @Test
-    fun mapsRawDailyCloseToListingScopedObservationAndPreservesSessionDate() = runBlocking {
-        var requestedUrl = ""
+    fun mapsRawDailyCloseToListingScopedObservationAtExchangeSessionClose() = runBlocking {
+        val requestedUrls = mutableListOf<String>()
         val receivedAt = Instant.parse("2026-12-06T10:00:00Z").toEpochMilli()
         val provider = EodhdMarketPriceProvider(
             apiToken = "test-token",
             httpGet = { url ->
-                requestedUrl = url
-                """[
-                    {"date":"2026-12-04","open":1.0,"high":1.3,"low":0.9,"close":1.2345,
-                     "adjusted_close":1.1111,"volume":12345}
-                ]"""
+                requestedUrls += url
+                if (url.contains("/api/v2/exchange-details/")) standardExchangeDetails else dailyBar
             },
             nowEpochMillis = { receivedAt }
         )
@@ -57,36 +74,69 @@ class EodhdMarketPriceProviderTest {
         assertEquals(MarketPriceBasis.RAW, observation.basis)
         assertEquals("EODHD", observation.source)
         assertEquals(receivedAt, observation.receivedAtEpochMillis)
-        val expectedSessionBoundary = LocalDate.parse("2026-12-04")
-            .atTime(23, 59, 59, 999_000_000)
+        val expectedSessionClose = LocalDate.parse("2026-12-04")
+            .atTime(LocalTime.parse("16:30:00"))
             .atZone(ZoneId.of("Europe/London"))
             .toInstant().toEpochMilli()
-        assertEquals(expectedSessionBoundary, observation.observedAtEpochMillis)
-        assertTrue(requestedUrl.contains("/api/eod/VOD.LSE?"))
-        assertTrue(requestedUrl.contains("api_token=test-token"))
-        assertTrue(requestedUrl.contains("from=2026-12-01"))
-        assertTrue(requestedUrl.contains("to=2026-12-06"))
-        assertTrue(requestedUrl.contains("period=d"))
-        assertTrue(requestedUrl.contains("fmt=json"))
-        assertFalse(requestedUrl.contains("adjusted_close"))
+        assertEquals(expectedSessionClose, observation.observedAtEpochMillis)
+        assertTrue(requestedUrls.any { it.contains("/api/eod/VOD.LSE?") })
+        assertTrue(requestedUrls.any { it.contains("/api/v2/exchange-details/LSE?") })
+        assertTrue(requestedUrls.all { it.contains("api_token=test-token") })
+        assertTrue(requestedUrls.any { it.contains("from=2026-12-01") })
+        assertTrue(requestedUrls.any { it.contains("to=2026-12-06") })
+        assertTrue(requestedUrls.any { it.contains("period=d") })
+        assertTrue(requestedUrls.any { it.contains("fmt=json") })
+        assertFalse(requestedUrls.any { it.contains("adjusted_close") })
     }
 
     @Test
-    fun emptyProviderResponseIsAnEmptyResult() = runBlocking {
+    fun usesEarlyCloseTimeFromExchangeHolidayCalendar() = runBlocking {
+        val earlyCloseDetails = """
+            {"data":{
+              "Timezone":"Europe/London",
+              "TradingHours":{"Open":"08:00:00","Close":"16:30:00","WorkingDays":"Mon,Tue,Wed,Thu,Fri"},
+              "ExchangeHolidays":{"2026-12-04":{"Holiday":"Special session","Type":"EarlyClose","EarlyClose":"12:30:00"}}
+            }}
+        """.trimIndent()
         val provider = EodhdMarketPriceProvider(
             apiToken = "test-token",
-            httpGet = { "[]" },
+            httpGet = { url ->
+                if (url.contains("/api/v2/exchange-details/")) earlyCloseDetails else dailyBar
+            },
+            nowEpochMillis = { Instant.parse("2026-12-06T10:00:00Z").toEpochMilli() }
+        )
+
+        val observation = provider.fetch(request).single()
+
+        val expectedEarlyClose = LocalDate.parse("2026-12-04")
+            .atTime(LocalTime.parse("12:30:00"))
+            .atZone(ZoneId.of("Europe/London"))
+            .toInstant().toEpochMilli()
+        assertEquals(expectedEarlyClose, observation.observedAtEpochMillis)
+    }
+
+    @Test
+    fun emptyProviderResponseIsAnEmptyResultWithoutExchangeMetadataRequest() = runBlocking {
+        val requestedUrls = mutableListOf<String>()
+        val provider = EodhdMarketPriceProvider(
+            apiToken = "test-token",
+            httpGet = { url -> requestedUrls += url; "[]" },
             nowEpochMillis = { request.toEpochMillis }
         )
 
         assertTrue(provider.fetch(request).isEmpty())
+        assertEquals(1, requestedUrls.size)
+        assertFalse(requestedUrls.any { it.contains("exchange-details") })
     }
 
     @Test
     fun malformedProviderPayloadIsPermanentFailure() = runBlocking {
         val provider = EodhdMarketPriceProvider(
             apiToken = "test-token",
-            httpGet = { """[{"date":"2026-12-04","open":1.0}]""" },
+            httpGet = { url ->
+                if (url.contains("/api/v2/exchange-details/")) standardExchangeDetails
+                else """[{"date":"2026-12-04","open":1.0}]"""
+            },
             nowEpochMillis = { request.toEpochMillis }
         )
 
