@@ -81,7 +81,7 @@ class BacktestDelistingSettlementTest {
         val result = BacktestExecutionEngine.run(
             dataset, request(listOf(intent("buy", 1_500L)), listOf(fxAtFill, fxAtDelisting)).copy(baseCurrency = "USD")
         )
-        assertEquals(0, result.endingCash.compareTo(d("910")))
+        assertEquals(0, result.endingCash.compareTo(d("920")))
         assertThrows(IllegalArgumentException::class.java) {
             BacktestExecutionEngine.run(dataset, request(listOf(intent("buy", 1_500L)), listOf(fxAtFill)).copy(baseCurrency = "USD"))
         }

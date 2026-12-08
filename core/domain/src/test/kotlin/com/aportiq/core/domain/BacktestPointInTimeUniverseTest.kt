@@ -111,7 +111,7 @@ class BacktestPointInTimeUniverseTest {
             universeMembership = listOf(membership(from = 2_500L, available = 2_400L))
         )
         assertThrows(IllegalArgumentException::class.java) {
-            BacktestDatasetIntegrity.canonicalContent(outside)
+            BacktestExecutionEngine.run(outside, request(listOf(intent(generatedAt = 1_500L))))
         }
 
         val overlapping = BacktestDataset(
