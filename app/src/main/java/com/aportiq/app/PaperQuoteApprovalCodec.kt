@@ -12,6 +12,21 @@ import org.json.JSONObject
 object PaperQuoteApprovalCodec {
     const val SCHEMA_VERSION = 1
 
+    fun matchesListingMapping(payload: String?, target: PaperQuoteTarget): Boolean {
+        if (payload.isNullOrBlank()) return false
+        return runCatching {
+            val value = JSONObject(payload)
+            value.getInt("schemaVersion") == SCHEMA_VERSION &&
+                value.getString("listingId") == target.listingId &&
+                value.getString("instrumentId") == target.instrumentId &&
+                value.getString("marketId") == target.mic &&
+                value.getString("providerSymbol") == target.providerSymbol &&
+                value.getString("providerExchange") == target.providerExchange &&
+                value.getString("timezone") == target.timezone &&
+                value.getString("currency") == target.tradingCurrency
+        }.getOrDefault(false)
+    }
+
     fun encode(target: PaperQuoteTarget, quote: PaperMarketQuote, policy: PaperExecutionPolicy) : String {
         require(target.listingId.isNotBlank()) { "Quote approval requires a listing ID" }
         require(target.providerSymbol.isNotBlank() && target.providerExchange == "US" &&
