@@ -14,7 +14,8 @@ object PaperQuoteApprovalCodec {
 
     fun encode(target: PaperQuoteTarget, quote: PaperMarketQuote, policy: PaperExecutionPolicy) : String {
         require(target.listingId.isNotBlank()) { "Quote approval requires a listing ID" }
-        require(target.providerExchange == "US" && target.mic in setOf("XNAS", "XNYS") &&
+        require(target.providerSymbol.isNotBlank() && target.providerExchange == "US" &&
+            target.mic in setOf("XNAS", "XNYS") && target.tradingCurrency == "USD" &&
             target.timezone == "America/New_York"
         ) { "Quote approval requires a supported US listing mapping" }
         require(quote.instrumentId == target.instrumentId && quote.marketId == target.mic &&
