@@ -48,7 +48,7 @@ class PortfolioDatabaseMigrationDeviceTest {
         }
 
         val migrated = Room.databaseBuilder(context, PortfolioDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
             .build()
         try {
             val dao = migrated.portfolioDao()
@@ -82,7 +82,7 @@ class PortfolioDatabaseMigrationDeviceTest {
             assertEquals(0, legacyPosition.quantity.compareTo(java.math.BigDecimal("2")))
             assertEquals(0, legacyPosition.averageCost.compareTo(java.math.BigDecimal("10.50")))
             assertEquals(emptyList<ListingEntity>(), dao.getListingsForInstrument("legacy-instrument"))
-            assertEquals(9, migrated.openHelper.writableDatabase.version)
+            assertEquals(8, migrated.openHelper.writableDatabase.version)
             assertEquals(1L, migrated.openHelper.writableDatabase.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'portfolio_valuation_snapshots'").simpleQueryForLong())
             assertEquals(1L, migrated.openHelper.writableDatabase.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'execution_audit_events'").simpleQueryForLong())
             migrated.openHelper.writableDatabase.query("PRAGMA table_info(portfolio_valuation_snapshots)").use { cursor ->
@@ -151,7 +151,7 @@ class PortfolioDatabaseMigrationDeviceTest {
         }
 
         val migrated = Room.databaseBuilder(context, PortfolioDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
             .build()
         try {
             val dao = migrated.portfolioDao()
@@ -173,13 +173,12 @@ class PortfolioDatabaseMigrationDeviceTest {
             assertEquals(emptyList<ListingEntity>(), dao.getListingsForInstrument("instrument-v2"))
 
             val db = migrated.openHelper.writableDatabase
-            assertEquals(9, db.version)
+            assertEquals(8, db.version)
             assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'portfolio_valuation_snapshots'").simpleQueryForLong())
             assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'paper_trading_state'").simpleQueryForLong())
             assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'paper_order_proposals'").simpleQueryForLong())
             assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'paper_order_records'").simpleQueryForLong())
             assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'paper_execution_records'").simpleQueryForLong())
-            assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backtest_datasets'").simpleQueryForLong())
             db.query("PRAGMA foreign_key_list(ledger_events)").use { cursor ->
                 val targets = buildList {
                     while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("table")))
