@@ -22,6 +22,7 @@ class PortfolioRiskMetricsCalculatorTest {
 
         val expected = kotlin.math.sqrt(0.02 * 252.0)
         assertEquals(2, result.returnSampleCount)
+        assertEquals(252, result.periodsPerYear)
         assertTrue(kotlin.math.abs(result.annualizedVolatility.toDouble() - expected) < 1e-10)
     }
 
