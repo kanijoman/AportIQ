@@ -910,7 +910,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }.ifBlank { "sin comisiones registradas" }
         val operations = report.operationCounts.entries.joinToString("; ") { "${it.key}: ${it.value}" }
             .ifBlank { "sin operaciones" }
-        val operationDetails = report.operations.takeLast(10).joinToString("\\n") { operation ->
+        val operationDetails = report.operations.takeLast(10).joinToString("\n") { operation ->
             val instrument = operation.instrumentId?.let { " · $it" } ?: ""
             val fee = if (operation.fee.signum() > 0) " · comisión ${operation.fee.toPlainString()} ${operation.currency}" else ""
             "${Instant.ofEpochMilli(operation.occurredAtEpochMillis)} · ${operation.type} · ${operation.currency} ${operation.cashAmount.toPlainString()}$instrument$fee"
@@ -923,10 +923,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             append("Flujos netos por divisa original: $flows\n")
             append("Comisiones por divisa original: $fees\n")
             append("Operaciones: $operations\n")
+            append("Detalle reciente (máximo 10):\n$operationDetails\n")
             append(report.riskReport?.let {
                 "Volatilidad anualizada: ${percent(it.metrics.annualizedVolatility)} · Drawdown máximo: ${percent(it.metrics.maximumDrawdown)}"
             } ?: "Riesgo: no disponible (histórico o cobertura insuficientes)")
-            append("\\nBenchmark: no disponible hasta enlazar series de índice verificadas para el periodo")
+            append("\nBenchmark: no disponible hasta enlazar series de índice verificadas para el periodo")
         }
     }
 
