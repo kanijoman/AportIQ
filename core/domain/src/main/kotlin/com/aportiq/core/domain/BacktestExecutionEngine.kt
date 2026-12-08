@@ -272,7 +272,8 @@ data class BacktestRunResult(
     /** Accrued dividend receivables not yet paid into cash at the backtest end. */
     val dividendReceivablesBase: BigDecimal = BigDecimal.ZERO,
     val universeBasis: BacktestUniverseBasis = BacktestUniverseBasis.STATIC_UNVERIFIED,
-    val survivorshipBiasRisk: Boolean = true
+    val survivorshipBiasRisk: Boolean = true,
+    val equityCurve: List<BacktestEquityPoint> = emptyList()
 )
 
 /**
