@@ -94,6 +94,20 @@ data class FxObservation(
     val receivedAtEpochMillis: Long
 )
 
+/** Base-currency market value of one held listing at a valuation instant. */
+data class PositionExposureValue(
+    val instrumentId: String,
+    val listingId: String?,
+    val quoteCurrency: String,
+    val marketValueBase: BigDecimal
+)
+
+/** Base-currency value of cash held in its original currency. */
+data class CashExposureValue(
+    val currency: String,
+    val marketValueBase: BigDecimal
+)
+
 data class PortfolioPerformanceSnapshot(
     val baseCurrency: String,
     val valuationAtEpochMillis: Long,
@@ -113,7 +127,11 @@ data class PortfolioPerformanceSnapshot(
     /** Signed external deposits (+) and withdrawals (-), translated at their event FX timestamps. */
     val externalFlowsBase: BigDecimal,
     val marketDataUsed: List<MarketPriceObservation>,
-    val fxDataUsed: List<FxObservation>
+    val fxDataUsed: List<FxObservation>,
+    /** Complete position-level exposure values, retaining listing identity and quote currency. */
+    val positionExposuresBase: List<PositionExposureValue> = emptyList(),
+    /** Cash exposure split by original currency, already converted to base currency. */
+    val cashExposuresBase: List<CashExposureValue> = emptyList()
 ) {
     /** Security P&L, excluding FX changes on cash balances. */
     val securityPnlBase: BigDecimal get() = realizedPnlBase.add(unrealizedPnlBase)
