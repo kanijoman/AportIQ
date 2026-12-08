@@ -9,5 +9,6 @@ class AportIqApplication : Application() {
         val workManager = WorkManager.getInstance(this)
         EcbFxWorkScheduler(workManager).schedule()
         EodhdMarketPriceWorkScheduler(workManager).schedule()
+        PortfolioRiskSnapshotWorkScheduler(workManager).schedule()
     }
 }
