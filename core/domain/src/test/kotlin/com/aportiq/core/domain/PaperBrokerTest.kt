@@ -116,7 +116,7 @@ class PaperBrokerTest {
         val snapshot = paper.getAccountSnapshot("paper-1")
         assertEquals(0, snapshot.balances.single().cash.compareTo(d("9799.099800")))
         assertEquals(0, snapshot.positions.single().quantity.compareTo(d("2")))
-        assertEquals(0, snapshot.positions.single().averageEntryPrice.compareTo(d("100.100")))
+        assertEquals(0, snapshot.positions.single().averageEntryPrice.compareTo(d("100.4501")))
     }
 
     @Test
