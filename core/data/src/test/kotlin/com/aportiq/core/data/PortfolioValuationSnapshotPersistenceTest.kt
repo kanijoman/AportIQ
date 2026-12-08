@@ -1,9 +1,15 @@
 package com.aportiq.core.data
 
 import android.content.Context
+import com.aportiq.core.domain.CashExposureValue
+import com.aportiq.core.domain.MarketPriceBasis
+import com.aportiq.core.domain.MarketPriceObservation
+import com.aportiq.core.domain.PortfolioPerformanceSnapshot
+import com.aportiq.core.domain.PositionExposureValue
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import java.util.UUID
+import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -45,6 +51,11 @@ class PortfolioValuationSnapshotPersistenceTest {
         val history = snapshots.getHistory("p1")
         assertEquals(listOf("2026-12-08", "2026-12-09"), history.map { it.valuationDateUtc })
         assertEquals("120", history.first().totalEquityBase)
+        val recovered = history.first().toCompleteDomain().performance
+        assertEquals(BigDecimal("80"), recovered.marketValueBase)
+        assertEquals("listing-1", recovered.marketDataUsed.single().listingId)
+        assertEquals(BigDecimal("100"), recovered.marketDataUsed.single().price)
+        assertEquals("instrument-1", recovered.positionExposuresBase.single().instrumentId)
         assertNotNull(snapshots.getForDate("p1", "2026-12-08"))
     }
 
@@ -100,6 +111,27 @@ class PortfolioValuationSnapshotPersistenceTest {
         externalFlowsBase = "15",
         fxSelectionPolicyVersion = "fx-selection-v1",
         provenanceDigest = "a".repeat(64),
-        maxDataAgeMillis = 604_800_000L
+        maxDataAgeMillis = 604_800_000L,
+        performancePayload = PortfolioPerformanceSnapshotCodec.encode(PortfolioPerformanceSnapshot(
+            baseCurrency = "EUR",
+            valuationAtEpochMillis = valuationAt,
+            fxSelectionPolicyVersion = "fx-selection-v1",
+            cashValueBase = BigDecimal("40"),
+            marketValueBase = BigDecimal("80"),
+            totalEquityBase = BigDecimal("120"),
+            openCostBasisBase = BigDecimal("70"),
+            realizedPnlBase = BigDecimal("0"),
+            unrealizedPnlBase = BigDecimal("10"),
+            feesBase = BigDecimal("0"),
+            externalFlowsBase = BigDecimal("15"),
+            marketDataUsed = listOf(MarketPriceObservation(
+                instrumentId = "instrument-1", listingId = "listing-1", currency = "EUR",
+                price = BigDecimal("100"), observedAtEpochMillis = valuationAt - 60_000L,
+                receivedAtEpochMillis = valuationAt - 30_000L, source = "EODHD", basis = MarketPriceBasis.RAW
+            )),
+            fxDataUsed = emptyList(),
+            positionExposuresBase = listOf(PositionExposureValue("instrument-1", "listing-1", "EUR", BigDecimal("80"))),
+            cashExposuresBase = listOf(CashExposureValue("EUR", BigDecimal("40")))
+        ))
     )
 }
