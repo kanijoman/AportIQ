@@ -125,7 +125,7 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
 
                             HorizontalDivider()
                             Text("Paper trading · propuestas supervisadas", style = MaterialTheme.typography.titleMedium)
-                            Text("Simulación local sin conexión a broker real. Toda propuesta requiere aprobación explícita; aprobarla no la envía automáticamente.")
+                            Text("Simulación local sin conexión a broker real. Aprobar una propuesta envía su payload exacto al PaperBroker local.")
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = portfolioViewModel::refreshPaperQuote,
@@ -137,6 +137,12 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                 }
                             }
                             Text(screenState.paperQuoteSummary, style = MaterialTheme.typography.bodySmall)
+                            Text(screenState.paperExecutionPolicySummary, style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(
+                                onClick = portfolioViewModel::processPendingPaperOrders,
+                                enabled = selectedListingId != null && operationAccountId != null &&
+                                    screenState.paperQuoteSummary.startsWith("EODHD delayed")
+                            ) { Text("Procesar órdenes pendientes de este listing") }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 BrokerOrderSide.entries.forEach { side ->
                                     FilterChip(selected = paperSide == side, onClick = { paperSide = side }, label = { Text(side.name) })
@@ -213,19 +219,29 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                         } else {
                                             Text("Decisión: ${proposal.decidedBy ?: "—"} · ${proposal.decidedAtEpochMillis ?: "—"}")
                                             proposal.decisionNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                            if (proposal.status == "APPROVED" && screenState.paperOrders.none { it.proposalId == proposal.id }) {
+                                                OutlinedButton(onClick = { portfolioViewModel.executeApprovedPaperProposal(proposal.id) }) {
+                                                    Text("Reintentar ejecución paper")
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                             Text("Órdenes y ejecuciones persistidas", style = MaterialTheme.typography.titleSmall)
                             screenState.paperOrders.forEach { order ->
-                                Text("Orden ${order.id.take(8)} · ${order.status} · cuenta ${order.brokerAccountId}")
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("Orden ${order.id.take(8)} · ${order.status} · cuenta ${order.brokerAccountId}")
+                                    if (order.status !in setOf("FILLED", "CANCELLED", "REJECTED", "EXPIRED")) {
+                                        TextButton(onClick = { portfolioViewModel.cancelPaperOrder(order.id) }) { Text("Cancelar") }
+                                    }
+                                }
                             }
                             screenState.paperExecutions.forEach { fill ->
                                 Text("Fill ${fill.executionId.take(8)} · ${fill.side} · ${fill.quantity} × ${fill.price} ${fill.currency} · comisión ${fill.fee}")
                             }
                             Text(
-                                "La aprobación queda registrada, pero el envío al motor y la captura de cotizaciones aún no están conectados a esta pantalla.",
+                                "Los fills se persisten en Room y se reflejan en el ledger. Al reiniciar, el estado del simulador se restaura y se reconcilian fills pendientes.",
                                 style = MaterialTheme.typography.bodySmall
                             )
 
