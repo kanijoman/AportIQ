@@ -333,6 +333,9 @@ interface PortfolioDao {
     @Query("SELECT * FROM paper_order_proposals WHERE id = :id LIMIT 1")
     suspend fun getPaperProposal(id: String): PaperOrderProposalEntity?
 
+    @Query("SELECT * FROM paper_order_proposals WHERE portfolioId = :portfolioId ORDER BY createdAtEpochMillis DESC, id")
+    suspend fun getPaperProposalsForPortfolio(portfolioId: String): List<PaperOrderProposalEntity>
+
     @Query("UPDATE paper_order_proposals SET status = :status, decidedAtEpochMillis = :decidedAt, decidedBy = :decidedBy, decisionNote = :note WHERE id = :id AND status = 'PENDING'")
     suspend fun decidePaperProposal(id: String, status: String, decidedAt: Long, decidedBy: String, note: String?): Int
 
@@ -341,6 +344,9 @@ interface PortfolioDao {
 
     @Query("SELECT * FROM paper_order_records WHERE id = :id LIMIT 1")
     suspend fun getPaperOrder(id: String): PaperOrderRecordEntity?
+
+    @Query("SELECT * FROM paper_order_records WHERE portfolioId = :portfolioId ORDER BY createdAtEpochMillis DESC, id")
+    suspend fun getPaperOrdersForPortfolio(portfolioId: String): List<PaperOrderRecordEntity>
 
     @Query("SELECT * FROM paper_order_records WHERE proposalId = :proposalId LIMIT 1")
     suspend fun getPaperOrderForProposal(proposalId: String): PaperOrderRecordEntity?
@@ -356,6 +362,9 @@ interface PortfolioDao {
 
     @Query("SELECT * FROM paper_execution_records WHERE orderId = :orderId ORDER BY executedAtEpochMillis, executionId")
     suspend fun getPaperExecutionsForOrder(orderId: String): List<PaperExecutionRecordEntity>
+
+    @Query("SELECT * FROM paper_execution_records WHERE portfolioId = :portfolioId ORDER BY executedAtEpochMillis DESC, executionId")
+    suspend fun getPaperExecutionsForPortfolio(portfolioId: String): List<PaperExecutionRecordEntity>
 
     @Transaction
     suspend fun appendPaperExecutionAndLedger(
