@@ -38,7 +38,7 @@ class PaperExecutionLedgerMapperTest {
         assertEquals("2", event.quantity)
         assertEquals("10", event.unitPrice)
         assertEquals("1", event.fee)
-        assertEquals("-21", BigDecimal(event.cashAmount).stripTrailingZeros().toPlainString())
+        assertEquals("-21", BigDecimal(event.cashAmount).toString())
         assertEquals(1234L, event.occurredAtEpochMillis)
     }
 
