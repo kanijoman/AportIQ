@@ -104,10 +104,13 @@ private data class PaperQuoteKey(
     val observedAtEpochMillis: Long
 )
 
-private class PaperLiquidity(quote: PaperMarketQuote) {
-    var bidRemaining: BigDecimal = quote.bidAvailableQuantity
-    var askRemaining: BigDecimal = quote.askAvailableQuantity
-    constructor(bidRemaining: BigDecimal, askRemaining: BigDecimal) : this(PaperMarketQuote("", "", "EUR", BigDecimal.ONE, BigDecimal.ONE, bidRemaining, askRemaining, 0L, false, 1L))
+private class PaperLiquidity(
+    bidAvailableQuantity: BigDecimal,
+    askAvailableQuantity: BigDecimal
+) {
+    var bidRemaining: BigDecimal = bidAvailableQuantity
+    var askRemaining: BigDecimal = askAvailableQuantity
+    constructor(quote: PaperMarketQuote) : this(quote.bidAvailableQuantity, quote.askAvailableQuantity)
 }
 
 /**
