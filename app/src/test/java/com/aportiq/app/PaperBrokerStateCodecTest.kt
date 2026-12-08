@@ -14,6 +14,7 @@ import com.aportiq.core.domain.PaperBrokerQuoteLiquiditySnapshot
 import com.aportiq.core.domain.PaperBrokerRequestSnapshot
 import com.aportiq.core.domain.PaperBrokerStateSnapshot
 import java.math.BigDecimal
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -110,6 +111,45 @@ class PaperBrokerStateCodecTest {
         )
         assertEquals(snapshot.requests.single().request, decoded.requests.single().request)
         assertEquals(snapshot.quoteLiquidity, decoded.quoteLiquidity)
+    }
+
+    @Test
+    fun decodesLegacySnapshotWithoutPerSideQuoteTimestamps() {
+        val snapshot = PaperBrokerStateSnapshot(
+            schemaVersion = 1,
+            accounts = emptyList(),
+            requests = emptyList(),
+            orders = emptyList(),
+            executions = emptyList(),
+            orderSessionCloses = emptyMap(),
+            buyReservationPrices = emptyMap(),
+            latestQuoteTimestamps = mapOf("instrument-1" to 110L),
+            quoteLiquidity = listOf(
+                PaperBrokerQuoteLiquiditySnapshot(
+                    "instrument-1", "XNAS", "USD", 110L,
+                    BigDecimal("4"), BigDecimal("5")
+                )
+            ),
+            orderSequence = 0L,
+            executionSequence = 0L
+        )
+        val legacyPayload = JSONObject(PaperBrokerStateCodec.encode(snapshot)).apply {
+            remove("latestBidQuoteTimestamps")
+            remove("latestAskQuoteTimestamps")
+            getJSONArray("quoteLiquidity").getJSONObject(0).apply {
+                remove("bidObservedAtEpochMillis")
+                remove("askObservedAtEpochMillis")
+                remove("source")
+            }
+        }.toString()
+
+        val decoded = PaperBrokerStateCodec.decode(legacyPayload)
+
+        assertEquals(110L, decoded.quoteLiquidity.single().bidObservedAtEpochMillis)
+        assertEquals(110L, decoded.quoteLiquidity.single().askObservedAtEpochMillis)
+        assertEquals("UNSPECIFIED", decoded.quoteLiquidity.single().source)
+        assertEquals(emptyMap<String, Long>(), decoded.latestBidQuoteTimestamps)
+        assertEquals(emptyMap<String, Long>(), decoded.latestAskQuoteTimestamps)
     }
 
     @Test
