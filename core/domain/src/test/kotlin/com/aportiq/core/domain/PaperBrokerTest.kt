@@ -345,6 +345,10 @@ class PaperBrokerTest {
             as BrokerOrderSubmission.Accepted
         assertEquals(BrokerOrderStatus.FILLED, third.order.status)
         assertEquals(2, paper.listExecutions("paper-1").size)
+
+        quotes.quote = quote(askLiquidity = "10", observedAt = 940L)
+        assertTrue(paper.submitOrder(order(id = "out-of-order", quantity = "1"))
+            is BrokerOrderSubmission.Rejected)
     }
 
 }
