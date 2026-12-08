@@ -3,6 +3,7 @@ package com.aportiq.core.data
 import com.aportiq.core.domain.FxRateType
 import java.time.Instant
 import java.time.LocalDate
+import java.util.concurrent.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -251,4 +252,23 @@ class FallbackFxRateProviderTest {
         assertTrue(result.all { it.source == EcbFxProvider.SOURCE_ID })
         assertEquals(0, fallback.calls)
     }
+
+    @Test
+    fun propagatesCancellationInsteadOfWrappingItAsProviderFailure() {
+        val provider = FrankfurterFxProvider(
+            FrankfurterFxTransport { throw CancellationException("cancelled") }
+        )
+
+        try {
+            provider.fetchDailyReferenceRates(
+                setOf("USD"),
+                LocalDate.parse("2026-12-01"),
+                LocalDate.parse("2026-12-02")
+            )
+            throw AssertionError("Expected coroutine cancellation to propagate")
+        } catch (_: CancellationException) {
+            // Cancellation is control flow and must not be reclassified as a provider failure.
+        }
+    }
+
 }
