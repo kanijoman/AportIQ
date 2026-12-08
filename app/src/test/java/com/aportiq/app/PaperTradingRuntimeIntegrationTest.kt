@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -217,6 +218,37 @@ class PaperTradingRuntimeIntegrationTest {
         assertEquals(1, orders.size)
         assertEquals(1, paperRepository.executionsForOrder(orders.single().id).size)
         assertEquals(2, portfolioRepository.ledgerEvents(portfolioId).size)
+    }
+
+    @Test
+    fun runtimeCreatesIndependentSessionsForDifferentBrokerAccounts() = runBlocking {
+        val secondAccountId = portfolioRepository.createManualBrokerAccount(
+            portfolioId,
+            "Second USD paper"
+        ).id
+        portfolioRepository.appendEvent(
+            LedgerEventEntity(
+                id = "second-account-cash",
+                portfolioId = portfolioId,
+                instrumentId = null,
+                type = "DEPOSIT",
+                currency = "USD",
+                quantity = "0",
+                unitPrice = "0",
+                fee = "0",
+                cashAmount = "500",
+                occurredAtEpochMillis = now + 1L,
+                brokerAccountId = secondAccountId,
+                accountAttribution = "ACCOUNT"
+            )
+        )
+        val activeRuntime = runtime()
+
+        val firstSession = activeRuntime.sessionFor(portfolioId, accountId, "USD")
+        val secondSession = activeRuntime.sessionFor(portfolioId, secondAccountId, "USD")
+
+        assertNotSame(firstSession, secondSession)
+        Unit
     }
 
     @Test
