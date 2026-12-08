@@ -7,7 +7,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -31,6 +30,16 @@ class BacktestExperimentPersistenceTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    private suspend fun assertIllegalArgument(block: suspend () -> Unit) {
+        var thrown = false
+        try {
+            block()
+        } catch (_: IllegalArgumentException) {
+            thrown = true
+        }
+        assertTrue(thrown)
     }
 
     private fun record(
@@ -62,27 +71,19 @@ class BacktestExperimentPersistenceTest {
     fun repeatedIdenticalAppendIsIdempotentButChangedPayloadIsRejected() = runBlocking {
         assertTrue(dao.appendImmutable(record()))
         assertFalse(dao.appendImmutable(record()))
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { dao.appendImmutable(record(result = """{"endingCash":"1"}""")) }
-        }
+        assertIllegalArgument { dao.appendImmutable(record(result = """{"endingCash":"1"}""")) }
         assertEquals(1, dao.listForDataset("daily-us", "v4").size)
     }
 
     @Test
     fun rejectsReusingExperimentIdForAnotherDatasetFingerprint() = runBlocking {
         dao.appendImmutable(record())
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { dao.appendImmutable(record(datasetFingerprint = "sha256:changed")) }
-        }
+        assertIllegalArgument { dao.appendImmutable(record(datasetFingerprint = "sha256:changed")) }
     }
 
     @Test
     fun rejectsBlankProvenanceAndPayload() = runBlocking {
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { dao.appendImmutable(record().copy(datasetFingerprint = " ")) }
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { dao.appendImmutable(record().copy(resultPayload = "")) }
-        }
+        assertIllegalArgument { dao.appendImmutable(record().copy(datasetFingerprint = " ")) }
+        assertIllegalArgument { dao.appendImmutable(record().copy(resultPayload = "")) }
     }
 }
