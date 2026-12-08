@@ -189,7 +189,7 @@ class PaperTradingRuntimeIntegrationTest {
         assertEquals(1, paperRepository.executionsForPortfolio(portfolioId).size)
 
         val ledgerBeforeRestart = portfolioRepository.ledgerEvents(portfolioId).map { it.id }.toSet()
-        assertTrue(ledgerBeforeRestart.any { it.startsWith("paper-fill:") })
+        assertTrue(ledgerBeforeRestart.any { it.startsWith("paper-fill-") })
 
         runtime().sessionFor(portfolioId, accountId, "USD")
         val ledgerAfterRestart = portfolioRepository.ledgerEvents(portfolioId).map { it.id }.toSet()
