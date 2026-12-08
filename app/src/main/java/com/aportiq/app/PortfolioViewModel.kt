@@ -168,7 +168,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     private val paperBrokerPersistence = PaperBrokerPersistence(paperTradingRepository)
     private val paperQuoteSource = MutablePaperMarketDataSource()
     private val paperExecutionPolicyStore = PaperExecutionPolicyStore(application)
-    private var lastPaperQuoteListingId: String? = null
+    private var lastPaperQuoteTarget: PaperQuoteTarget? = null
     private val snapshotDao = portfolioDatabase.portfolioValuationSnapshotDao()
     private val marketPriceDatabase = MarketPriceObservationDatabase.get(application)
     private val marketPriceRepository = MarketPriceObservationRepository(marketPriceDatabase.marketPriceObservationDao())
@@ -224,7 +224,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectPortfolio(portfolio: PortfolioEntity?) {
         if (mutableScreenState.value.paperExecutionInProgress) return
-        lastPaperQuoteListingId = null
+        lastPaperQuoteTarget = null
         paperQuoteSource.clearAll()
         mutableScreenState.value = mutableScreenState.value.selectingPortfolio(portfolio)
         if (portfolio == null) return
@@ -343,7 +343,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 val policy = paperExecutionPolicyStore.read()
                     ?: throw IllegalStateException("Guarda primero la política de slippage y comisiones")
-                require(lastPaperQuoteListingId == proposal.listingId &&
+                require(lastPaperQuoteTarget?.listingId == proposal.listingId &&
                     state.paperQuoteListingId == proposal.listingId
                 ) { "Consulta el bid/ask del listing de esta propuesta antes de aprobarla" }
                 val quote = paperQuoteSource.quoteFor(proposal.instrumentId)
@@ -356,7 +356,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     now - quote.bidObservedAtEpochMillis <= policy.maxQuoteAgeMillis &&
                     now - quote.askObservedAtEpochMillis <= policy.maxQuoteAgeMillis
                 ) { "La cotización ha caducado; actualízala antes de aprobar" }
-                val quotePayload = PaperQuoteApprovalCodec.encode(proposal.listingId, quote, policy)
+                val quoteTarget = requireNotNull(lastPaperQuoteTarget) { "Actualiza el mapping y la cotización del listing" }
+                val quotePayload = PaperQuoteApprovalCodec.encode(quoteTarget, quote, policy)
                 paperTradingRepository.approveProposal(
                     proposalId = proposalId,
                     approver = "local-user",
@@ -478,7 +479,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                         checkedAt - quote.bidObservedAtEpochMillis <= policy.maxQuoteAgeMillis &&
                         checkedAt - quote.askObservedAtEpochMillis <= policy.maxQuoteAgeMillis
                     ) { "La cotización de ${item.listing.localSymbol} ha caducado" }
-                    val payload = PaperQuoteApprovalCodec.encode(item.listing.id, quote, policy)
+                    val payload = PaperQuoteApprovalCodec.encode(item.target, quote, policy)
                     val proposalsForListing = prepared.filter { it.listing.id == item.listing.id }
                     require(proposalsForListing.all { it.proposal.approvedQuotePayload == payload }) {
                         "La cotización o la política de costes cambió para ${item.listing.localSymbol}; vuelve a consultarla y aprobarla"
@@ -500,7 +501,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 var accepted = 0
                 var rejected = 0
                 prepared.forEach { item ->
-                    when (session.submitApprovedProposal(item.proposal.id, item.listing.id, item.request)) {
+                    when (session.submitApprovedProposal(item.proposal.id, item.target, item.request)) {
                         is BrokerOrderSubmission.Accepted -> accepted++
                         is BrokerOrderSubmission.Rejected -> rejected++
                     }
@@ -597,10 +598,10 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectInstrument(instrumentId: String?) {
         if (mutableScreenState.value.paperExecutionInProgress) return
-        lastPaperQuoteListingId?.let { previous ->
+        lastPaperQuoteTarget?.listingId?.let { previous ->
             mutableScreenState.value.listings.singleOrNull { it.id == previous }?.let { paperQuoteSource.clear(it.instrumentId) }
         }
-        lastPaperQuoteListingId = null
+        lastPaperQuoteTarget = null
         mutableScreenState.value = mutableScreenState.value.selectingInstrument(instrumentId)
         if (instrumentId == null) return
         viewModelScope.launch {
@@ -667,10 +668,10 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         val state = mutableScreenState.value
         if (state.paperExecutionInProgress) return
         if (listingId != null && state.listings.none { it.id == listingId && it.status == ListingStatus.ACTIVE.name }) return
-        lastPaperQuoteListingId?.let { previous ->
+        lastPaperQuoteTarget?.listingId?.let { previous ->
             state.listings.singleOrNull { it.id == previous }?.let { paperQuoteSource.clear(it.instrumentId) }
         }
-        lastPaperQuoteListingId = null
+        lastPaperQuoteTarget = null
         mutableScreenState.value = state.copy(
             selectedListingId = listingId,
             paperQuoteSummary = if (listingId == null) "Selecciona un listing para consultar su bid/ask." else "Cotización paper todavía no consultada.",
@@ -696,7 +697,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             publishScreenError(IllegalStateException("Configura el token EODHD"), "Configura el token EODHD")
             return
         }
-        lastPaperQuoteListingId = null
+        lastPaperQuoteTarget = null
         paperQuoteSource.clear(listing.instrumentId)
         mutableScreenState.value = state.copy(
             paperQuoteInProgress = true,
@@ -741,10 +742,10 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 if (mutableScreenState.value.selectedListingId == listing.id) {
                     if (quote != null) {
                         paperQuoteSource.update(quote)
-                        lastPaperQuoteListingId = listing.id.takeIf { quote.sessionOpen }
+                        lastPaperQuoteTarget = target.takeIf { quote.sessionOpen }
                     } else {
                         paperQuoteSource.clear(listing.instrumentId)
-                        lastPaperQuoteListingId = null
+                        lastPaperQuoteTarget = null
                     }
                     val summary = quote?.let {
                         "EODHD delayed · bid ${it.bidPrice} (${it.bidAvailableQuantity}) · ask ${it.askPrice} (${it.askAvailableQuantity}) · ${it.currency} · bid ${Instant.ofEpochMilli(it.bidObservedAtEpochMillis)} · ask ${Instant.ofEpochMilli(it.askObservedAtEpochMillis)} · ${if (it.sessionOpen) "sesión abierta" else "sesión cerrada"}"
@@ -759,7 +760,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 throw cancelled
             } catch (failure: Exception) {
                 paperQuoteSource.clear(listing.instrumentId)
-                lastPaperQuoteListingId = null
+                lastPaperQuoteTarget = null
                 if (mutableScreenState.value.selectedListingId == listing.id) {
                     mutableScreenState.value = mutableScreenState.value.copy(
                         paperQuoteSummary = "Cotización no disponible: ${failure.message ?: failure.javaClass.simpleName}",
