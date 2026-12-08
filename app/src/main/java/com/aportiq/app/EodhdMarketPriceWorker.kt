@@ -79,7 +79,7 @@ internal class EodhdMarketPriceSyncStatusStore(context: Context) {
         lastError = preferences.getString(KEY_ERROR, null)
     )
 
-    fun recordSuccess(atEpochMillis: Long, observationCount: Int) {
+    fun recordSuccess(atEpochMillis: Long, observationCount: Int, providerReturnedEmpty: Boolean = false) {
         require(atEpochMillis >= 0L && observationCount >= 0)
         check(
             preferences.edit()
@@ -88,7 +88,7 @@ internal class EodhdMarketPriceSyncStatusStore(context: Context) {
                 .putInt(KEY_COUNT, observationCount)
                 .putString(
                     KEY_OUTCOME,
-                    if (observationCount == 0) EodhdMarketPriceSyncOutcome.EMPTY.name
+                    if (providerReturnedEmpty) EodhdMarketPriceSyncOutcome.EMPTY.name
                     else EodhdMarketPriceSyncOutcome.SUCCEEDED.name
                 )
                 .remove(KEY_ERROR)
@@ -218,7 +218,11 @@ class EodhdMarketPriceWorker(
         return try {
             val from = (now - LOOKBACK_DAYS * MILLIS_PER_DAY).coerceAtLeast(0L)
             val result = syncAction(from, now)
-            syncStatusStore.recordSuccess(now, result.observationCount)
+            syncStatusStore.recordSuccess(
+                now,
+                result.observationCount,
+                providerReturnedEmpty = result.status == MarketPriceSyncStatus.EMPTY
+            )
             Result.success(
                 workDataOf(
                     "observations_saved" to result.observationCount,
