@@ -63,7 +63,7 @@ class EodhdPaperQuoteProviderTest {
     @Test
     fun mapsVerifiedUsBidAskSizesAndEventTimesToPaperQuote() = runBlocking {
         val urls = mutableListOf<String>()
-        val quote = provider(requested = urls).fetch(target)
+        val quote = requireNotNull(provider(requested = urls).fetch(target))
 
         assertEquals("instrument-aapl", quote.instrumentId)
         assertEquals("XNAS", quote.marketId)
@@ -131,7 +131,7 @@ class EodhdPaperQuoteProviderTest {
     @Test
     fun returnsQuoteMarkedClosedOutsideResolvedRegularSession() = runBlocking {
         val closed = window.copy(closesAtEpochMillis = now - 1L)
-        val quote: PaperMarketQuote = provider(session = closed).fetch(target)
+        val quote: PaperMarketQuote = requireNotNull(provider(session = closed).fetch(target))
         assertFalse(quote.sessionOpen)
         assertEquals(closed.closesAtEpochMillis, quote.sessionClosesAtEpochMillis)
     }
