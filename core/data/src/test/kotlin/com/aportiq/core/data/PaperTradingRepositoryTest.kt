@@ -116,6 +116,16 @@ class PaperTradingRepositoryTest {
         } catch (_: IllegalArgumentException) { }
     }
 
+    @Test fun approvedProposalCannotBeSubmittedWithChangedEconomicRequest() = runBlocking {
+        proposal()
+        paper.approveProposal("proposal-1", "operator-1", now + 1, "reviewed")
+        paper.validateApprovedRequest("proposal-1", "request-v1")
+        try {
+            paper.validateApprovedRequest("proposal-1", "request-v2")
+            fail("Approval must be bound to the exact approved request payload")
+        } catch (_: IllegalArgumentException) { }
+    }
+
     @Test fun rejectedProposalCannotPersistOrders() = runBlocking {
         proposal()
         paper.rejectProposal("proposal-1", "operator-1", now + 1, "risk limit")

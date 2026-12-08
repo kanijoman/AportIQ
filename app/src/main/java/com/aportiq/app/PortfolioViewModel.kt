@@ -14,6 +14,10 @@ import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.PaperTradingRepository
+import com.aportiq.core.data.PaperOrderProposalEntity
+import com.aportiq.core.data.PaperOrderRecordEntity
+import com.aportiq.core.data.PaperExecutionRecordEntity
 import com.aportiq.core.data.PortfolioValuationSnapshotProvenance
 import com.aportiq.core.data.EodhdMarketPriceProvider
 import com.aportiq.core.data.EodhdMarketPriceSyncUseCase
@@ -29,6 +33,10 @@ import com.aportiq.core.domain.InstrumentReference
 import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.LedgerType
+import com.aportiq.core.domain.BrokerOrderRequest
+import com.aportiq.core.domain.BrokerOrderSide
+import com.aportiq.core.domain.BrokerOrderType
+import com.aportiq.core.domain.BrokerTimeInForce
 import com.aportiq.core.domain.MarketPriceBasis
 import com.aportiq.core.domain.MarketPriceObservation
 import com.aportiq.core.domain.MarketSessionOverrideType
@@ -84,6 +92,9 @@ data class PortfolioScreenState(
     val marketDataStatus: String = "Configura EODHD para sincronizar precios.",
     val eodhdSyncInProgress: Boolean = false,
     val eodhdTokenConfigured: Boolean = false,
+    val paperProposals: List<PaperOrderProposalEntity> = emptyList(),
+    val paperOrders: List<PaperOrderRecordEntity> = emptyList(),
+    val paperExecutions: List<PaperExecutionRecordEntity> = emptyList(),
     val message: String? = null
 ) {
     fun selectingPortfolio(portfolio: PortfolioEntity?): PortfolioScreenState = copy(
@@ -99,7 +110,10 @@ data class PortfolioScreenState(
         marketValuationSummary = "Sin valoración de mercado disponible para esta cartera.",
         riskReportSummary = "Cargando histórico de riesgo…",
         periodicReportSummary = "Genera un informe para esta cartera.",
-        periodicReportCsv = null
+        periodicReportCsv = null,
+        paperProposals = emptyList(),
+        paperOrders = emptyList(),
+        paperExecutions = emptyList()
     )
 
     fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
@@ -126,6 +140,7 @@ data class RegisterListingRequest(
 class PortfolioViewModel(application: Application) : AndroidViewModel(application) {
     private val portfolioDatabase = PortfolioDatabase.get(application)
     private val repository = PortfolioRepository(portfolioDatabase.portfolioDao())
+    private val paperTradingRepository = PaperTradingRepository(portfolioDatabase.portfolioDao())
     private val snapshotDao = portfolioDatabase.portfolioValuationSnapshotDao()
     private val marketPriceDatabase = MarketPriceObservationDatabase.get(application)
     private val marketPriceRepository = MarketPriceObservationRepository(marketPriceDatabase.marketPriceObservationDao())
@@ -187,11 +202,116 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     transferTargetAccountId = accounts.firstOrNull { it.id != operationId }?.id
                 )
                 refreshLedger(portfolio.id)
+                refreshPaperTrading(portfolio.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 publishScreenError(failure, "No se pudieron cargar las cuentas de la cartera")
             }
+        }
+    }
+
+    fun createPaperProposal(
+        side: BrokerOrderSide,
+        orderType: BrokerOrderType,
+        quantityText: String,
+        limitPriceText: String?
+    ) {
+        val state = mutableScreenState.value
+        val portfolio = state.selectedPortfolio ?: return
+        val accountId = state.operationAccountId ?: return
+        val instrumentId = state.selectedInstrumentId ?: return
+        val listingId = state.selectedListingId ?: return
+        viewModelScope.launch {
+            try {
+                val quantity = BigDecimal(quantityText.trim())
+                val limitPrice = limitPriceText?.trim()?.takeIf { it.isNotBlank() }?.let(::BigDecimal)
+                require(orderType != BrokerOrderType.LIMIT || (limitPrice?.signum() ?: 0) > 0) {
+                    "Una orden LIMIT necesita un precio límite positivo"
+                }
+                require(orderType == BrokerOrderType.LIMIT || limitPrice == null) {
+                    "El precio límite solo aplica a órdenes LIMIT"
+                }
+                val listing = state.listings.single { it.id == listingId }
+                val request = BrokerOrderRequest(
+                    clientOrderId = UUID.randomUUID().toString(),
+                    accountId = accountId,
+                    instrumentId = instrumentId,
+                    side = side,
+                    orderType = orderType,
+                    quantity = quantity,
+                    limitPrice = limitPrice,
+                    currency = listing.tradingCurrency,
+                    timeInForce = BrokerTimeInForce.GOOD_TIL_CANCELLED
+                )
+                paperTradingRepository.proposeOrder(
+                    portfolioId = portfolio.id,
+                    accountId = accountId,
+                    instrumentId = instrumentId,
+                    listingId = listingId,
+                    requestPayload = PaperBrokerStateCodec.encodeRequestPayload(request),
+                    nowEpochMillis = System.currentTimeMillis()
+                )
+                refreshPaperTrading(portfolio.id)
+                publishMessage("Propuesta paper creada; todavía no se ha enviado ninguna orden.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo crear la propuesta paper")
+            }
+        }
+    }
+
+    fun approvePaperProposal(proposalId: String) {
+        val portfolio = mutableScreenState.value.selectedPortfolio ?: return
+        viewModelScope.launch {
+            try {
+                paperTradingRepository.approveProposal(
+                    proposalId = proposalId,
+                    approver = "local-user",
+                    nowEpochMillis = System.currentTimeMillis(),
+                    note = "Aprobación explícita desde AportIQ"
+                )
+                refreshPaperTrading(portfolio.id)
+                publishMessage("Propuesta aprobada. Pendiente de ejecución simulada; no se ha enviado a ningún broker.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo aprobar la propuesta")
+            }
+        }
+    }
+
+    fun rejectPaperProposal(proposalId: String) {
+        val portfolio = mutableScreenState.value.selectedPortfolio ?: return
+        viewModelScope.launch {
+            try {
+                paperTradingRepository.rejectProposal(
+                    proposalId = proposalId,
+                    approver = "local-user",
+                    nowEpochMillis = System.currentTimeMillis(),
+                    note = "Rechazada desde AportIQ"
+                )
+                refreshPaperTrading(portfolio.id)
+                publishMessage("Propuesta rechazada.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo rechazar la propuesta")
+            }
+        }
+    }
+
+    private suspend fun refreshPaperTrading(portfolioId: String) {
+        val proposals = paperTradingRepository.proposalsForPortfolio(portfolioId)
+        val orders = paperTradingRepository.ordersForPortfolio(portfolioId)
+        val executions = paperTradingRepository.executionsForPortfolio(portfolioId)
+        if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) {
+            mutableScreenState.value = mutableScreenState.value.copy(
+                paperProposals = proposals,
+                paperOrders = orders,
+                paperExecutions = executions
+            )
         }
     }
 

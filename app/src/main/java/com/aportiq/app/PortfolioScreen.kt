@@ -15,6 +15,8 @@ import com.aportiq.core.data.BrokerAccountEntity
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.domain.AssetClass
+import com.aportiq.core.domain.BrokerOrderSide
+import com.aportiq.core.domain.BrokerOrderType
 import com.aportiq.core.domain.ListingStatus
 import com.aportiq.core.domain.MarketSessionOverrideType
 import java.math.BigDecimal
@@ -62,6 +64,10 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                 var transferAmount by remember { mutableStateOf("") }
                 var transferPendingCorrection by remember { mutableStateOf<Pair<LedgerEventEntity, LedgerEventEntity>?>(null) }
                 var showCorrectionConfirmation by remember { mutableStateOf(false) }
+                var paperSide by remember { mutableStateOf(BrokerOrderSide.BUY) }
+                var paperOrderType by remember { mutableStateOf(BrokerOrderType.MARKET) }
+                var paperQuantity by remember { mutableStateOf("") }
+                var paperLimitPrice by remember { mutableStateOf("") }
 
                 val selectedInstrumentId = screenState.selectedInstrumentId
                 val selectedListingId = screenState.selectedListingId
@@ -116,6 +122,101 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                 }
                             }
                             Text(screenState.marketDataStatus, style = MaterialTheme.typography.bodySmall)
+
+                            HorizontalDivider()
+                            Text("Paper trading · propuestas supervisadas", style = MaterialTheme.typography.titleMedium)
+                            Text("Simulación local sin conexión a broker real. Toda propuesta requiere aprobación explícita; aprobarla no la envía automáticamente.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                BrokerOrderSide.entries.forEach { side ->
+                                    FilterChip(selected = paperSide == side, onClick = { paperSide = side }, label = { Text(side.name) })
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(BrokerOrderType.MARKET, BrokerOrderType.LIMIT).forEach { type ->
+                                    FilterChip(
+                                        selected = paperOrderType == type,
+                                        onClick = {
+                                            paperOrderType = type
+                                            if (type == BrokerOrderType.MARKET) paperLimitPrice = ""
+                                        },
+                                        label = { Text(type.name) }
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = paperQuantity,
+                                onValueChange = { paperQuantity = it },
+                                label = { Text("Cantidad simulada") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (paperOrderType == BrokerOrderType.LIMIT) {
+                                OutlinedTextField(
+                                    value = paperLimitPrice,
+                                    onValueChange = { paperLimitPrice = it },
+                                    label = { Text("Precio límite en la divisa del listing") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            Text(
+                                screenState.listings.firstOrNull { it.id == selectedListingId }?.let {
+                                    "Instrumento: ${it.localSymbol} · ${it.tradingCurrency}"
+                                } ?: "Selecciona un instrumento y un listing para preparar la propuesta."
+                            )
+                            Button(
+                                onClick = {
+                                    portfolioViewModel.createPaperProposal(
+                                        side = paperSide,
+                                        orderType = paperOrderType,
+                                        quantityText = paperQuantity,
+                                        limitPriceText = paperLimitPrice.takeIf { paperOrderType == BrokerOrderType.LIMIT }
+                                    )
+                                    paperQuantity = ""
+                                    paperLimitPrice = ""
+                                },
+                                enabled = operationAccountId != null && selectedInstrumentId != null &&
+                                    selectedListingId != null &&
+                                    runCatching { BigDecimal(paperQuantity).signum() > 0 }.getOrDefault(false) &&
+                                    (paperOrderType != BrokerOrderType.LIMIT ||
+                                        runCatching { BigDecimal(paperLimitPrice).signum() > 0 }.getOrDefault(false))
+                            ) { Text("Crear propuesta paper") }
+
+                            Text("Cola de propuestas", style = MaterialTheme.typography.titleSmall)
+                            if (screenState.paperProposals.isEmpty()) Text("No hay propuestas para esta cartera.")
+                            screenState.paperProposals.forEach { proposal ->
+                                val request = runCatching {
+                                    PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
+                                }.getOrNull()
+                                Card(Modifier.fillMaxWidth()) {
+                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            request?.let { "${it.side} · ${it.orderType} · ${it.quantity} · ${it.currency}" }
+                                                ?: "Propuesta ${proposal.id.take(8)}"
+                                        )
+                                        Text("Estado: ${proposal.status} · Cuenta: ${proposal.brokerAccountId}")
+                                        Text("Creada: ${proposal.createdAtEpochMillis}")
+                                        if (proposal.status == "PENDING") {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Button(onClick = { portfolioViewModel.approvePaperProposal(proposal.id) }) { Text("Aprobar") }
+                                                OutlinedButton(onClick = { portfolioViewModel.rejectPaperProposal(proposal.id) }) { Text("Rechazar") }
+                                            }
+                                        } else {
+                                            Text("Decisión: ${proposal.decidedBy ?: "—"} · ${proposal.decidedAtEpochMillis ?: "—"}")
+                                            proposal.decisionNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                        }
+                                    }
+                                }
+                            }
+                            Text("Órdenes y ejecuciones persistidas", style = MaterialTheme.typography.titleSmall)
+                            screenState.paperOrders.forEach { order ->
+                                Text("Orden ${order.id.take(8)} · ${order.status} · cuenta ${order.brokerAccountId}")
+                            }
+                            screenState.paperExecutions.forEach { fill ->
+                                Text("Fill ${fill.executionId.take(8)} · ${fill.side} · ${fill.quantity} × ${fill.price} ${fill.currency} · comisión ${fill.fee}")
+                            }
+                            Text(
+                                "La aprobación queda registrada, pero el envío al motor y la captura de cotizaciones aún no están conectados a esta pantalla.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
 
                             Text("Cuentas de la cartera", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(accountName, { accountName = it }, label = { Text("Nueva cuenta manual") }, modifier = Modifier.fillMaxWidth())
