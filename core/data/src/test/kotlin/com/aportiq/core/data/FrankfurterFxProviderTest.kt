@@ -8,6 +8,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class FrankfurterFxProviderTest {
     private class FakeTransport(private val response: String) : FrankfurterFxTransport {
@@ -28,7 +29,7 @@ class FrankfurterFxProviderTest {
         )
         val provider = FrankfurterFxProvider(transport) { receivedAt }
 
-        val result = provider.fetchDailyReferenceRates(
+        val result = fetchRates(provider, 
             setOf("usd", "GBP"),
             LocalDate.parse("2024-01-01"),
             LocalDate.parse("2024-01-04")
@@ -57,7 +58,7 @@ class FrankfurterFxProviderTest {
         val provider = FrankfurterFxProvider(transport) { receivedAt }
 
         try {
-            provider.fetchDailyReferenceRates(
+            fetchRates(provider, 
                 setOf("USD", "GBP"),
                 LocalDate.parse("2024-01-01"),
                 LocalDate.parse("2024-01-04")
@@ -74,7 +75,7 @@ class FrankfurterFxProviderTest {
             FakeTransport("$header\n2024-01-02,EUR,CHF,0.95")
         ) { receivedAt }
         try {
-            unexpected.fetchDailyReferenceRates(
+            fetchRates(unexpected, 
                 setOf("USD"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-04")
             )
             throw AssertionError("Expected unrequested currency rejection")
@@ -86,7 +87,7 @@ class FrankfurterFxProviderTest {
             FakeTransport("$header\n2024-01-06,EUR,USD,1.09")
         ) { receivedAt }
         try {
-            future.fetchDailyReferenceRates(
+            fetchRates(future, 
                 setOf("USD"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-07")
             )
             throw AssertionError("Expected future observation rejection")
@@ -110,7 +111,7 @@ class FrankfurterFxProviderTest {
 
         listOf(beforeStart, afterEnd).forEach { provider ->
             try {
-                provider.fetchDailyReferenceRates(setOf("USD"), start, end)
+                fetchRates(provider, setOf("USD"), start, end)
                 throw AssertionError("Expected observation outside requested date window to fail")
             } catch (_: FrankfurterFxProviderException) {
                 // Expected: the entire provider response must be rejected.
@@ -126,7 +127,7 @@ class FrankfurterFxProviderTest {
             )
         ) { receivedAt }
 
-        val result = provider.fetchDailyReferenceRates(
+        val result = fetchRates(provider, 
             setOf("USD", "GBP"),
             LocalDate.parse("2024-01-02"),
             LocalDate.parse("2024-01-04")
@@ -143,7 +144,7 @@ class FrankfurterFxProviderTest {
         val provider = FrankfurterFxProvider(transport) { receivedAt }
 
         try {
-            provider.fetchDailyReferenceRates(
+            fetchRates(provider, 
                 setOf("EUR"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-04")
             )
             throw AssertionError("Expected EUR base-currency rejection")
@@ -260,7 +261,7 @@ class FallbackFxRateProviderTest {
         )
 
         try {
-            provider.fetchDailyReferenceRates(
+            fetchRates(provider, 
                 setOf("USD"),
                 LocalDate.parse("2026-12-01"),
                 LocalDate.parse("2026-12-02")
@@ -271,4 +272,14 @@ class FallbackFxRateProviderTest {
         }
     }
 
+}
+
+
+private fun fetchRates(
+    provider: DailyFxRateProvider,
+    currencies: Set<String>,
+    startDate: LocalDate,
+    endDate: LocalDate
+) = runBlocking {
+    provider.fetchDailyReferenceRates(currencies, startDate, endDate)
 }
