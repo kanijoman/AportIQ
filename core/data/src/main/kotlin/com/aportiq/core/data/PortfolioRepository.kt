@@ -2,6 +2,8 @@ package com.aportiq.core.data
 
 import com.aportiq.core.domain.InstrumentReference
 import com.aportiq.core.domain.InstrumentReferenceValidator
+import com.aportiq.core.domain.VerifiedAssetClassification
+import com.aportiq.core.domain.VerifiedAssetClassificationValidator
 import com.aportiq.core.domain.LedgerType
 import com.aportiq.core.domain.Listing
 import com.aportiq.core.domain.ProviderInstrumentMapping
@@ -50,6 +52,44 @@ class PortfolioRepository(private val dao: PortfolioDao) {
     }
 
     suspend fun instruments(): List<InstrumentEntity> = dao.getInstruments()
+
+    suspend fun saveAssetClassification(
+        classification: VerifiedAssetClassification
+    ): VerifiedAssetClassification {
+        VerifiedAssetClassificationValidator.validate(classification)
+        require(dao.getInstrument(classification.instrumentId) != null) {
+            "Unknown instrument: ${classification.instrumentId}"
+        }
+        dao.insertVerifiedAssetClassification(
+            AssetClassificationEntity.fromDomain(UUID.randomUUID().toString(), classification)
+        )
+        return classification
+    }
+
+    suspend fun assetClassificationAsOf(
+        instrumentId: String,
+        effectiveAtEpochMillis: Long,
+        knowledgeAtEpochMillis: Long
+    ): VerifiedAssetClassification? {
+        require(instrumentId.isNotBlank()) { "Instrument ID is required" }
+        require(effectiveAtEpochMillis >= 0L && knowledgeAtEpochMillis >= 0L) {
+            "Classification as-of timestamps cannot be negative"
+        }
+        val eligible = dao.getAssetClassificationsForInstrument(instrumentId)
+            .map { it.toDomain() }
+            .filter { it.isKnownAt(knowledgeAtEpochMillis) && it.isEffectiveAt(effectiveAtEpochMillis) }
+        val latestKnowledge = eligible.maxOfOrNull { it.verifiedAtEpochMillis } ?: return null
+        val latest = eligible.filter { it.verifiedAtEpochMillis == latestKnowledge }
+        require(latest.map { it.assetClass }.distinct().size == 1) {
+            "Conflicting verified asset classifications at the requested point in time"
+        }
+        return latest.first()
+    }
+
+    suspend fun assetClassifications(instrumentId: String): List<VerifiedAssetClassification> {
+        require(instrumentId.isNotBlank()) { "Instrument ID is required" }
+        return dao.getAssetClassificationsForInstrument(instrumentId).map { it.toDomain() }
+    }
 
     suspend fun registerListing(listing: Listing): ListingEntity {
         val entity = listing.toEntity()
