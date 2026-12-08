@@ -10,11 +10,12 @@ import java.math.BigDecimal
  */
 object BacktestExperimentPayloadCodec {
     fun encodeRequest(request: BacktestRunRequest): String = buildString {
-        append("aportiq-backtest-request-v2\n")
+        append("aportiq-backtest-request-v3\n")
         append(record("header", listOf(
             request.runId, request.baseCurrency, request.startAtEpochMillis.toString(),
             request.endAtEpochMillis.toString(), decimal(request.initialCash),
-            request.maxValuationPriceAgeMillis.toString(), request.maxValuationFxAgeMillis.toString()
+            request.maxValuationPriceAgeMillis.toString(), request.maxValuationFxAgeMillis.toString(),
+            request.maxCorporateActionFxAgeMillis.toString()
         )))
         request.intents.sortedWith(compareBy({ it.generatedAtEpochMillis }, { it.intentId })).forEach { intent ->
             append(record("intent", listOf(
@@ -40,7 +41,7 @@ object BacktestExperimentPayloadCodec {
     }
 
     fun encodeResult(result: BacktestRunResult): String = buildString {
-        append("aportiq-backtest-result-v3\n")
+        append("aportiq-backtest-result-v4\n")
         append(record("header", listOf(
             result.runId, result.datasetFingerprint, decimal(result.endingCash),
             decimal(result.totalCostsBase), decimal(result.realizedPnlBase),
@@ -66,6 +67,14 @@ object BacktestExperimentPayloadCodec {
                 decimal(valuation.fxRate), decimal(valuation.marketValueBase))))
         }
         result.unfilledIntentIds.sorted().forEach { append(record("unfilled", listOf(it))) }
+        result.corporateActionEffects.sortedWith(compareBy({ it.effectiveAtEpochMillis }, { it.actionId }))
+            .forEach { effect ->
+                append(record("corporate-action", listOf(
+                    effect.actionId, effect.actionType.name, effect.instrumentId, effect.listingId,
+                    effect.currency, effect.effectiveAtEpochMillis.toString(), decimal(effect.affectedQuantity),
+                    effect.splitRatio?.let(::decimal).orEmpty(), decimal(effect.cashAmountBase)
+                )))
+            }
     }
 
     private fun record(tag: String, fields: List<String>): String = buildString {
