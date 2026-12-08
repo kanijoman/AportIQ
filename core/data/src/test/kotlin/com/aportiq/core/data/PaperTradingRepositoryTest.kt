@@ -137,6 +137,42 @@ class PaperTradingRepositoryTest {
         } catch (_: IllegalArgumentException) { }
     }
 
+    @Test fun approvedProposalCanBeReapprovedWhenQuoteOrCostPolicyChangesBeforeSubmission() = runBlocking {
+        proposal()
+        paper.approveProposal("proposal-1", "operator-1", now + 1, approvedQuotePayload = "quote-v1", note = "initial")
+        paper.approveProposal("proposal-1", "operator-1", now + 2, approvedQuotePayload = "quote-v2", note = "fresh quote")
+        paper.validateApprovedQuote("proposal-1", "quote-v2")
+        try {
+            paper.validateApprovedQuote("proposal-1", "quote-v1")
+            fail("Old quote approval must no longer be valid")
+        } catch (_: IllegalArgumentException) { }
+        assertTrue(paper.proposalsForPortfolio(portfolioId).single().decisionNote!!.contains("initial"))
+        assertTrue(paper.proposalsForPortfolio(portfolioId).single().decisionNote!!.contains("fresh quote"))
+    }
+
+    @Test fun migratedApprovalWithoutQuoteCanBeRenewedBeforeAnyOrderExists() = runBlocking {
+        proposal()
+        assertEquals(
+            1,
+            db.portfolioDao().decidePaperProposal(
+                "proposal-1", "APPROVED", now + 1, "operator-1", "legacy approval", null
+            )
+        )
+        paper.approveProposal("proposal-1", "operator-1", now + 2, approvedQuotePayload = "quote-v2", note = "quote renewal")
+        paper.validateApprovedQuote("proposal-1", "quote-v2")
+    }
+
+    @Test fun submittedProposalCannotBeReapprovedAgainstAnotherQuote() = runBlocking {
+        proposal()
+        paper.approveProposal("proposal-1", "operator-1", now + 1, approvedQuotePayload = "quote-v1")
+        paper.persistApprovedOrder("proposal-1", order(), "order-v1", now + 2)
+        try {
+            paper.approveProposal("proposal-1", "operator-1", now + 3, approvedQuotePayload = "quote-v2")
+            fail("A submitted proposal cannot be reapproved against a new quote")
+        } catch (_: IllegalArgumentException) { }
+        paper.validateApprovedQuote("proposal-1", "quote-v1")
+    }
+
     @Test fun approvalCannotBeRecordedWithoutAQuoteSnapshot() = runBlocking {
         proposal()
         try {
