@@ -61,6 +61,7 @@ class UrlConnectionEcbFxTransportTest {
     @Test
     fun cancellationDuringAnActualBlockingHttpReadPreventsPersistenceAfterResponse() = runBlocking {
         val requestEntered = CountDownLatch(1)
+        val clientDisconnected = CountDownLatch(1)
         val releaseResponse = CountDownLatch(1)
         val csv = listOf(
             "FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE",
@@ -71,7 +72,16 @@ class UrlConnectionEcbFxTransportTest {
             try {
                 server.accept().use { socket ->
                     readRequestHeaders(socket)
+                    socket.soTimeout = 1_500
                     requestEntered.countDown()
+                    val clientClosed = try {
+                        socket.getInputStream().read() == -1
+                    } catch (_: java.net.SocketTimeoutException) {
+                        false
+                    } catch (_: java.net.SocketException) {
+                        true
+                    }
+                    if (clientClosed) clientDisconnected.countDown()
                     check(releaseResponse.await(5, TimeUnit.SECONDS))
                     writeResponse(socket, 200, csv)
                 }
@@ -99,10 +109,11 @@ class UrlConnectionEcbFxTransportTest {
 
             assertTrue("The HTTP request did not reach the local server", requestEntered.await(5, TimeUnit.SECONDS))
             syncJob.cancel()
-            assertFalse("The blocking HTTP call unexpectedly completed before a response", syncJob.isCompleted)
+            val disconnected = clientDisconnected.await(1, TimeUnit.SECONDS)
             releaseResponse.countDown()
             syncJob.join()
 
+            assertTrue("Cancellation must close the active HTTP socket before a response arrives", disconnected)
             assertTrue(syncJob.isCancelled)
             assertEquals(0, database.fxObservationDao().count())
         } finally {
@@ -113,7 +124,7 @@ class UrlConnectionEcbFxTransportTest {
         }
     }
 
-    private fun captureProviderFailure(block: () -> Unit): EcbFxProviderException {
+    private suspend fun captureProviderFailure(block: suspend () -> Unit): EcbFxProviderException {
         try {
             block()
         } catch (failure: EcbFxProviderException) {
@@ -122,7 +133,7 @@ class UrlConnectionEcbFxTransportTest {
         throw AssertionError("Expected an HTTP provider failure")
     }
 
-    private fun captureFrankfurterFailure(block: () -> Unit): FrankfurterFxProviderException {
+    private suspend fun captureFrankfurterFailure(block: suspend () -> Unit): FrankfurterFxProviderException {
         try {
             block()
         } catch (failure: FrankfurterFxProviderException) {
@@ -131,7 +142,7 @@ class UrlConnectionEcbFxTransportTest {
         throw AssertionError("Expected a Frankfurter HTTP provider failure")
     }
 
-    private fun withServer(status: Int, body: String, block: (String) -> Unit) {
+    private fun withServer(status: Int, body: String, block: suspend (String) -> Unit) = runBlocking {
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val serverThread = Thread {
             try {

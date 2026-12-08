@@ -3,15 +3,17 @@ package com.aportiq.core.data
 import com.aportiq.core.domain.FxRateType
 import java.time.Instant
 import java.time.LocalDate
+import java.util.concurrent.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class FrankfurterFxProviderTest {
     private class FakeTransport(private val response: String) : FrankfurterFxTransport {
         var requestedUrl: String? = null
-        override fun get(url: String): String {
+        override suspend fun get(url: String): String {
             requestedUrl = url
             return response
         }
@@ -27,7 +29,7 @@ class FrankfurterFxProviderTest {
         )
         val provider = FrankfurterFxProvider(transport) { receivedAt }
 
-        val result = provider.fetchDailyReferenceRates(
+        val result = fetchRates(provider, 
             setOf("usd", "GBP"),
             LocalDate.parse("2024-01-01"),
             LocalDate.parse("2024-01-04")
@@ -56,7 +58,7 @@ class FrankfurterFxProviderTest {
         val provider = FrankfurterFxProvider(transport) { receivedAt }
 
         try {
-            provider.fetchDailyReferenceRates(
+            fetchRates(provider, 
                 setOf("USD", "GBP"),
                 LocalDate.parse("2024-01-01"),
                 LocalDate.parse("2024-01-04")
@@ -73,7 +75,7 @@ class FrankfurterFxProviderTest {
             FakeTransport("$header\n2024-01-02,EUR,CHF,0.95")
         ) { receivedAt }
         try {
-            unexpected.fetchDailyReferenceRates(
+            fetchRates(unexpected, 
                 setOf("USD"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-04")
             )
             throw AssertionError("Expected unrequested currency rejection")
@@ -85,7 +87,7 @@ class FrankfurterFxProviderTest {
             FakeTransport("$header\n2024-01-06,EUR,USD,1.09")
         ) { receivedAt }
         try {
-            future.fetchDailyReferenceRates(
+            fetchRates(future, 
                 setOf("USD"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-07")
             )
             throw AssertionError("Expected future observation rejection")
@@ -109,7 +111,7 @@ class FrankfurterFxProviderTest {
 
         listOf(beforeStart, afterEnd).forEach { provider ->
             try {
-                provider.fetchDailyReferenceRates(setOf("USD"), start, end)
+                fetchRates(provider, setOf("USD"), start, end)
                 throw AssertionError("Expected observation outside requested date window to fail")
             } catch (_: FrankfurterFxProviderException) {
                 // Expected: the entire provider response must be rejected.
@@ -125,7 +127,7 @@ class FrankfurterFxProviderTest {
             )
         ) { receivedAt }
 
-        val result = provider.fetchDailyReferenceRates(
+        val result = fetchRates(provider, 
             setOf("USD", "GBP"),
             LocalDate.parse("2024-01-02"),
             LocalDate.parse("2024-01-04")
@@ -142,7 +144,7 @@ class FrankfurterFxProviderTest {
         val provider = FrankfurterFxProvider(transport) { receivedAt }
 
         try {
-            provider.fetchDailyReferenceRates(
+            fetchRates(provider, 
                 setOf("EUR"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-04")
             )
             throw AssertionError("Expected EUR base-currency rejection")
@@ -175,7 +177,7 @@ class FallbackFxRateProviderTest {
         private val failure: Throwable? = null
     ) : DailyFxRateProvider {
         var calls = 0
-        override fun fetchDailyReferenceRates(
+        override suspend fun fetchDailyReferenceRates(
             currencies: Set<String>,
             startDate: LocalDate,
             endDate: LocalDate
@@ -191,8 +193,7 @@ class FallbackFxRateProviderTest {
         val primary = StubProvider(listOf(ecbObservation))
         val fallback = StubProvider(listOf(fallbackObservation))
 
-        val result = FallbackFxRateProvider(primary, fallback)
-            .fetchDailyReferenceRates(setOf("USD"), start, end)
+        val result = fetchRates(FallbackFxRateProvider(primary, fallback), setOf("USD"), start, end)
 
         assertEquals(listOf(ecbObservation), result)
         assertEquals(1, primary.calls)
@@ -204,8 +205,7 @@ class FallbackFxRateProviderTest {
         val primary = StubProvider(failure = EcbFxProviderException("ECB unavailable", retryable = true))
         val fallback = StubProvider(listOf(fallbackObservation))
 
-        val result = FallbackFxRateProvider(primary, fallback)
-            .fetchDailyReferenceRates(setOf("USD"), start, end)
+        val result = fetchRates(FallbackFxRateProvider(primary, fallback), setOf("USD"), start, end)
 
         assertEquals(listOf(fallbackObservation), result)
         assertEquals(1, primary.calls)
@@ -217,8 +217,7 @@ class FallbackFxRateProviderTest {
         val primary = StubProvider()
         val fallback = StubProvider(listOf(fallbackObservation))
 
-        val result = FallbackFxRateProvider(primary, fallback)
-            .fetchDailyReferenceRates(setOf("USD"), start, end)
+        val result = fetchRates(FallbackFxRateProvider(primary, fallback), setOf("USD"), start, end)
 
         assertEquals(listOf(fallbackObservation), result)
         assertEquals(1, fallback.calls)
@@ -231,8 +230,7 @@ class FallbackFxRateProviderTest {
         val fallback = StubProvider(listOf(fallbackObservation))
 
         try {
-            FallbackFxRateProvider(primary, fallback)
-                .fetchDailyReferenceRates(setOf("USD"), start, end)
+            fetchRates(FallbackFxRateProvider(primary, fallback), setOf("USD"), start, end)
             throw AssertionError("Expected permanent primary failure to propagate")
         } catch (error: EcbFxProviderException) {
             assertEquals(failure, error)
@@ -245,10 +243,38 @@ class FallbackFxRateProviderTest {
         val primary = StubProvider(listOf(ecbObservation))
         val fallback = StubProvider(listOf(fallbackObservation))
 
-        val result = FallbackFxRateProvider(primary, fallback)
-            .fetchDailyReferenceRates(setOf("USD", "GBP"), start, end)
+        val result = fetchRates(FallbackFxRateProvider(primary, fallback), setOf("USD", "GBP"), start, end)
 
         assertTrue(result.all { it.source == EcbFxProvider.SOURCE_ID })
         assertEquals(0, fallback.calls)
     }
+
+    @Test
+    fun propagatesCancellationInsteadOfWrappingItAsProviderFailure() {
+        val provider = FrankfurterFxProvider(
+            FrankfurterFxTransport { throw CancellationException("cancelled") }
+        )
+
+        try {
+            fetchRates(provider, 
+                setOf("USD"),
+                LocalDate.parse("2026-12-01"),
+                LocalDate.parse("2026-12-02")
+            )
+            throw AssertionError("Expected coroutine cancellation to propagate")
+        } catch (_: CancellationException) {
+            // Cancellation is control flow and must not be reclassified as a provider failure.
+        }
+    }
+
+}
+
+
+private fun fetchRates(
+    provider: DailyFxRateProvider,
+    currencies: Set<String>,
+    startDate: LocalDate,
+    endDate: LocalDate
+) = runBlocking {
+    provider.fetchDailyReferenceRates(currencies, startDate, endDate)
 }

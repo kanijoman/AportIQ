@@ -5,11 +5,12 @@ import com.aportiq.core.domain.FxRateType
 import java.io.IOException
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
 import java.util.Locale
 
 /** Common contract for daily reference-rate providers. */
 interface DailyFxRateProvider {
-    fun fetchDailyReferenceRates(
+    suspend fun fetchDailyReferenceRates(
         currencies: Set<String>,
         startDate: LocalDate,
         endDate: LocalDate
@@ -17,7 +18,7 @@ interface DailyFxRateProvider {
 }
 
 fun interface FrankfurterFxTransport {
-    fun get(url: String): String
+    suspend fun get(url: String): String
 }
 
 class FrankfurterFxProviderException(
@@ -36,7 +37,7 @@ class UrlConnectionFrankfurterFxTransport(
         userAgent = "AportIQ/1.0"
     )
 
-    override fun get(url: String): String = try {
+    override suspend fun get(url: String): String = try {
         client.get(url)
     } catch (error: HttpTextTransportException) {
         val message = error.statusCode?.let { status ->
@@ -61,7 +62,7 @@ class FrankfurterFxProvider(
         private const val MAX_CURRENCIES_PER_REQUEST = 25
     }
 
-    override fun fetchDailyReferenceRates(
+    override suspend fun fetchDailyReferenceRates(
         currencies: Set<String>,
         startDate: LocalDate,
         endDate: LocalDate
@@ -82,6 +83,8 @@ class FrankfurterFxProvider(
         val url = "$BASE_URL?base=EUR&quotes=${normalized.joinToString(",")}&from=$startDate&to=$endDate"
         val csv = try {
             transport.get(url)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: FrankfurterFxProviderException) {
             throw error
         } catch (error: Exception) {
@@ -153,7 +156,7 @@ class FallbackFxRateProvider(
     private val primary: DailyFxRateProvider,
     private val fallback: DailyFxRateProvider
 ) : DailyFxRateProvider {
-    override fun fetchDailyReferenceRates(
+    override suspend fun fetchDailyReferenceRates(
         currencies: Set<String>,
         startDate: LocalDate,
         endDate: LocalDate

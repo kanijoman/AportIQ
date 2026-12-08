@@ -132,7 +132,7 @@ class EcbFxSyncWorkerTest {
         var primaryCalls = 0
         var fallbackCalls = 0
         val primary = object : DailyFxRateProvider {
-            override fun fetchDailyReferenceRates(
+            override suspend fun fetchDailyReferenceRates(
                 currencies: Set<String>,
                 startDate: LocalDate,
                 endDate: LocalDate
@@ -142,7 +142,7 @@ class EcbFxSyncWorkerTest {
             }
         }
         val fallback = object : DailyFxRateProvider {
-            override fun fetchDailyReferenceRates(
+            override suspend fun fetchDailyReferenceRates(
                 currencies: Set<String>,
                 startDate: LocalDate,
                 endDate: LocalDate
@@ -180,7 +180,7 @@ class EcbFxSyncWorkerTest {
     fun cancellationDuringProviderFetchIsPropagatedInsteadOfConvertedToAWorkResult() = runBlocking {
         val cancellation = CancellationException("Provider call cancelled")
         val provider = object : DailyFxRateProvider {
-            override fun fetchDailyReferenceRates(
+            override suspend fun fetchDailyReferenceRates(
                 currencies: Set<String>,
                 startDate: LocalDate,
                 endDate: LocalDate

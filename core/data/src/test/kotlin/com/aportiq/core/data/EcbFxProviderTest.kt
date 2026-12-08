@@ -6,6 +6,7 @@ import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class EcbFxProviderTest {
     private class FakeTransport(
@@ -13,7 +14,7 @@ class EcbFxProviderTest {
         private val onGet: (() -> Unit)? = null
     ) : EcbFxTransport {
         var requestedUrl: String? = null
-        override fun get(url: String): String {
+        override suspend fun get(url: String): String {
             requestedUrl = url
             onGet?.invoke()
             return response
@@ -34,7 +35,7 @@ class EcbFxProviderTest {
         val receivedAt = Instant.parse("2024-01-04T10:00:00Z").toEpochMilli()
         val provider = EcbFxProvider(transport) { receivedAt }
 
-        val result = provider.fetchDailyReferenceRates(
+        val result = fetchRates(provider, 
             setOf("usd", "GBP"),
             LocalDate.parse("2024-01-01"),
             LocalDate.parse("2024-01-05")
@@ -64,7 +65,7 @@ class EcbFxProviderTest {
         val transport = FakeTransport(csv) { clock = afterResponse }
         val provider = EcbFxProvider(transport) { clock }
 
-        val observation = provider.fetchDailyReferenceRates(
+        val observation = fetchRates(provider, 
             setOf("USD"),
             LocalDate.parse("2024-01-02"),
             LocalDate.parse("2024-01-02")
@@ -83,12 +84,18 @@ class EcbFxProviderTest {
         val firstReceivedAt = Instant.parse("2024-01-03T10:00:00Z").toEpochMilli()
         val secondReceivedAt = Instant.parse("2024-01-04T10:00:00Z").toEpochMilli()
 
-        val first = EcbFxProvider(FakeTransport(firstCsv)) { firstReceivedAt }
-            .fetchDailyReferenceRates(setOf("USD"), LocalDate.parse("2024-01-02"), LocalDate.parse("2024-01-02"))
-            .single()
-        val second = EcbFxProvider(FakeTransport(secondCsv)) { secondReceivedAt }
-            .fetchDailyReferenceRates(setOf("USD"), LocalDate.parse("2024-01-02"), LocalDate.parse("2024-01-02"))
-            .single()
+        val first = fetchRates(
+            EcbFxProvider(FakeTransport(firstCsv)) { firstReceivedAt },
+            setOf("USD"),
+            LocalDate.parse("2024-01-02"),
+            LocalDate.parse("2024-01-02")
+        ).single()
+        val second = fetchRates(
+            EcbFxProvider(FakeTransport(secondCsv)) { secondReceivedAt },
+            setOf("USD"),
+            LocalDate.parse("2024-01-02"),
+            LocalDate.parse("2024-01-02")
+        ).single()
 
         assertEquals("1.0912", first.rate.toPlainString())
         assertEquals("1.0913", second.rate.toPlainString())
@@ -106,7 +113,7 @@ class EcbFxProviderTest {
         val receivedAt = Instant.parse("2024-01-03T10:00:00Z").toEpochMilli()
         val provider = EcbFxProvider(FakeTransport(csv)) { receivedAt }
 
-        val observation = provider.fetchDailyReferenceRates(
+        val observation = fetchRates(provider, 
             setOf("JPY"),
             LocalDate.parse("2024-01-02"),
             LocalDate.parse("2024-01-02")
@@ -126,7 +133,7 @@ class EcbFxProviderTest {
         val provider = EcbFxProvider(FakeTransport(csv)) { receivedAt }
 
         try {
-            provider.fetchDailyReferenceRates(
+            fetchRates(provider, 
                 setOf("USD"),
                 LocalDate.parse("2024-01-04"),
                 LocalDate.parse("2024-01-04")
@@ -141,7 +148,7 @@ class EcbFxProviderTest {
     fun returnsEmptyForHeaderOnlyResponse() {
         val provider = EcbFxProvider(FakeTransport(header)) { 1_800_000_000_000L }
 
-        val result = provider.fetchDailyReferenceRates(
+        val result = fetchRates(provider, 
             setOf("USD"),
             LocalDate.parse("2024-01-01"),
             LocalDate.parse("2024-01-02")
@@ -159,7 +166,7 @@ class EcbFxProviderTest {
         val provider = EcbFxProvider(FakeTransport(unexpected)) { 1_800_000_000_000L }
 
         try {
-            provider.fetchDailyReferenceRates(
+            fetchRates(provider, 
                 setOf("USD"),
                 LocalDate.parse("2024-01-01"),
                 LocalDate.parse("2024-01-02")
@@ -176,7 +183,7 @@ class EcbFxProviderTest {
         val provider = EcbFxProvider(transport)
 
         try {
-            provider.fetchDailyReferenceRates(
+            fetchRates(provider, 
                 setOf("EUR"),
                 LocalDate.parse("2024-01-01"),
                 LocalDate.parse("2024-01-02")
@@ -187,4 +194,14 @@ class EcbFxProviderTest {
         }
         assertEquals(null, transport.requestedUrl)
     }
+}
+
+
+private fun fetchRates(
+    provider: DailyFxRateProvider,
+    currencies: Set<String>,
+    startDate: LocalDate,
+    endDate: LocalDate
+) = runBlocking {
+    provider.fetchDailyReferenceRates(currencies, startDate, endDate)
 }

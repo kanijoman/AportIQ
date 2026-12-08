@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
  * without making network calls in unit tests.
  */
 fun interface EcbFxTransport {
-    fun get(url: String): String
+    suspend fun get(url: String): String
 }
 
 class EcbFxProviderException(
@@ -34,7 +34,7 @@ class UrlConnectionEcbFxTransport(
         userAgent = "AportIQ/1.0 (personal portfolio analytics)"
     )
 
-    override fun get(url: String): String = try {
+    override suspend fun get(url: String): String = try {
         client.get(url)
     } catch (error: HttpTextTransportException) {
         val message = error.statusCode?.let { status ->
@@ -63,7 +63,7 @@ class EcbFxProvider(
         private const val MAX_CURRENCIES_PER_REQUEST = 25
     }
 
-    override fun fetchDailyReferenceRates(
+    override suspend fun fetchDailyReferenceRates(
         currencies: Set<String>,
         startDate: LocalDate,
         endDate: LocalDate
