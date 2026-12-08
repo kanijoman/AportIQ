@@ -334,6 +334,20 @@ class PaperBroker(
             val account = accountStates[order.accountId] ?: return@forEach
             val quoteResult = validatedQuote(order.instrumentId, order.currency, evaluatedAt)
             val quote = quoteResult.first ?: return@forEach
+            // The latest quote carries the effective close, including any
+            // exchange/operator early-close override known to the market layer.
+            orderSessionCloses[order.brokerOrderId] = quote.sessionClosesAtEpochMillis
+            if (order.timeInForce == BrokerTimeInForce.DAY &&
+                quote.sessionClosesAtEpochMillis <= evaluatedAt
+            ) {
+                val expired = order.copy(
+                    status = BrokerOrderStatus.EXPIRED,
+                    updatedAtEpochMillis = evaluatedAt
+                )
+                orders[order.brokerOrderId] = expired
+                updated += expired
+                return@forEach
+            }
             if (!quote.sessionOpen || quote.sessionClosesAtEpochMillis <= evaluatedAt ||
                 !isMarketable(order.toRequest(), quote)
             ) return@forEach
