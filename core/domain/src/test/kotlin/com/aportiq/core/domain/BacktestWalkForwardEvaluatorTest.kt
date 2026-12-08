@@ -124,7 +124,10 @@ class BacktestWalkForwardEvaluatorTest {
     @Test
     fun summarizesOutOfSampleFoldsWithoutLinkingAcrossTimeGaps() {
         val gapDataset = dataset.copy(
-            manifest = manifest.copy(universeCoverageEndExclusiveEpochMillis = 85L),
+            manifest = manifest.copy(
+                capturedAtEpochMillis = 85L,
+                universeCoverageEndExclusiveEpochMillis = 85L
+            ),
             bars = listOf(
                 BacktestPriceBar("asset", "listing", "EUR", 65L, 65L, d("100"), d("100")),
                 BacktestPriceBar("asset", "listing", "EUR", 80L, 80L, d("100"), d("100"))

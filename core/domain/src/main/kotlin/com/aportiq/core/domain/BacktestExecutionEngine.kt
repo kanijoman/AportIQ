@@ -50,8 +50,9 @@ data class BacktestDatasetManifest(
         }
         if (universeCoverageStartAtEpochMillis != null && universeCoverageEndExclusiveEpochMillis != null) {
             require(universeCoverageStartAtEpochMillis >= 0L &&
-                universeCoverageEndExclusiveEpochMillis > universeCoverageStartAtEpochMillis) {
-                "Universe coverage window is invalid"
+                universeCoverageEndExclusiveEpochMillis > universeCoverageStartAtEpochMillis &&
+                universeCoverageEndExclusiveEpochMillis <= capturedAtEpochMillis) {
+                "Universe coverage window is invalid or extends beyond dataset capture time"
             }
         }
         if (universeBasis == BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP) {
