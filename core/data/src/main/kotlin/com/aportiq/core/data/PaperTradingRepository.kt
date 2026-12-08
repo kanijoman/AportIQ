@@ -68,10 +68,14 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         proposalId: String,
         approver: String,
         nowEpochMillis: Long,
+        approvedQuotePayload: String,
         note: String? = null
     ): PaperOrderProposalEntity {
         require(approver.isNotBlank() && nowEpochMillis >= 0L) { "A named approver and valid timestamp are required" }
-        require(dao.decidePaperProposal(proposalId, "APPROVED", nowEpochMillis, approver.trim(), note) == 1) {
+        require(approvedQuotePayload.isNotBlank()) { "A current quote snapshot is required for approval" }
+        require(dao.decidePaperProposal(
+            proposalId, "APPROVED", nowEpochMillis, approver.trim(), note, approvedQuotePayload
+        ) == 1) {
             "Proposal does not exist or has already been decided"
         }
         return requireNotNull(dao.getPaperProposal(proposalId))
@@ -86,7 +90,7 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         require(approver.isNotBlank() && note.isNotBlank() && nowEpochMillis >= 0L) {
             "A named approver, reason and valid timestamp are required"
         }
-        require(dao.decidePaperProposal(proposalId, "REJECTED", nowEpochMillis, approver.trim(), note.trim()) == 1) {
+        require(dao.decidePaperProposal(proposalId, "REJECTED", nowEpochMillis, approver.trim(), note.trim(), null) == 1) {
             "Proposal does not exist or has already been decided"
         }
         return requireNotNull(dao.getPaperProposal(proposalId))
@@ -99,8 +103,10 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         nowEpochMillis: Long
     ): PaperOrderRecordEntity {
         val proposal = dao.getPaperProposal(proposalId) ?: throw IllegalArgumentException("Unknown proposal")
-        require(proposal.status == "APPROVED" && !proposal.decidedBy.isNullOrBlank()) {
-            "Human approval is required before submitting a paper order"
+        require(proposal.status == "APPROVED" && !proposal.decidedBy.isNullOrBlank() &&
+            !proposal.approvedQuotePayload.isNullOrBlank()
+        ) {
+            "Human approval and an approved quote snapshot are required before submitting a paper order"
         }
         require(encodedOrder.isNotBlank() && nowEpochMillis >= 0L) { "Order payload and timestamp are required" }
         require(order.accountId == proposal.brokerAccountId &&
@@ -143,10 +149,23 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         }
     }
 
+    suspend fun validateApprovedQuote(proposalId: String, currentQuotePayload: String) {
+        require(currentQuotePayload.isNotBlank()) { "Current quote snapshot is required" }
+        val proposal = dao.getPaperProposal(proposalId)
+            ?: throw IllegalArgumentException("Unknown proposal")
+        require(proposal.status == "APPROVED" && !proposal.decidedBy.isNullOrBlank()) {
+            "Human approval is required before quote validation"
+        }
+        require(proposal.approvedQuotePayload == currentQuotePayload) {
+            "Current quote differs from the quote explicitly approved by the user; approval must be renewed"
+        }
+    }
+
     suspend fun submitApprovedProposal(
         proposalId: String,
         broker: BrokerPort,
         request: BrokerOrderRequest,
+        currentQuotePayload: String,
         encodeRequest: (BrokerOrderRequest) -> String,
         encodeOrder: (BrokerOrder) -> String,
         nowEpochMillis: Long
@@ -154,6 +173,7 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         val proposal = dao.getPaperProposal(proposalId)
             ?: throw IllegalArgumentException("Unknown proposal")
         validateApprovedRequest(proposalId, encodeRequest(request))
+        validateApprovedQuote(proposalId, currentQuotePayload)
         require(request.accountId == proposal.brokerAccountId &&
             request.instrumentId == proposal.instrumentId
         ) { "Order request does not match the approved proposal" }
