@@ -562,6 +562,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 require(openOrders.isNotEmpty()) { "No hay órdenes pendientes para esta cuenta" }
                 val proposals = paperTradingRepository.proposalsForPortfolio(portfolio.id).associateBy { it.id }
+                val mappingNow = System.currentTimeMillis()
                 val targets = openOrders.map { order ->
                     val proposal = proposals[order.proposalId]
                         ?: throw IllegalStateException("La orden no tiene propuesta persistida")
@@ -571,7 +572,9 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     val mappings = repository.providerMappingsForListing(listing.id).filter { mapping ->
                         mapping.providerId == "EODHD" &&
                             mapping.status == ProviderMappingStatus.VERIFIED.name &&
-                            mapping.verifiedAtEpochMillis != null
+                            mapping.verifiedAtEpochMillis != null &&
+                            (mapping.validFromEpochMillis?.let { it <= mappingNow } ?: true) &&
+                            (mapping.validToEpochMillis?.let { mappingNow < it } ?: true)
                     }
                     require(mappings.size == 1) { "Cada orden necesita un mapping EODHD verificado" }
                     val mapping = mappings.single()
