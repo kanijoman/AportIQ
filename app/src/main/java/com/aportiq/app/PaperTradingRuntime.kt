@@ -93,6 +93,10 @@ class PaperTradingRuntime(
                 return cached.session
             }
 
+            val linkedPortfolios = portfolioRepository.portfoliosForBrokerAccount(accountId)
+            require(linkedPortfolios.size == 1 && linkedPortfolios.single() == portfolioId) {
+                "Paper broker accounts must be linked to exactly one portfolio until snapshots are portfolio-scoped"
+            }
             val account = portfolioRepository.brokerAccounts(portfolioId)
                 .singleOrNull { it.id == accountId }
                 ?: throw IllegalArgumentException("Broker account is not linked to the selected portfolio")
