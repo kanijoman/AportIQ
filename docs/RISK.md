@@ -159,3 +159,24 @@ Cada `MarketQualityGuardrails` conserva `policyId`, versión positiva, `sourceId
 Cada `MarketQualitySnapshot` declara el proveedor real y `observedAtEpochMillis`. El evaluador rechaza observaciones futuras, sin procedencia, más antiguas que el menor límite de frescura del perfil y de las guardrails globales, y proveedores distintos del permitido por la política. Los valores ausentes, spread negativo, volumen negativo o estado de orden duplicada desconocido siguen bloqueando la evaluación.
 
 La política y las observaciones son entradas inertes de dominio: no hay llamadas a proveedores, broker ni ejecución desde el evaluador. Las capas de aplicación deben resolver y entregar estos datos explícitamente.
+
+
+## IP-25 — métricas de riesgo para reporting
+
+La sección de riesgo del informe se construye con `PortfolioRiskReportCalculator` y combina una serie de valoraciones históricas con exposiciones puntuales en una misma moneda base. El resultado contiene moneda base, periodo, número de retornos, volatilidad anualizada, drawdown máximo/recuperación y concentración por activo, clase y moneda de cotización.
+
+### Volatilidad
+
+Se calcula el retorno simple entre cada par de valoraciones consecutivas y la desviación estándar muestral de esos retornos. La anualización multiplica por la raíz cuadrada de `periodsPerYear` (252 por defecto). Se exigen al menos tres valoraciones, es decir, dos retornos. Cada intervalo de observación cuenta como un periodo; la serie debe tener una cadencia coherente con la frecuencia indicada. No se interpolan datos ausentes.
+
+### Drawdown
+
+El drawdown es la pérdida fraccional desde el máximo histórico observado hasta cada valle. Se devuelve el mayor drawdown, la fecha del máximo, la fecha del valle y la primera fecha posterior en que el patrimonio iguala o supera el máximo. Si no existe caída, las fechas quedan nulas. Si la caída no se ha recuperado al final de la muestra, la fecha y duración de recuperación quedan nulas; no se extrapola.
+
+### Concentración
+
+Las exposiciones se reciben ya convertidas a moneda base y se agregan por identificador de activo, clase canónica verificada y moneda original de cotización. Cada dimensión devuelve importes, pesos y HHI (suma de pesos al cuadrado). Los activos deben ser únicos, las clasificaciones y divisas obligatorias y el total positivo. El efectivo no se añade automáticamente: debe representarse como exposición explícita si se quiere incluir en HHI.
+
+### Límites e interpretación
+
+La capa no calcula precios, posiciones, FX ni historial; tampoco infiere clasificaciones a partir del ticker. El llamador debe proporcionar valoraciones completas y exposiciones coherentes, todas en moneda base. La capa de dominio no persiste el histórico: la aplicación consumidora debe aportar una serie histórica consistente. La volatilidad usa Double para la desviación y raíz cuadrada; las agregaciones monetarias y pesos usan BigDecimal. Estas métricas describen la muestra histórica, no predicen pérdidas futuras ni calculan VaR/CVaR, beta o correlaciones.
