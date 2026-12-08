@@ -62,6 +62,15 @@ object BacktestWalkForwardEvaluator {
         require(dataset.manifest.universeBasis == BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP) {
             "Walk-forward evaluation requires a point-in-time universe dataset"
         }
+        val universeCoverageStart = requireNotNull(dataset.manifest.universeCoverageStartAtEpochMillis)
+        val universeCoverageEnd = requireNotNull(dataset.manifest.universeCoverageEndExclusiveEpochMillis)
+        require(universeCoverageStart <= request.startAtEpochMillis &&
+            universeCoverageEnd > request.endAtEpochMillis) {
+            "Point-in-time universe history must cover train, validation and test windows"
+        }
+        require(dataset.universeMembership.isNotEmpty()) {
+            "Walk-forward evaluation requires non-empty universe membership history"
+        }
         require(benchmark.baseCurrency == request.baseCurrency) {
             "Benchmark and portfolio base currencies must match"
         }
