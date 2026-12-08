@@ -263,5 +263,9 @@ class PaperTradingRuntimeIntegrationTest {
         } catch (_: IllegalArgumentException) {
             // Expected: manual ledger mutation is not silently imported into a live paper session.
         }
+
+        // With no orders or fills, no durable simulator state should freeze
+        // the account seed. A fresh process can safely rebuild from the ledger.
+        runtime().sessionFor(portfolioId, accountId, "USD")
     }
 }
