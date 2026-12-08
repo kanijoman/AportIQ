@@ -1,0 +1,58 @@
+package com.aportiq.app
+
+import androidx.test.core.app.ApplicationProvider
+import android.content.Context
+import com.aportiq.core.domain.PaperExecutionPolicy
+import java.math.BigDecimal
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class PaperExecutionPolicyStoreTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val preferences = context.getSharedPreferences("paper-policy-test", Context.MODE_PRIVATE)
+
+    @Test
+    fun persistsAndRestoresExactFeeAndSlippageAssumptions() {
+        preferences.edit().clear().commit()
+        val store = PaperExecutionPolicyStore(preferences)
+        val policy = PaperExecutionPolicy(
+            maxQuoteAgeMillis = 900_000L,
+            slippageBps = BigDecimal("12.5"),
+            fixedFee = BigDecimal("0.75"),
+            proportionalFeeRate = BigDecimal("0.0015")
+        )
+
+        store.save(policy)
+
+        val restored = requireNotNull(store.read())
+        assertEquals(policy.maxQuoteAgeMillis, restored.maxQuoteAgeMillis)
+        assertEquals(0, policy.slippageBps.compareTo(restored.slippageBps))
+        assertEquals(0, policy.fixedFee.compareTo(restored.fixedFee))
+        assertEquals(0, policy.proportionalFeeRate.compareTo(restored.proportionalFeeRate))
+    }
+
+    @Test
+    fun noPolicyIsReturnedUntilEveryCostAssumptionHasBeenSaved() {
+        preferences.edit().clear().commit()
+        assertNull(PaperExecutionPolicyStore(preferences).read())
+    }
+
+    @Test
+    fun rejectsNegativeFeesAndUnboundedSlippage() {
+        val store = PaperExecutionPolicyStore(preferences)
+        assertThrows(IllegalArgumentException::class.java) {
+            store.save(PaperExecutionPolicy(60_000L, BigDecimal("10000"), BigDecimal.ZERO, BigDecimal.ZERO))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            store.save(PaperExecutionPolicy(60_000L, BigDecimal.ZERO, BigDecimal("-0.01"), BigDecimal.ZERO))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            store.save(PaperExecutionPolicy(60_000L, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal("1.01")))
+        }
+    }
+}
