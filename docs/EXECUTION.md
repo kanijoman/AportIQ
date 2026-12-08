@@ -33,7 +33,11 @@ Mostrar cartera, instrumento, lado, cantidad, tipo, límite, precio observado, c
 - Las órdenes BUY LIMIT abiertas reservan buying power; las SELL abiertas reservan cantidad disponible. Cancelación/expiración libera la reserva.
 - La clave `clientOrderId` es idempotente por cuenta. El estado de cuenta, las ejecuciones y la reconciliación se calculan con `BigDecimal`.
 
-**Límite importante:** esta primera entrega mantiene cuentas, órdenes y ejecuciones en memoria del proceso. No persiste estado tras reinicio y todavía no integra la cola de propuestas/aprobación ni la UI. Es un motor de simulación de dominio para validar fills y supuestos; no se debe presentar aún como paper trading persistente listo para uso continuo. La integración Room/UI y la aprobación pertenecen a los siguientes tramos de IP-20/IP-17.
+**Evolución tras PR #182/#183:** Room v6 almacena snapshots versionados del estado del simulador, propuestas, órdenes y ejecuciones. Los fills se convierten en eventos del ledger dentro de la misma transacción de Room; las repeticiones exactas son idempotentes y las colisiones económicas se rechazan. El snapshot incluye saldos, posiciones, órdenes, requests idempotentes, fills, reservas, expiraciones y liquidez consumida.
+
+PR #184 añade un codec JSON lossless (decimales como texto), helpers de guardado/restauración y una sesión que coordina propuestas aprobadas, ejecución paper, snapshot durable y sincronización de fills con ledger. También incorpora una pantalla de propuestas MARKET/LIMIT con aprobación/rechazo y consulta de órdenes/fills.
+
+**Límites actuales de la aplicación:** la pantalla todavía no instancia ni restaura automáticamente la sesión, ni le proporciona una cotización bid/ask con liquidez. El proveedor EOD actual solo entrega cierres; no se inventan spreads ni volumen ejecutable. Por ello, desde la UI se pueden crear y decidir propuestas, pero aún no ejecutar órdenes simuladas. El helper de sesión expone el camino seguro para la futura integración. IP-20 sigue abierta hasta cablear el ciclo de vida, incorporar una fuente local de cotizaciones verificable, probar el replay y validar el recorrido completo en Android.
 
 ## Paper broker
 
