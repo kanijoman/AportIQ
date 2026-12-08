@@ -9,6 +9,7 @@ import com.aportiq.core.domain.BrokerOrderSide
 import com.aportiq.core.domain.BrokerOrderStatus
 import com.aportiq.core.domain.BrokerOrderType
 import com.aportiq.core.domain.BrokerTimeInForce
+import com.aportiq.core.domain.ExecutionAuditEventType
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -134,4 +135,41 @@ class PaperTradingRepositoryTest {
             fail("Rejected proposal must not produce an order")
         } catch (_: IllegalArgumentException) { }
     }
+    @Test fun paperProposalApprovalAndFillAreRecordedWithOneCorrelationId() = runBlocking {
+        proposal()
+        paper.approveProposal("proposal-1", "operator-1", now + 1, "reviewed")
+        paper.persistApprovedOrder("proposal-1", order(), "order-v1", now + 2)
+        paper.recordExecution("paper-order-1", fill())
+
+        val events = ExecutionAuditRepository(db.portfolioDao())
+            .eventsForCorrelation("proposal-1")
+
+        assertEquals(
+            listOf(
+                ExecutionAuditEventType.PROPOSAL_CREATED,
+                ExecutionAuditEventType.PROPOSAL_APPROVED,
+                ExecutionAuditEventType.FILL_RECORDED
+            ),
+            events.map { it.eventType }
+        )
+        assertEquals(listOf(1L, 2L, 3L), events.map { it.sequenceNumber })
+        assertEquals("paper-order-1", events.last().orderId)
+        assertEquals("execution-1", events.last().executionId)
+    }
+
+    @Test fun rejectedProposalRetainsItsRejectionInAuditHistory() = runBlocking {
+        proposal()
+        paper.rejectProposal("proposal-1", "operator-1", now + 1, "risk limit")
+
+        val events = ExecutionAuditRepository(db.portfolioDao())
+            .eventsForCorrelation("proposal-1")
+
+        assertEquals(
+            listOf(ExecutionAuditEventType.PROPOSAL_CREATED, ExecutionAuditEventType.PROPOSAL_REJECTED),
+            events.map { it.eventType }
+        )
+        assertEquals(listOf("HUMAN_REJECTION"), events.last().reasonCodes)
+        assertEquals("REJECTED", events.last().outcome.name)
+    }
+
 }
