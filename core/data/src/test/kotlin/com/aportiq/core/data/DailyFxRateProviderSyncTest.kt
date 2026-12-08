@@ -75,7 +75,7 @@ class DailyFxRateProviderSyncTest {
     ) : DailyFxRateProvider {
         var calls = 0
 
-        override fun fetchDailyReferenceRates(
+        override suspend fun fetchDailyReferenceRates(
             currencies: Set<String>,
             startDate: LocalDate,
             endDate: LocalDate
