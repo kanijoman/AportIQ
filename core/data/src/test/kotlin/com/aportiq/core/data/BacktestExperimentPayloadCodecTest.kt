@@ -45,7 +45,7 @@ class BacktestExperimentPayloadCodecTest {
         )
 
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v2\\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v2\n"))
         assertEquals(true, encoded.contains("position"))
         assertEquals(true, encoded.contains("12.5"))
         assertEquals(true, encoded.contains("302.5"))
