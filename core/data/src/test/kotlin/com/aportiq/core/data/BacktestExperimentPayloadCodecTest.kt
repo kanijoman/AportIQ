@@ -38,6 +38,7 @@ class BacktestExperimentPayloadCodecTest {
         )
         assertEquals(true, encoded.startsWith("aportiq-backtest-request-v4\n"))
         assertEquals(true, encoded.contains("86400000"))
+        assertEquals(true, encoded.contains("true"))
     }
 
     @Test fun resultEncodingPersistsRealizedPnlAndOpenPositionCostBasis() {
