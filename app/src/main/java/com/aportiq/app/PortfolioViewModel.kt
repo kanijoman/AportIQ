@@ -412,8 +412,12 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     val target: PaperQuoteTarget
                 )
 
+                val existingOrderProposalIds = paperTradingRepository.ordersForPortfolio(portfolio.id)
+                    .map { it.proposalId }
+                    .toSet()
                 val approved = paperTradingRepository.proposalsForPortfolio(portfolio.id).filter {
-                    it.brokerAccountId == accountId && it.status == "APPROVED"
+                    it.brokerAccountId == accountId && it.status == "APPROVED" &&
+                        it.id !in existingOrderProposalIds
                 }
                 require(approved.isNotEmpty()) { "No hay propuestas aprobadas para la cuenta seleccionada" }
 
