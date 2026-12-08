@@ -1,6 +1,7 @@
 package com.aportiq.app
 
 import android.content.Context
+import android.app.Application
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.aportiq.core.data.FxObservationDatabase
@@ -22,8 +23,12 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+class PortfolioRiskSnapshotTestApplication : Application()
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = PortfolioRiskSnapshotTestApplication::class)
 class PortfolioRiskSnapshotCaptureTest {
     private val valuationAt = 1_796_702_400_000L
     private lateinit var portfolioDb: PortfolioDatabase
