@@ -6,6 +6,7 @@ import com.aportiq.core.data.MarketPriceObservationRepository
 import com.aportiq.core.data.PortfolioDao
 import com.aportiq.core.data.PortfolioValuationSnapshotDao
 import com.aportiq.core.data.PortfolioValuationSnapshotEntity
+import com.aportiq.core.data.PortfolioValuationSnapshotProvenance
 import com.aportiq.core.data.PortfolioPerformanceSnapshotCodec
 import com.aportiq.core.domain.AccountAttribution
 import com.aportiq.core.domain.FxRateSelectionPolicy
@@ -14,7 +15,6 @@ import com.aportiq.core.domain.LedgerType
 import com.aportiq.core.domain.PortfolioPerformanceCalculator
 import com.aportiq.core.domain.PortfolioValuationSnapshotValidator
 import java.math.BigDecimal
-import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
@@ -76,7 +76,9 @@ class PortfolioRiskSnapshotCapture(
                     fxSelectionPolicy = FxRateSelectionPolicy.DEFAULT
                 )
                 val payload = PortfolioPerformanceSnapshotCodec.encode(performance)
-                val digest = provenanceDigest(portfolio.id, ledgerRows, payload)
+                val digest = PortfolioValuationSnapshotProvenance.digest(
+                    portfolio.id, valuationAt, ledgerRows, payload
+                )
                 val metadata = com.aportiq.core.domain.PortfolioValuationSnapshot(
                     portfolioId = portfolio.id,
                     valuationDateUtc = dateUtc,
@@ -120,27 +122,7 @@ class PortfolioRiskSnapshotCapture(
         return SnapshotCaptureResult(captured, alreadyCaptured, incomplete)
     }
 
-    private fun provenanceDigest(
-        portfolioId: String,
-        events: List<LedgerEventEntity>,
-        performancePayload: String
-    ): String {
-        val ledger = events.sortedWith(compareBy<LedgerEventEntity> { it.occurredAtEpochMillis }.thenBy { it.id })
-            .joinToString("\n") { event ->
-                listOf(
-                    event.id, event.type, event.currency, event.quantity, event.unitPrice,
-                    event.fee, event.cashAmount, event.occurredAtEpochMillis.toString(),
-                    event.instrumentId.orEmpty(), event.listingId.orEmpty(),
-                    event.brokerAccountId.orEmpty(), event.accountAttribution,
-                    event.reversesEventId.orEmpty(), event.transferId.orEmpty(),
-                    event.reversesTransferId.orEmpty()
-                ).joinToString("|")
-            }
-        val source = "$portfolioId\n$ledger\n$performancePayload"
-        return MessageDigest.getInstance("SHA-256")
-            .digest(source.toByteArray(Charsets.UTF_8))
-            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
-    }
+
 }
 
 private fun LedgerEventEntity.toDomain() = LedgerEvent(
