@@ -4,6 +4,7 @@ import com.aportiq.core.data.FxObservationRepository
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.MarketPriceObservationRepository
 import com.aportiq.core.data.PortfolioDao
+import com.aportiq.core.data.PortfolioRepository
 import com.aportiq.core.data.PortfolioValuationSnapshotDao
 import com.aportiq.core.data.PortfolioValuationSnapshotEntity
 import com.aportiq.core.data.PortfolioValuationSnapshotProvenance
@@ -40,6 +41,8 @@ class PortfolioRiskSnapshotCapture(
     private val fxObservations: FxObservationRepository,
     private val now: () -> Long = System::currentTimeMillis
 ) {
+    private val portfolioRepository = PortfolioRepository(portfolios)
+
     companion object {
         const val MAX_DATA_AGE_MILLIS = 7L * 24L * 60L * 60L * 1000L
     }
@@ -75,6 +78,17 @@ class PortfolioRiskSnapshotCapture(
                     maxDataAgeMillis = MAX_DATA_AGE_MILLIS,
                     fxSelectionPolicy = FxRateSelectionPolicy.DEFAULT
                 )
+                performance.positionExposuresBase.map { it.instrumentId }.distinct().forEach { instrumentId ->
+                    requireNotNull(
+                        portfolioRepository.assetClassificationAsOf(
+                            instrumentId = instrumentId,
+                            effectiveAtEpochMillis = valuationAt,
+                            knowledgeAtEpochMillis = valuationAt
+                        )
+                    ) {
+                        "Missing verified point-in-time asset classification for " + instrumentId
+                    }
+                }
                 val payload = PortfolioPerformanceSnapshotCodec.encode(performance)
                 val digest = PortfolioValuationSnapshotProvenance.digest(
                     portfolio.id, valuationAt, ledgerRows, payload
