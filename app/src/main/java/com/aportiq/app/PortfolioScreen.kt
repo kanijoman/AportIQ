@@ -293,15 +293,39 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                 Text(if (screenState.paperExecutionInProgress) "Ejecutando paper…" else "Ejecutar propuestas aprobadas")
                             }
                             Text(screenState.paperExecutionSummary, style = MaterialTheme.typography.bodySmall)
+                            Button(
+                                onClick = portfolioViewModel::processPendingPaperOrders,
+                                enabled = screenState.paperPolicyConfigured &&
+                                    screenState.eodhdTokenConfigured &&
+                                    !screenState.paperExecutionInProgress &&
+                                    operationAccountId != null &&
+                                    screenState.paperOrders.any {
+                                        it.brokerAccountId == operationAccountId &&
+                                            it.status in setOf("ACCEPTED", "PARTIALLY_FILLED")
+                                    }
+                            ) { Text("Actualizar cotizaciones y procesar pendientes") }
                             Text("Órdenes y ejecuciones persistidas", style = MaterialTheme.typography.titleSmall)
                             screenState.paperOrders.forEach { order ->
-                                Text("Orden ${order.id.take(8)} · ${order.status} · cuenta ${order.brokerAccountId}")
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Orden ${order.id.take(8)} · ${order.status} · cuenta ${order.brokerAccountId}")
+                                    if (order.brokerAccountId == operationAccountId &&
+                                        order.status in setOf("ACCEPTED", "PARTIALLY_FILLED")
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { portfolioViewModel.cancelPaperOrder(order.id) },
+                                            enabled = !screenState.paperExecutionInProgress
+                                        ) { Text("Cancelar") }
+                                    }
+                                }
                             }
                             screenState.paperExecutions.forEach { fill ->
                                 Text("Fill ${fill.executionId.take(8)} · ${fill.side} · ${fill.quantity} × ${fill.price} ${fill.currency} · comisión ${fill.fee}")
                             }
                             Text(
-                                "La aprobación queda registrada, pero el envío al motor y la captura de cotizaciones aún no están conectados a esta pantalla.",
+                                "Solo se ejecutan propuestas aprobadas con la misma cotización y política de costes; los límites pendientes requieren actualizar cotizaciones antes de procesarse.",
                                 style = MaterialTheme.typography.bodySmall
                             )
 
