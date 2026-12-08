@@ -72,7 +72,7 @@ class PortfolioRiskReportBuilderTest {
         assertEquals("EUR", report.baseCurrency)
         assertEquals(2, report.metrics.returnSampleCount)
         assertEquals(172_800_000L, report.metrics.periodEndEpochMillis)
-        assertEquals(listOf("listing:listing-1", "cash:EUR"), report.concentration.byAsset.map { it.id })
+        assertEquals(listOf("instrument:instrument-1", "cash:EUR"), report.concentration.byAsset.map { it.id })
         assertEquals(setOf("EQUITY", "CASH"), report.concentration.byAssetClass.map { it.id }.toSet())
         assertEquals(setOf("USD", "EUR"), report.concentration.byQuoteCurrency.map { it.id }.toSet())
         assertEquals(0, report.concentration.totalExposureBase.compareTo(d("99")))
