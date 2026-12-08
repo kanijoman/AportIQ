@@ -82,7 +82,7 @@ class BacktestExperimentPayloadCodecTest {
                     currency = "EUR",
                     effectiveAtEpochMillis = 3000L,
                     affectedQuantity = BigDecimal("4"),
-                    cashAmountBase = BigDecimal("4"),
+                    dividendReceivableBase = BigDecimal("4"),
                     payableAtEpochMillis = 5000L
                 )
             )

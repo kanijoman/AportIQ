@@ -73,7 +73,7 @@ object BacktestExperimentPayloadCodec {
                 append(record("corporate-action", listOf(
                     effect.actionId, effect.actionType.name, effect.instrumentId, effect.listingId,
                     effect.currency, effect.effectiveAtEpochMillis.toString(), decimal(effect.affectedQuantity),
-                    effect.splitRatio?.let(::decimal).orEmpty(), decimal(effect.cashAmountBase),
+                    effect.splitRatio?.let(::decimal).orEmpty(), decimal(effect.dividendReceivableBase),
                     effect.payableAtEpochMillis?.toString().orEmpty()
                 )))
             }

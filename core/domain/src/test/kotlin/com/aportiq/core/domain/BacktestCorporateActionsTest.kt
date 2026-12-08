@@ -62,7 +62,7 @@ class BacktestCorporateActionsTest {
         assertEquals(0, result.endingEquityBase.compareTo(d("1024")))
         assertEquals(0, result.totalPnlBase.compareTo(d("24")))
         assertEquals(2, result.corporateActionEffects.size)
-        assertEquals(0, result.corporateActionEffects.last().cashAmountBase.compareTo(d("4")))
+        assertEquals(0, result.corporateActionEffects.last().dividendReceivableBase.compareTo(d("4")))
         assertEquals(3_500L, result.corporateActionEffects.last().payableAtEpochMillis)
         assertEquals(0, result.dividendReceivablesBase.compareTo(BigDecimal.ZERO))
     }

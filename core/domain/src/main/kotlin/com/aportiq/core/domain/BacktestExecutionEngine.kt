@@ -186,7 +186,7 @@ data class BacktestCorporateActionEffect(
     val listingId: String, val currency: String, val effectiveAtEpochMillis: Long,
     val affectedQuantity: BigDecimal, val splitRatio: BigDecimal? = null,
     /** Base-currency dividend receivable recognized at ex-date, not necessarily cash paid yet. */
-    val cashAmountBase: BigDecimal = BigDecimal.ZERO,
+    val dividendReceivableBase: BigDecimal = BigDecimal.ZERO,
     val payableAtEpochMillis: Long? = null
 )
 data class BacktestRunResult(
@@ -358,7 +358,7 @@ object BacktestExecutionEngine {
                             action.actionId, BacktestCorporateActionType.CASH_DIVIDEND,
                             action.instrumentId, action.listingId, action.currency,
                             action.effectiveAtEpochMillis, entitledQuantity,
-                            cashAmountBase = dividendBase,
+                            dividendReceivableBase = dividendBase,
                             payableAtEpochMillis = action.payableAtEpochMillis
                         )
                     }
