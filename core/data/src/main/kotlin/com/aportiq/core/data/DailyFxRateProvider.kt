@@ -156,7 +156,7 @@ class FallbackFxRateProvider(
     private val primary: DailyFxRateProvider,
     private val fallback: DailyFxRateProvider
 ) : DailyFxRateProvider {
-    override fun fetchDailyReferenceRates(
+    override suspend fun fetchDailyReferenceRates(
         currencies: Set<String>,
         startDate: LocalDate,
         endDate: LocalDate
