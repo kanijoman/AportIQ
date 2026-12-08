@@ -55,7 +55,7 @@ class BacktestExperimentPayloadCodecTest {
         )
 
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v4\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v5\n"))
         assertEquals(true, encoded.contains("position"))
         assertEquals(true, encoded.contains("12.5"))
         assertEquals(true, encoded.contains("302.5"))
@@ -72,6 +72,7 @@ class BacktestExperimentPayloadCodecTest {
             totalCostsBase = BigDecimal.ZERO,
             openPositions = emptyList(),
             realizedPnlBase = BigDecimal.ZERO,
+            dividendReceivablesBase = BigDecimal("4"),
             corporateActionEffects = listOf(
                 BacktestCorporateActionEffect(
                     actionId = "dividend-1",
@@ -81,7 +82,8 @@ class BacktestExperimentPayloadCodecTest {
                     currency = "EUR",
                     effectiveAtEpochMillis = 3000L,
                     affectedQuantity = BigDecimal("4"),
-                    cashAmountBase = BigDecimal("4")
+                    cashAmountBase = BigDecimal("4"),
+                    payableAtEpochMillis = 5000L
                 )
             )
         )
@@ -89,6 +91,8 @@ class BacktestExperimentPayloadCodecTest {
         assertEquals(true, encoded.startsWith("aportiq-backtest-result-v4\n"))
         assertEquals(true, encoded.contains("corporate-action"))
         assertEquals(true, encoded.contains("dividend-1"))
+        assertEquals(true, encoded.contains("5000"))
+        assertEquals(true, encoded.contains("4"))
     }
 
     private fun request(cash: String, intents: List<BacktestTradeIntent>, fx: List<BacktestFxRate>) =

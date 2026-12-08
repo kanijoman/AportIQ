@@ -47,7 +47,7 @@ class BacktestCorporateActionsTest {
             bars(),
             listOf(
                 BacktestStockSplit("split-1", "asset", "listing", "EUR", 2_500L, 2_400L, d("2")),
-                BacktestCashDividend("dividend-1", "asset", "listing", "EUR", 3_000L, 2_900L, d("1"))
+                BacktestCashDividend("dividend-1", "asset", "listing", "EUR", 3_000L, 2_900L, 3_500L, d("1"))
             )
         )
         val result = BacktestExecutionEngine.run(
@@ -84,12 +84,46 @@ class BacktestCorporateActionsTest {
         assertEquals(0, result.openPositions.single().quantity.compareTo(d("2")))
     }
 
+
+    @Test
+    fun keepsDividendAsReceivableUntilPaymentDateAndIncludesItInClosingEquity() {
+        val dataset = BacktestDataset(
+            manifest,
+            bars(),
+            listOf(BacktestCashDividend("unpaid-dividend", "asset", "listing", "EUR", 3_000L, 2_900L, 5_000L, d("1")))
+        )
+        val result = BacktestExecutionEngine.run(
+            dataset,
+            request(listOf(intent("buy", BacktestSide.BUY, "2", 1_500L)))
+        )
+
+        assertEquals(0, result.endingCash.compareTo(d("800")))
+        assertEquals(0, result.dividendReceivablesBase.compareTo(d("2")))
+        assertEquals(0, result.endingEquityBase.compareTo(d("912")))
+    }
+
+    @Test
+    fun doesNotAllowAnUnpaidDividendReceivableToFundAnOrderBeforePaymentDate() {
+        val dataset = BacktestDataset(
+            manifest,
+            bars(),
+            listOf(BacktestCashDividend("unpaid-dividend", "asset", "listing", "EUR", 3_000L, 2_900L, 3_500L, d("1")))
+        )
+        val underfunded = request(listOf(
+            intent("opening-buy", BacktestSide.BUY, "1", 1_500L),
+            intent("premature-reinvestment", BacktestSide.BUY, "1", 2_500L)
+        )).copy(initialCash = d("154"))
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestExecutionEngine.run(dataset, underfunded)
+        }
+    }
+
     @Test
     fun rejectsCorporateActionThatWasNotAvailableByItsEffectiveTime() {
         val dataset = BacktestDataset(
             manifest,
             bars(),
-            listOf(BacktestCashDividend("late", "asset", "listing", "EUR", 2_500L, 2_501L, d("1")))
+            listOf(BacktestCashDividend("late", "asset", "listing", "EUR", 2_500L, 2_501L, 2_500L, d("1")))
         )
         assertThrows(IllegalArgumentException::class.java) {
             BacktestExecutionEngine.run(dataset, request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L))))
@@ -101,7 +135,7 @@ class BacktestCorporateActionsTest {
         val dataset = BacktestDataset(
             manifest,
             bars(),
-            listOf(BacktestCashDividend("dividend-1", "asset", "listing", "EUR", 3_000L, 2_900L, d("1")))
+            listOf(BacktestCashDividend("dividend-1", "asset", "listing", "EUR", 3_000L, 2_900L, 3_500L, d("1")))
         )
         val intents = listOf(intent("buy", BacktestSide.BUY, "2", 1_500L))
         val fillFx = BacktestFxRate("USD", "EUR", d("1.1"), 1_900L, 1_900L)

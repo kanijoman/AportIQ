@@ -57,7 +57,8 @@ data class BacktestStockSplit(
 data class BacktestCashDividend(
     override val actionId: String, override val instrumentId: String, override val listingId: String,
     override val currency: String, override val effectiveAtEpochMillis: Long,
-    override val availableAtEpochMillis: Long, val amountPerShare: BigDecimal
+    override val availableAtEpochMillis: Long, val payableAtEpochMillis: Long,
+    val amountPerShare: BigDecimal
 ) : BacktestCorporateAction {
     init {
         require(actionId.isNotBlank() && instrumentId.isNotBlank() && listingId.isNotBlank())
@@ -184,7 +185,9 @@ data class BacktestCorporateActionEffect(
     val actionId: String, val actionType: BacktestCorporateActionType, val instrumentId: String,
     val listingId: String, val currency: String, val effectiveAtEpochMillis: Long,
     val affectedQuantity: BigDecimal, val splitRatio: BigDecimal? = null,
-    val cashAmountBase: BigDecimal = BigDecimal.ZERO
+    /** Base-currency dividend receivable recognized at ex-date, not necessarily cash paid yet. */
+    val cashAmountBase: BigDecimal = BigDecimal.ZERO,
+    val payableAtEpochMillis: Long? = null
 )
 data class BacktestRunResult(
     val runId: String,
@@ -200,7 +203,9 @@ data class BacktestRunResult(
     val unrealizedPnlBase: BigDecimal = BigDecimal.ZERO,
     val endingEquityBase: BigDecimal = endingCash,
     val totalPnlBase: BigDecimal = realizedPnlBase,
-    val corporateActionEffects: List<BacktestCorporateActionEffect> = emptyList()
+    val corporateActionEffects: List<BacktestCorporateActionEffect> = emptyList(),
+    /** Accrued dividend receivables not yet paid into cash at the backtest end. */
+    val dividendReceivablesBase: BigDecimal = BigDecimal.ZERO
 )
 
 /**
@@ -264,6 +269,9 @@ object BacktestExecutionEngine {
         }
 
         var cash = request.initialCash
+        var dividendReceivablesBase = BigDecimal.ZERO
+        data class PendingDividendPayment(val actionId: String, val payableAtEpochMillis: Long, val amountBase: BigDecimal)
+        val pendingDividendPayments = mutableListOf<PendingDividendPayment>()
         var totalCosts = BigDecimal.ZERO
         var realizedPnl = BigDecimal.ZERO
         val positions = linkedMapOf<Pair<String, String>, BacktestPosition>()
@@ -338,14 +346,31 @@ object BacktestExecutionEngine {
                         val dividendBase = if (held == null) BigDecimal.ZERO else
                             entitledQuantity.multiply(action.amountPerShare, mc)
                                 .multiply(corporateActionFx(action.currency, action.effectiveAtEpochMillis), mc)
-                        cash = cash.add(dividendBase, mc)
+                        dividendReceivablesBase = dividendReceivablesBase.add(dividendBase, mc)
+                        if (dividendBase.signum() > 0) {
+                            pendingDividendPayments += PendingDividendPayment(
+                                actionId = action.actionId,
+                                payableAtEpochMillis = action.payableAtEpochMillis,
+                                amountBase = dividendBase
+                            )
+                        }
                         actionEffects += BacktestCorporateActionEffect(
                             action.actionId, BacktestCorporateActionType.CASH_DIVIDEND,
                             action.instrumentId, action.listingId, action.currency,
-                            action.effectiveAtEpochMillis, entitledQuantity, cashAmountBase = dividendBase
+                            action.effectiveAtEpochMillis, entitledQuantity,
+                            cashAmountBase = dividendBase,
+                            payableAtEpochMillis = action.payableAtEpochMillis
                         )
                     }
                 }
+            }
+            val duePayments = pendingDividendPayments
+                .filter { it.payableAtEpochMillis <= timestamp }
+                .sortedWith(compareBy<PendingDividendPayment> { it.payableAtEpochMillis }.thenBy { it.actionId })
+            duePayments.forEach { payment ->
+                cash = cash.add(payment.amountBase, mc)
+                dividendReceivablesBase = dividendReceivablesBase.subtract(payment.amountBase, mc)
+                pendingDividendPayments.remove(payment)
             }
         }
 
@@ -489,7 +514,7 @@ object BacktestExecutionEngine {
         val unrealizedPnl = marketValue.subtract(
             positions.values.fold(BigDecimal.ZERO) { total, position -> total.add(position.costBasisBase, mc) }, mc
         )
-        val endingEquity = cash.add(marketValue, mc)
+        val endingEquity = cash.add(marketValue, mc).add(dividendReceivablesBase, mc)
         val totalPnl = endingEquity.subtract(request.initialCash, mc)
 
         return BacktestRunResult(
@@ -507,7 +532,8 @@ object BacktestExecutionEngine {
             unrealizedPnlBase = unrealizedPnl,
             endingEquityBase = endingEquity,
             totalPnlBase = totalPnl,
-            corporateActionEffects = actionEffects
+            corporateActionEffects = actionEffects,
+            dividendReceivablesBase = dividendReceivablesBase
         )
     }
 }

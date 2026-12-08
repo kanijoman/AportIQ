@@ -41,11 +41,12 @@ object BacktestExperimentPayloadCodec {
     }
 
     fun encodeResult(result: BacktestRunResult): String = buildString {
-        append("aportiq-backtest-result-v4\n")
+        append("aportiq-backtest-result-v5\n")
         append(record("header", listOf(
             result.runId, result.datasetFingerprint, decimal(result.endingCash),
             decimal(result.totalCostsBase), decimal(result.realizedPnlBase),
-            decimal(result.unrealizedPnlBase), decimal(result.endingEquityBase), decimal(result.totalPnlBase)
+            decimal(result.unrealizedPnlBase), decimal(result.endingEquityBase), decimal(result.totalPnlBase),
+            decimal(result.dividendReceivablesBase)
         )))
         result.fills.sortedWith(compareBy({ it.filledAtEpochMillis }, { it.intentId })).forEach { fill ->
             append(record("fill", listOf(
@@ -72,7 +73,8 @@ object BacktestExperimentPayloadCodec {
                 append(record("corporate-action", listOf(
                     effect.actionId, effect.actionType.name, effect.instrumentId, effect.listingId,
                     effect.currency, effect.effectiveAtEpochMillis.toString(), decimal(effect.affectedQuantity),
-                    effect.splitRatio?.let(::decimal).orEmpty(), decimal(effect.cashAmountBase)
+                    effect.splitRatio?.let(::decimal).orEmpty(), decimal(effect.cashAmountBase),
+                    effect.payableAtEpochMillis?.toString().orEmpty()
                 )))
             }
     }

@@ -31,7 +31,8 @@ object BacktestDatasetIntegrity {
                         action.availableAtEpochMillis.toString(), decimal(action.newSharesPerOldShare))
                     is BacktestCashDividend -> listOf("cash-dividend", action.actionId, action.instrumentId,
                         action.listingId, action.currency, action.effectiveAtEpochMillis.toString(),
-                        action.availableAtEpochMillis.toString(), decimal(action.amountPerShare))
+                        action.availableAtEpochMillis.toString(), action.payableAtEpochMillis.toString(),
+                        decimal(action.amountPerShare))
                 }
                 fields.forEach { append(encode(it)) }
                 append('\n')
