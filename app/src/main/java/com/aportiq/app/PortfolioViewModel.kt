@@ -694,6 +694,64 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+
+    private suspend fun buildRiskReportSummary(portfolioId: String, knowledgeAt: Long): String {
+        val history = snapshotDao.getHistory(portfolioId)
+        if (history.size < 3) {
+            return "Histórico insuficiente: se necesitan al menos 3 snapshots diarios completos; disponibles: " +
+                history.size + ". La captura diaria es best-effort y no reconstruye fechas pasadas con datos recibidos después."
+        }
+        return try {
+            val complete = history.map { it.toCompleteDomain() }
+            val latest = complete.last()
+            val classifications = latest.performance.positionExposuresBase
+                .map { it.instrumentId }
+                .distinct()
+                .associateWith { instrumentId ->
+                    repository.assetClassificationAsOf(
+                        instrumentId = instrumentId,
+                        effectiveAtEpochMillis = latest.performance.valuationAtEpochMillis,
+                        knowledgeAtEpochMillis = knowledgeAt
+                    ) ?: throw IllegalArgumentException("Falta clasificación verificada para " + instrumentId)
+                }
+            val report = PortfolioRiskReportBuilder.calculate(
+                snapshots = complete.map { it.performance },
+                classifications = classifications,
+                knowledgeAtEpochMillis = knowledgeAt,
+                maxDataAgeMillis = latest.metadata.maxDataAgeMillis
+            )
+            val metrics = report.metrics
+            val concentration = report.concentration
+            fun percent(value: BigDecimal) = value.multiply(BigDecimal("100"))
+                .setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + "%"
+            fun shares(rows: List<com.aportiq.core.domain.ExposureShare>) =
+                rows.joinToString("; ") { it.id + ": " + percent(it.weight) }
+            buildString {
+                append("Periodo UTC: " + complete.first().metadata.valuationDateUtc + " – " +
+                    latest.metadata.valuationDateUtc + ". ")
+                append("Muestras: " + metrics.returnSampleCount + " retornos (" +
+                    metrics.periodsPerYear + " periodos/año).\n")
+                append("Volatilidad anualizada: " + percent(metrics.annualizedVolatility) + ". ")
+                append("Drawdown máximo: " + percent(metrics.maximumDrawdown) + ".")
+                if (metrics.maximumDrawdownRecoveryAtEpochMillis == null && metrics.maximumDrawdown.signum() > 0) {
+                    append(" Recuperación pendiente.")
+                } else if (metrics.maximumDrawdownRecoveryDurationMillis != null) {
+                    append(" Recuperación: " + metrics.maximumDrawdownRecoveryDurationMillis / 86_400_000L + " días.")
+                }
+                append("\nConcentración por activo: " + shares(concentration.byAsset) + ".")
+                append("\nPor clase: " + shares(concentration.byAssetClass) + ".")
+                append("\nPor divisa cotizada: " + shares(concentration.byQuoteCurrency) + ".")
+                append("\nHHI activo/clase/divisa: " +
+                    concentration.assetHhi.setScale(4, java.math.RoundingMode.HALF_UP) + " / " +
+                    concentration.assetClassHhi.setScale(4, java.math.RoundingMode.HALF_UP) + " / " +
+                    concentration.quoteCurrencyHhi.setScale(4, java.math.RoundingMode.HALF_UP))
+            }
+        } catch (failure: Exception) {
+            "Informe no disponible: histórico incompleto, irregular o no verificable. " +
+                (failure.message ?: "Revisa precios, FX y clasificaciones.")
+        }
+    }
+
     private fun publishMessage(message: String) {
         mutableScreenState.value = mutableScreenState.value.copy(message = message)
     }
