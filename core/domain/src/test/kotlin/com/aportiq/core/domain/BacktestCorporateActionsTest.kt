@@ -1,0 +1,137 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class BacktestCorporateActionsTest {
+    private fun d(value: String) = BigDecimal(value)
+
+    private val manifest = BacktestDatasetManifest(
+        "corporate-actions", "1", "provider", "universe-v1", 1_000L,
+        BacktestPriceBasis.RAW_OPEN, "placeholder"
+    )
+
+    private fun bars() = listOf(
+        BacktestPriceBar("asset", "listing", "EUR", 2_000L, 2_000L, d("100"), d("100")),
+        BacktestPriceBar("asset", "listing", "EUR", 3_000L, 3_000L, d("55"), d("100"))
+    )
+
+    private fun request(
+        intents: List<BacktestTradeIntent>,
+        baseCurrency: String = "EUR",
+        fxRates: List<BacktestFxRate> = emptyList(),
+        maxCorporateActionFxAgeMillis: Long = 1_000L
+    ) = BacktestRunRequest(
+        runId = "corporate-actions-run",
+        baseCurrency = baseCurrency,
+        startAtEpochMillis = 1_000L,
+        endAtEpochMillis = 4_000L,
+        initialCash = d("1000"),
+        intents = intents,
+        fxRates = fxRates,
+        costs = BacktestCostModel(d("0"), d("0"), d("0"), d("0")),
+        maxValuationPriceAgeMillis = 2_000L,
+        maxValuationFxAgeMillis = 2_000L,
+        maxCorporateActionFxAgeMillis = maxCorporateActionFxAgeMillis
+    )
+
+    private fun intent(id: String, side: BacktestSide, quantity: String, generatedAt: Long) =
+        BacktestTradeIntent(id, "signal-$id", "asset", "listing", side, d(quantity), generatedAt)
+
+    @Test
+    fun appliesSplitAndDividendToHeldPositionAndIncludesDividendInEquity() {
+        val dataset = BacktestDataset(
+            manifest,
+            bars(),
+            listOf(
+                BacktestStockSplit("split-1", "asset", "listing", "EUR", 2_500L, 2_400L, d("2")),
+                BacktestCashDividend("dividend-1", "asset", "listing", "EUR", 3_000L, 2_900L, d("1"))
+            )
+        )
+        val result = BacktestExecutionEngine.run(
+            dataset,
+            request(listOf(intent("buy", BacktestSide.BUY, "2", 1_500L)))
+        )
+
+        assertEquals(0, result.openPositions.single().quantity.compareTo(d("4")))
+        assertEquals(0, result.openPositions.single().costBasisBase.compareTo(d("200")))
+        assertEquals(0, result.endingCash.compareTo(d("804")))
+        assertEquals(0, result.positionValuations.single().marketValueBase.compareTo(d("220")))
+        assertEquals(0, result.endingEquityBase.compareTo(d("1024")))
+        assertEquals(0, result.totalPnlBase.compareTo(d("24")))
+        assertEquals(2, result.corporateActionEffects.size)
+        assertEquals(0, result.corporateActionEffects.last().cashAmountBase.compareTo(d("4")))
+    }
+
+    @Test
+    fun adjustsPreSplitPendingOrderQuantityIntoPostSplitListingUnits() {
+        val dataset = BacktestDataset(
+            manifest,
+            bars(),
+            listOf(BacktestStockSplit("split-1", "asset", "listing", "EUR", 2_500L, 2_400L, d("2")))
+        )
+        val result = BacktestExecutionEngine.run(
+            dataset,
+            request(listOf(
+                intent("buy", BacktestSide.BUY, "2", 1_500L),
+                intent("sell", BacktestSide.SELL, "1", 2_200L)
+            ))
+        )
+
+        assertEquals(0, result.fills.last().quantity.compareTo(d("2")))
+        assertEquals(0, result.openPositions.single().quantity.compareTo(d("2")))
+    }
+
+    @Test
+    fun rejectsCorporateActionThatWasNotAvailableByItsEffectiveTime() {
+        val dataset = BacktestDataset(
+            manifest,
+            bars(),
+            listOf(BacktestCashDividend("late", "asset", "listing", "EUR", 2_500L, 2_501L, d("1")))
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestExecutionEngine.run(dataset, request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L))))
+        }
+    }
+
+    @Test
+    fun convertsDividendUsingOnlyFreshPointInTimeFxAndFailsClosedWhenMissing() {
+        val dataset = BacktestDataset(
+            manifest,
+            bars(),
+            listOf(BacktestCashDividend("dividend-1", "asset", "listing", "EUR", 3_000L, 2_900L, d("1")))
+        )
+        val intents = listOf(intent("buy", BacktestSide.BUY, "2", 1_500L))
+        val fx = BacktestFxRate("USD", "EUR", d("1.1"), 2_500L, 2_500L)
+        val result = BacktestExecutionEngine.run(dataset, request(intents, "USD", listOf(fx), 500L))
+        assertEquals(0, result.endingCash.compareTo(d("802.2")))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestExecutionEngine.run(dataset, request(intents, "USD", emptyList(), 500L))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestExecutionEngine.run(dataset, request(intents, "USD", listOf(fx.copy(
+                observedAtEpochMillis = 1_000L, availableAtEpochMillis = 1_000L
+            )), 100L))
+        }
+    }
+
+    @Test
+    fun datasetFingerprintIncludesCorporateActionsAndIsIndependentOfActionOrder() {
+        val first = BacktestDataset(manifest, bars(), listOf(
+            BacktestStockSplit("split", "asset", "listing", "EUR", 2_500L, 2_400L, d("2")),
+            BacktestCashDividend("dividend", "asset", "listing", "EUR", 3_000L, 2_900L, d("1"))
+        ))
+        val reordered = first.copy(corporateActions = first.corporateActions.reversed())
+        assertEquals(BacktestDatasetIntegrity.fingerprint(first), BacktestDatasetIntegrity.fingerprint(reordered))
+        val changed = first.copy(corporateActions = first.corporateActions.map {
+            if (it.actionId == "dividend") (it as BacktestCashDividend).copy(amountPerShare = d("2")) else it
+        })
+        org.junit.Assert.assertNotEquals(
+            BacktestDatasetIntegrity.fingerprint(first),
+            BacktestDatasetIntegrity.fingerprint(changed)
+        )
+    }
+}
