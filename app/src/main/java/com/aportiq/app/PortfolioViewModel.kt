@@ -28,6 +28,7 @@ import com.aportiq.core.domain.MarketPriceBasis
 import com.aportiq.core.domain.MarketPriceObservation
 import com.aportiq.core.domain.MarketSessionOverrideType
 import com.aportiq.core.domain.PortfolioMarketValuationCalculator
+import com.aportiq.core.domain.PortfolioRiskReportBuilder
 import com.aportiq.core.domain.ProviderInstrumentMapping
 import com.aportiq.core.domain.ProviderMappingStatus
 import com.aportiq.core.domain.Listing
@@ -64,6 +65,7 @@ data class PortfolioScreenState(
     val accountLedgerSummary: String = "Selecciona una cuenta para consultar sus movimientos.",
     val correctableTransfers: List<Pair<LedgerEventEntity, LedgerEventEntity>> = emptyList(),
     val marketValuationSummary: String = "Sin valoración de mercado disponible.",
+    val riskReportSummary: String = "Histórico de riesgo todavía no disponible.",
     val assetClassSelection: String = AssetClass.EQUITY.name,
     val assetClassificationSummary: String = "Sin clasificación verificada.",
     val marketDataStatus: String = "Configura EODHD para sincronizar precios.",
@@ -81,7 +83,8 @@ data class PortfolioScreenState(
         ledgerSummary = if (portfolio == null) "Selecciona una cartera para consultar su libro." else "Cargando libro contable…",
         accountLedgerSummary = "Selecciona una cuenta para consultar sus movimientos.",
         correctableTransfers = emptyList(),
-        marketValuationSummary = "Sin valoración de mercado disponible para esta cartera."
+        marketValuationSummary = "Sin valoración de mercado disponible para esta cartera.",
+        riskReportSummary = "Cargando histórico de riesgo…"
     )
 
     fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
@@ -106,7 +109,9 @@ data class RegisterListingRequest(
 )
 
 class PortfolioViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = PortfolioRepository(PortfolioDatabase.get(application).portfolioDao())
+    private val portfolioDatabase = PortfolioDatabase.get(application)
+    private val repository = PortfolioRepository(portfolioDatabase.portfolioDao())
+    private val snapshotDao = portfolioDatabase.portfolioValuationSnapshotDao()
     private val marketPriceDatabase = MarketPriceObservationDatabase.get(application)
     private val marketPriceRepository = MarketPriceObservationRepository(marketPriceDatabase.marketPriceObservationDao())
     private val sessionOverrideRepository = MarketSessionOverrideRepository(marketPriceDatabase.marketSessionOverrideDao())
@@ -639,6 +644,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 append(missingPrices)
             }
         }
+        val riskReportSummary = buildRiskReportSummary(portfolioId, valuationAt)
         val cash = snapshot.cashByCurrency.entries.joinToString { "${it.key}: ${it.value.toPlainString()}" }.ifBlank { "0" }
         val positions = snapshot.positions.values.joinToString { position ->
             "${position.instrumentId} · ${position.listingId ?: "histórico sin listing"} · ${position.currency}: ${position.quantity.toPlainString()} uds. · coste medio ${position.averageCost.toPlainString()}"
@@ -682,6 +688,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 ledgerSummary = ledgerSummary,
                 accountLedgerSummary = accountSummary,
                 marketValuationSummary = marketValuationSummary,
+                riskReportSummary = riskReportSummary,
                 correctableTransfers = correctable
             )
         }
