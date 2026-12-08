@@ -55,6 +55,22 @@ PR #184 añade un codec JSON lossless (decimales como texto), helpers de guardad
 
 **Límites pendientes:** la secuencia de memoria del broker, snapshot Room y ledger no es una única transacción física. El snapshot-first + replay cubre el corte entre snapshot y sincronización; si el proceso muere antes de guardar el snapshot, no existe orden durable y la propuesta aprobada puede reintentarse con la misma clave idempotente al reconstruir la sesión. La validación manual en dispositivo Android sigue siendo obligatoria antes de considerar IP-20 cerrada.
 
+## Auditoría de decisiones y órdenes (IP-21)
+
+ExecutionAuditEvent conserva hechos estructurados del ciclo de operación: identidad del evento, correlación con la propuesta, cartera/cuenta, orden/fill, instante, secuencia por cartera, resultado, códigos de motivo y versión del perfil de riesgo cuando existe. No admite payloads arbitrarios de petición/respuesta ni mensajes externos sin filtrar, para reducir el riesgo de persistir credenciales o datos sensibles.
+
+La tabla Room execution_audit_events se incorpora en la migración v6→v7. La API de persistencia es append-only: impone secuencia contigua por cartera, evita reutilizar un ID de evento con contenido distinto y permite recuperar el historial cronológico por cartera o por correlación.
+
+La primera conexión registra:
+- creación de propuestas;
+- aprobación o rechazo humano;
+- resultado de envío al broker paper (aceptado, rechazado o incierto);
+- fills sincronizados con el ledger.
+
+La correlación inicial usa el ID de propuesta; cada fill conserva además los IDs de orden y ejecución. Los códigos de motivo son identificadores estables, nunca mensajes libres del proveedor.
+
+**Cobertura pendiente:** registrar de forma completa las evaluaciones de riesgo y sus snapshots, cancelaciones, llamadas de proveedor, reconciliaciones, activación/desactivación del kill switch y eventos de recuperación. También queda por reforzar la atomicidad entre cada mutación del ciclo paper y su evento de auditoría, y por añadir verificación criptográfica/exportación del historial. La auditoría inicial no se presenta todavía como reconstrucción completa de todas las decisiones.
+
 ## Paper broker
 
 Debe ser imposible que el modo paper alcance endpoint, token o cuenta real. Los supuestos de fill, slippage, spread y latencia deben ser visibles y parametrizables. Probar rechazos, parciales, errores y cancelaciones.
