@@ -59,6 +59,63 @@ class ListingScopedMarketPriceObservationSyncTest {
         assertEquals(expected, repository.observationsAsOf("provider-a", 120, 30).single())
     }
 
+    /**
+     * Characterizes the existing provider -> sync -> Room pipeline using the
+     * new EODHD adapter; no new persistence behavior is introduced here.
+     */
+    @Test
+    fun eodhdDailyCloseFlowsThroughSyncIntoListingScopedRoomStorage() = runBlocking {
+        val target = MarketPriceSyncTarget(
+            listingId = "listing-lse",
+            instrumentId = "instrument-vod",
+            tradingCurrency = "GBP",
+            providerId = "EODHD",
+            providerSymbol = "VOD.LSE",
+            providerExchange = "LSE",
+            timezone = "Europe/London",
+            calendarId = "XLON"
+        )
+        val now = java.time.Instant.parse("2026-12-06T10:00:00Z").toEpochMilli()
+        val provider = EodhdMarketPriceProvider(
+            apiToken = "test-token",
+            httpGet = { url ->
+                if (url.contains("/api/v2/exchange-details/")) {
+                    """{"data":{"Timezone":"Europe/London","TradingHours":{"Close":"16:30:00"},"ExchangeHolidays":{}}}"""
+                } else {
+                    """[{"date":"2026-12-04","close":1.2345,"adjusted_close":1.1111}]"""
+                }
+            },
+            nowEpochMillis = { now }
+        )
+        val sync = MarketPriceObservationSync(
+            provider = provider,
+            repository = repository,
+            nowEpochMillis = { now },
+            maxAttempts = 1
+        )
+
+        val result = sync.sync(
+            targets = setOf(target),
+            fromEpochMillis = java.time.Instant.parse("2026-12-01T00:00:00Z").toEpochMilli(),
+            toEpochMillis = java.time.Instant.parse("2026-12-06T23:59:59Z").toEpochMilli()
+        )
+
+        assertEquals(MarketPriceSyncStatus.PERSISTED, result.status)
+        assertEquals(1, result.observationCount)
+        val stored = repository.observationsAsOf("EODHD", now, 2 * 24 * 60 * 60 * 1000L).single()
+        assertEquals("listing-lse", stored.listingId)
+        assertEquals("instrument-vod", stored.instrumentId)
+        assertEquals("GBP", stored.currency)
+        assertEquals(BigDecimal("1.2345"), stored.price)
+        assertEquals(MarketPriceBasis.RAW, stored.basis)
+        assertEquals(
+            java.time.LocalDate.parse("2026-12-04").atTime(16, 30)
+                .atZone(java.time.ZoneId.of("Europe/London")).toInstant().toEpochMilli(),
+            stored.observedAtEpochMillis
+        )
+        assertEquals(now, stored.receivedAtEpochMillis)
+    }
+
     @Test
     fun rejectsObservationForDifferentListingEvenWhenInstrumentMatches() = runBlocking {
         val requested = target(listingId = "nasdaq", currency = "USD")
