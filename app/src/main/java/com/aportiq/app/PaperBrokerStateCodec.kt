@@ -56,7 +56,12 @@ object PaperBrokerStateCodec {
                         .put("askRemaining", quote.askRemaining.toPlainString())
                         .put("bidObservedAtEpochMillis", quote.bidObservedAtEpochMillis)
                         .put("askObservedAtEpochMillis", quote.askObservedAtEpochMillis)
-                        .put("source", quote.source))
+                        .put("source", quote.source).apply {
+                            quote.bidPrice?.let { put("bidPrice", it.toPlainString()) }
+                            quote.askPrice?.let { put("askPrice", it.toPlainString()) }
+                            quote.bidAvailableQuantity?.let { put("bidAvailableQuantity", it.toPlainString()) }
+                            quote.askAvailableQuantity?.let { put("askAvailableQuantity", it.toPlainString()) }
+                        })
                 }
             })
         return root.toString()
@@ -105,7 +110,11 @@ object PaperBrokerStateCodec {
                         quote.decimal("askRemaining"),
                         quote.optLong("bidObservedAtEpochMillis", quote.getLong("observedAtEpochMillis")),
                         quote.optLong("askObservedAtEpochMillis", quote.getLong("observedAtEpochMillis")),
-                        quote.optString("source", "UNSPECIFIED")
+                        quote.optString("source", "UNSPECIFIED"),
+                        quote.optString("bidPrice").takeIf { it.isNotBlank() }?.let(::BigDecimal),
+                        quote.optString("askPrice").takeIf { it.isNotBlank() }?.let(::BigDecimal),
+                        quote.optString("bidAvailableQuantity").takeIf { it.isNotBlank() }?.let(::BigDecimal),
+                        quote.optString("askAvailableQuantity").takeIf { it.isNotBlank() }?.let(::BigDecimal)
                     )
                 },
                 orderSequence = root.getLong("orderSequence"),
