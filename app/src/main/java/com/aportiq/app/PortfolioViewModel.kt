@@ -549,8 +549,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * Fetches a delayed bid/ask snapshot for the selected listing. This is
-     * informational only: it does not submit or approve any paper order.
+     * Fetches a delayed bid/ask snapshot for the selected listing and injects
+     * it into the local paper runtime cache. It never approves or submits an order.
      */
     fun refreshPaperQuote() {
         val state = mutableScreenState.value
