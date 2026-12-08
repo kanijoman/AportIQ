@@ -81,6 +81,9 @@ object PortfolioRiskMetricsCalculator {
             "Risk volatility requires at least three valuations (two return observations)"
         }
 
+        require(valuations.first().externalFlowSincePrevious.compareTo(BigDecimal.ZERO) == 0) {
+            "The first risk valuation cannot include a preceding external flow"
+        }
         valuations.forEachIndexed { index, point ->
             require(point.observedAtEpochMillis >= 0L) { "Valuation timestamps cannot be negative" }
             require(point.equityBase.signum() > 0) { "Portfolio equity must be positive" }
@@ -91,12 +94,19 @@ object PortfolioRiskMetricsCalculator {
             }
         }
 
-        val returns = valuations.zipWithNext { previous, current ->
-            current.equityBase.subtract(previous.equityBase)
-                .divide(previous.equityBase, mathContext)
-                .toDouble()
+        val subperiodFactors = valuations.zipWithNext { previous, current ->
+            val investmentValue = current.equityBase.subtract(current.externalFlowSincePrevious)
+            require(investmentValue.signum() >= 0) {
+                "External flows cannot exceed the ending portfolio equity"
+            }
+            investmentValue.divide(previous.equityBase, mathContext)
         }
+        val returns = subperiodFactors.map { it.toDouble() - 1.0 }
         require(returns.all(Double::isFinite)) { "Periodic returns exceed supported numeric range" }
+        val wealthIndex = mutableListOf(BigDecimal.ONE)
+        subperiodFactors.forEach { factor ->
+            wealthIndex += wealthIndex.last().multiply(factor, mathContext)
+        }
 
         val mean = returns.average()
         val squaredDeviationSum = returns.sumOf { (it - mean) * (it - mean) }
@@ -104,19 +114,19 @@ object PortfolioRiskMetricsCalculator {
         val annualizedVolatility = sqrt(sampleVariance * periodsPerYear)
         require(annualizedVolatility.isFinite()) { "Annualized volatility exceeds supported numeric range" }
 
-        var peakEquity = valuations.first().equityBase
+        var peakEquity = wealthIndex.first()
         var peakAt = valuations.first().observedAtEpochMillis
         var maximumDrawdown = BigDecimal.ZERO
         var maximumPeakAt: Long? = null
         var maximumTroughIndex: Int? = null
         var maximumPeakEquity: BigDecimal? = null
 
-        valuations.forEachIndexed { index, point ->
-            if (point.equityBase > peakEquity) {
-                peakEquity = point.equityBase
-                peakAt = point.observedAtEpochMillis
+        wealthIndex.forEachIndexed { index, value ->
+            if (value > peakEquity) {
+                peakEquity = value
+                peakAt = valuations[index].observedAtEpochMillis
             } else {
-                val drawdown = peakEquity.subtract(point.equityBase)
+                val drawdown = peakEquity.subtract(value)
                     .divide(peakEquity, mathContext)
                 if (drawdown > maximumDrawdown) {
                     maximumDrawdown = drawdown
@@ -133,7 +143,10 @@ object PortfolioRiskMetricsCalculator {
         } else {
             val peakValue = requireNotNull(maximumPeakEquity)
             valuations.drop(troughIndex + 1)
-                .firstOrNull { it.equityBase >= peakValue }
+                .firstOrNull { recoveryIndex ->
+                    val index = valuations.indexOf(recoveryIndex)
+                    wealthIndex[index] >= peakValue
+                }
                 ?.observedAtEpochMillis
         }
         val recoveryDuration = if (recoveryAt == null) {
