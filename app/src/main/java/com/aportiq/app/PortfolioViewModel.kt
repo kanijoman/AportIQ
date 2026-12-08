@@ -661,7 +661,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     policy = policy,
                     supportedMarkets = setOf("XNAS", "XNYS")
                 )
-                val session = runtime.sessionFor(portfolio.id, accountId, order.currency)
+                val proposal = paperTradingRepository.proposalsForPortfolio(portfolio.id)
+                    .singleOrNull { it.id == order.proposalId }
+                    ?: throw IllegalStateException("La orden no tiene propuesta persistida")
+                val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
+                val session = runtime.sessionFor(portfolio.id, accountId, request.currency)
                 when (session.cancelOrder(order.id)) {
                     is BrokerCancellationResult.Cancelled -> publishMessage("Orden paper cancelada")
                     is BrokerCancellationResult.Rejected -> publishMessage("El simulador no pudo cancelar la orden")
