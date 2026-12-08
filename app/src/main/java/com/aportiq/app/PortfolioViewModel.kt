@@ -735,6 +735,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 maxDataAgeMillis = latest.metadata.maxDataAgeMillis
             )
             val metrics = report.metrics
+            val recoveryDuration = metrics.maximumDrawdownRecoveryDurationMillis
             val concentration = report.concentration
             fun percent(value: BigDecimal) = value.multiply(BigDecimal("100"))
                 .setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + "%"
@@ -749,8 +750,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 append("Drawdown máximo: " + percent(metrics.maximumDrawdown) + ".")
                 if (metrics.maximumDrawdownRecoveryAtEpochMillis == null && metrics.maximumDrawdown.signum() > 0) {
                     append(" Recuperación pendiente.")
-                } else if (metrics.maximumDrawdownRecoveryDurationMillis != null) {
-                    append(" Recuperación: " + metrics.maximumDrawdownRecoveryDurationMillis / 86_400_000L + " días.")
+                } else if (recoveryDuration != null) {
+                    append(" Recuperación: " + recoveryDuration / 86_400_000L + " días.")
                 }
                 append("\nConcentración por activo: " + shares(concentration.byAsset) + ".")
                 append("\nPor clase: " + shares(concentration.byAssetClass) + ".")
