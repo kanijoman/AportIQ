@@ -16,6 +16,9 @@ data class BacktestEquityPoint(
         require(timestampEpochMillis >= 0L)
         require(cashBase.signum() >= 0 && marketValueBase.signum() >= 0 &&
             dividendReceivablesBase.signum() >= 0 && equityBase.signum() >= 0)
+        require(equityBase.compareTo(cashBase.add(marketValueBase).add(dividendReceivablesBase)) == 0) {
+            "Equity snapshot must reconcile cash, market value and dividend receivables"
+        }
     }
 }
 
