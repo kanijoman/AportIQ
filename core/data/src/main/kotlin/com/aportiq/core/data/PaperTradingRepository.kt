@@ -73,10 +73,28 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
     ): PaperOrderProposalEntity {
         require(approver.isNotBlank() && nowEpochMillis >= 0L) { "A named approver and valid timestamp are required" }
         require(approvedQuotePayload.isNotBlank()) { "A current quote snapshot is required for approval" }
-        require(dao.decidePaperProposal(
-            proposalId, "APPROVED", nowEpochMillis, approver.trim(), note, approvedQuotePayload
-        ) == 1) {
-            "Proposal does not exist or has already been decided"
+        val existing = dao.getPaperProposal(proposalId)
+            ?: throw IllegalArgumentException("Unknown proposal")
+        when (existing.status) {
+            "PENDING" -> require(dao.decidePaperProposal(
+                proposalId, "APPROVED", nowEpochMillis, approver.trim(), note, approvedQuotePayload
+            ) == 1) { "Proposal could not be approved" }
+            "APPROVED" -> {
+                require(dao.getPaperOrderForProposal(proposalId) == null) {
+                    "A submitted proposal cannot be reapproved against a different quote"
+                }
+                require(nowEpochMillis >= (existing.decidedAtEpochMillis ?: 0L)) {
+                    "Approval timestamp cannot move backwards"
+                }
+                val auditNote = listOf(
+                    existing.decisionNote?.takeIf { it.isNotBlank() },
+                    note?.takeIf { it.isNotBlank() } ?: "Quote and cost policy reapproved"
+                ).filterNotNull().joinToString(" | ")
+                require(dao.renewApprovedPaperProposal(
+                    proposalId, nowEpochMillis, approver.trim(), auditNote, approvedQuotePayload
+                ) == 1) { "Approved proposal could not be renewed" }
+            }
+            else -> throw IllegalArgumentException("Rejected proposal cannot be approved")
         }
         return requireNotNull(dao.getPaperProposal(proposalId))
     }
