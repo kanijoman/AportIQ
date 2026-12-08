@@ -8,6 +8,7 @@ import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,12 +17,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [35])
 class PaperExecutionPolicyStoreTest {
-    private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val preferences = context.getSharedPreferences("paper-policy-test", Context.MODE_PRIVATE)
+    private lateinit var preferences: android.content.SharedPreferences
+
+    @Before
+    fun setUp() {
+        preferences = ApplicationProvider.getApplicationContext<Context>()
+            .getSharedPreferences("paper-policy-test", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+    }
 
     @Test
     fun persistsAndRestoresExactFeeAndSlippageAssumptions() {
-        preferences.edit().clear().commit()
         val store = PaperExecutionPolicyStore(preferences)
         val policy = PaperExecutionPolicy(
             maxQuoteAgeMillis = 900_000L,
@@ -41,7 +47,6 @@ class PaperExecutionPolicyStoreTest {
 
     @Test
     fun noPolicyIsReturnedUntilEveryCostAssumptionHasBeenSaved() {
-        preferences.edit().clear().commit()
         assertNull(PaperExecutionPolicyStore(preferences).read())
     }
 
