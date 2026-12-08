@@ -423,6 +423,26 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                             Text(screenState.marketValuationSummary, style = MaterialTheme.typography.bodyMedium)
                             Text("Riesgo y concentración", style = MaterialTheme.typography.titleMedium)
                             Text(screenState.riskReportSummary, style = MaterialTheme.typography.bodyMedium)
+                            HorizontalDivider()
+                            Text("Informes periódicos", style = MaterialTheme.typography.titleMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = portfolioViewModel::generatePeriodicReport) {
+                                    Text("Informe de cartera")
+                                }
+                                Button(
+                                    onClick = portfolioViewModel::generateGlobalPeriodicReport,
+                                    enabled = portfolios.isNotEmpty()
+                                ) {
+                                    Text("Informe global")
+                                }
+                            }
+                            Text(screenState.periodicReportSummary, style = MaterialTheme.typography.bodyMedium)
+                            OutlinedButton(
+                                onClick = portfolioViewModel::sharePeriodicReportCsv,
+                                enabled = screenState.periodicReportCsv != null
+                            ) {
+                                Text("Compartir / exportar CSV")
+                            }
                             correctableTransfers.forEach { (originalOut, originalIn) ->
                                 val sourceName = brokerAccounts.firstOrNull { it.id == originalOut.brokerAccountId }?.displayName ?: "origen"
                                 val targetName = brokerAccounts.firstOrNull { it.id == originalIn.brokerAccountId }?.displayName ?: "destino"
