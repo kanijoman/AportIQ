@@ -718,6 +718,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 snapshots = complete.map { it.performance },
                 classifications = classifications,
                 knowledgeAtEpochMillis = knowledgeAt,
+                periodsPerYear = 365,
                 maxDataAgeMillis = latest.metadata.maxDataAgeMillis
             )
             val metrics = report.metrics
