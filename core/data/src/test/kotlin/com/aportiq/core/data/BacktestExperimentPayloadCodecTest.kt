@@ -34,10 +34,11 @@ class BacktestExperimentPayloadCodecTest {
 
     @Test fun requestEncodingPersistsExplicitCorporateActionFxFreshnessLimit() {
         val encoded = BacktestExperimentPayloadCodec.encodeRequest(
-            request("100", listOf(intent("a", "1")), emptyList())
+            request("100", listOf(intent("a", "1")), emptyList()).copy(requirePointInTimeUniverse = true)
         )
-        assertEquals(true, encoded.startsWith("aportiq-backtest-request-v3\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-request-v4\n"))
         assertEquals(true, encoded.contains("86400000"))
+        assertEquals(true, encoded.contains("true"))
     }
 
     @Test fun resultEncodingPersistsRealizedPnlAndOpenPositionCostBasis() {
@@ -55,7 +56,7 @@ class BacktestExperimentPayloadCodecTest {
         )
 
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v5\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v6\n"))
         assertEquals(true, encoded.contains("position"))
         assertEquals(true, encoded.contains("12.5"))
         assertEquals(true, encoded.contains("302.5"))
@@ -73,6 +74,8 @@ class BacktestExperimentPayloadCodecTest {
             openPositions = emptyList(),
             realizedPnlBase = BigDecimal.ZERO,
             dividendReceivablesBase = BigDecimal("4"),
+            universeBasis = com.aportiq.core.domain.BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP,
+            survivorshipBiasRisk = false,
             corporateActionEffects = listOf(
                 BacktestCorporateActionEffect(
                     actionId = "dividend-1",
@@ -84,15 +87,31 @@ class BacktestExperimentPayloadCodecTest {
                     affectedQuantity = BigDecimal("4"),
                     dividendReceivableBase = BigDecimal("4"),
                     payableAtEpochMillis = 5000L
+                ),
+                BacktestCorporateActionEffect(
+                    actionId = "delist-1",
+                    actionType = BacktestCorporateActionType.DELISTING_SETTLEMENT,
+                    instrumentId = "asset",
+                    listingId = "listing",
+                    currency = "EUR",
+                    effectiveAtEpochMillis = 6000L,
+                    affectedQuantity = BigDecimal("2"),
+                    settlementPrice = BigDecimal("25"),
+                    settlementProceedsBase = BigDecimal("50")
                 )
             )
         )
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v5\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v6\n"))
         assertEquals(true, encoded.contains("corporate-action"))
         assertEquals(true, encoded.contains("dividend-1"))
         assertEquals(true, encoded.contains("5000"))
         assertEquals(true, encoded.contains("4"))
+        assertEquals(true, encoded.contains("delist-1"))
+        assertEquals(true, encoded.contains("POINT_IN_TIME_MEMBERSHIP"))
+        assertEquals(true, encoded.contains("false"))
+        assertEquals(true, encoded.contains("25"))
+        assertEquals(true, encoded.contains("50"))
     }
 
     private fun request(cash: String, intents: List<BacktestTradeIntent>, fx: List<BacktestFxRate>) =

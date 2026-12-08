@@ -10,12 +10,12 @@ import java.math.BigDecimal
  */
 object BacktestExperimentPayloadCodec {
     fun encodeRequest(request: BacktestRunRequest): String = buildString {
-        append("aportiq-backtest-request-v3\n")
+        append("aportiq-backtest-request-v4\n")
         append(record("header", listOf(
             request.runId, request.baseCurrency, request.startAtEpochMillis.toString(),
             request.endAtEpochMillis.toString(), decimal(request.initialCash),
             request.maxValuationPriceAgeMillis.toString(), request.maxValuationFxAgeMillis.toString(),
-            request.maxCorporateActionFxAgeMillis.toString()
+            request.maxCorporateActionFxAgeMillis.toString(), request.requirePointInTimeUniverse.toString()
         )))
         request.intents.sortedWith(compareBy({ it.generatedAtEpochMillis }, { it.intentId })).forEach { intent ->
             append(record("intent", listOf(
@@ -41,12 +41,12 @@ object BacktestExperimentPayloadCodec {
     }
 
     fun encodeResult(result: BacktestRunResult): String = buildString {
-        append("aportiq-backtest-result-v5\n")
+        append("aportiq-backtest-result-v6\n")
         append(record("header", listOf(
             result.runId, result.datasetFingerprint, decimal(result.endingCash),
             decimal(result.totalCostsBase), decimal(result.realizedPnlBase),
             decimal(result.unrealizedPnlBase), decimal(result.endingEquityBase), decimal(result.totalPnlBase),
-            decimal(result.dividendReceivablesBase)
+            decimal(result.dividendReceivablesBase), result.universeBasis.name, result.survivorshipBiasRisk.toString()
         )))
         result.fills.sortedWith(compareBy({ it.filledAtEpochMillis }, { it.intentId })).forEach { fill ->
             append(record("fill", listOf(
@@ -74,7 +74,9 @@ object BacktestExperimentPayloadCodec {
                     effect.actionId, effect.actionType.name, effect.instrumentId, effect.listingId,
                     effect.currency, effect.effectiveAtEpochMillis.toString(), decimal(effect.affectedQuantity),
                     effect.splitRatio?.let(::decimal).orEmpty(), decimal(effect.dividendReceivableBase),
-                    effect.payableAtEpochMillis?.toString().orEmpty()
+                    effect.payableAtEpochMillis?.toString().orEmpty(),
+                    effect.settlementPrice?.let(::decimal).orEmpty(),
+                    decimal(effect.settlementProceedsBase)
                 )))
             }
     }
