@@ -58,22 +58,15 @@ class VerifiedAssetClassificationRepositoryTest {
     )
 
     private suspend fun createInstrument() {
-        repository.createPortfolio("Classification", "EUR")
-        repository.getOrCreateInstrument("METAL", "USD")
-        val created = repository.instruments().single()
-        // The helper uses a stable ID for the rest of each test.
-        if (created.id != "instrument-1") {
-            val dao = database.portfolioDao()
-            dao.insertInstrument(
-                InstrumentEntity(
-                    id = "instrument-1",
-                    symbol = "METAL",
-                    name = "Metal reference",
-                    currency = "USD",
-                    assetType = "COMMODITY"
-                )
+        database.portfolioDao().insertInstrument(
+            InstrumentEntity(
+                id = "instrument-1",
+                symbol = "METAL",
+                name = "Metal reference",
+                currency = "USD",
+                assetType = "COMMODITY"
             )
-        }
+        )
     }
 
     @Test
