@@ -82,6 +82,24 @@ class PortfolioValuationSnapshotPersistenceTest {
     }
 
     @Test
+    fun rejectsSnapshotWhosePersistedPositionBreakdownDoesNotReconcile() = runBlocking {
+        portfolios.insertPortfolio(PortfolioEntity("p1", "Portfolio", "EUR", 1L))
+        val valid = snapshot("p1", "2026-12-08", 1_796_702_400_000L)
+        val incompletePerformance = valid.toCompleteDomain().performance.copy(
+            positionExposuresBase = emptyList(),
+            marketDataUsed = emptyList()
+        )
+        try {
+            snapshots.saveCompleteSnapshot(
+                valid.copy(performancePayload = PortfolioPerformanceSnapshotCodec.encode(incompletePerformance))
+            )
+            fail("Expected incomplete position breakdown rejection")
+        } catch (_: IllegalArgumentException) {
+            assertNull(snapshots.getForDate("p1", "2026-12-08"))
+        }
+    }
+
+    @Test
     fun rejectsInvalidSnapshotBeforeWritingAnyRow() = runBlocking {
         portfolios.insertPortfolio(PortfolioEntity("p1", "Portfolio", "EUR", 1L))
         try {
