@@ -36,19 +36,33 @@ Mostrar cartera, instrumento, lado, cantidad, tipo, límite, precio observado, c
 
 PR #184 añade un codec JSON lossless (decimales como texto), helpers de guardado/restauración y una sesión que coordina propuestas aprobadas, ejecución paper, snapshot durable y sincronización de fills con ledger. También incorpora una pantalla de propuestas MARKET/LIMIT con aprobación/rechazo y consulta de órdenes/fills.
 
-## Cotizaciones paper EODHD (lote en curso)
+## Cotizaciones paper EODHD y ejecución supervisada (IP-20)
 
 `EodhdPaperQuoteProvider` consume el endpoint oficial `/api/us-quote-delayed`, que entrega bid/ask, tamaños y timestamps independientes para acciones y ETF de EE. UU. La respuesta se contrasta contra el símbolo EODHD, MIC y moneda del listing seleccionado. Cada lado debe tener precio positivo, tamaño positivo y timestamp no futuro ni obsoleto; los spreads cruzados se rechazan.
 
 - Cobertura habilitada inicialmente: solo listings XNAS/XNYS en USD, mapeados a EODHD `US`. No se extrapola cobertura a Europa, metales, FX ni otros MIC.
 - Los datos son retrasados, no un feed de ejecución ni una garantía de precio disponible. La liquidez simulada se limita al tamaño bid/ask reportado por el proveedor.
-- La sesión de mercado debe proceder de una ventana autoritativa inyectada por el calendario. Si no está disponible, el adaptador falla cerrado; no deduce horarios ni festivos de la hora del teléfono.
-- La pantalla ya permite consultar y mostrar el bid/ask retrasado del listing seleccionado, pero solo con un mapping EODHD verificado y vigente. La consulta es informativa y no envía órdenes.
-- El proveedor solo entrega la cotización. La conexión de este adaptador al runtime por cartera/cuenta y la ejecución desde la cola siguen pendientes; la presencia de este adapter no significa que la pantalla pueda ejecutar órdenes.
-- Fuente: [EODHD Live v2 for US Stocks: Extended Quotes](https://eodhd.com/financial-apis/live-v2-for-us-stocks-extended-quotes-2025).
+- La sesión de mercado procede de una ventana autoritativa del calendario EODHD, con festivos, cierres anticipados y overrides por MIC/fecha. Si no está disponible, el adaptador falla cerrado.
+- `PaperMarketQuote` conserva los timestamps de bid y ask por separado. El motor rechaza cada lado obsoleto o fuera de orden; la identidad de liquidez incluye ambos timestamps y la fuente, y se restaura desde snapshots. Una actualización de un solo lado no reutiliza la liquidez consumida del snapshot anterior.
 
-**Límites actuales de la aplicación:** la pantalla todavía no instancia ni restaura automáticamente la sesión. No se inventan spreads ni volumen ejecutable a partir de cierres EOD. IP-20 sigue abierta hasta cablear el ciclo de vida, completar el proveedor/calendario para los mercados admitidos, probar el replay y validar el recorrido completo en Android.
+### Aprobación y envío
 
-## Paper broker
+Room v7 almacena `approvedQuotePayload` con la versión exacta de la cotización revisada y la política de ejecución: listing, instrumento, MIC, símbolo/exchange EODHD, divisa, bid/ask, tamaños, timestamps, sesión, antigüedad máxima, slippage y comisiones.
 
-Debe ser imposible que el modo paper alcance endpoint, token o cuenta real. Los supuestos de fill, slippage, spread y latencia deben ser visibles y parametrizables. Probar rechazos, parciales, errores y cancelaciones.
+- La pantalla exige guardar explícitamente la política. Se permite comisión fija/proporcional cero, pero no se presupone silenciosamente.
+- La aprobación queda ligada al payload de orden, listing, mapping, cotización y costes. `PaperTradingSession` vuelve a derivar el payload de la fuente de cotización real del broker y el repositorio exige igualdad exacta antes de enviar.
+- Antes de ejecutar un lote, la app refresca todas las cotizaciones y valida todas las propuestas. Si cambia un precio, tamaño, timestamp, mapping o supuesto de coste, no envía ninguna propuesta de ese lote; el usuario debe consultar y aprobar de nuevo.
+- Una aprobación antigua de Room v6 sin cotización puede renovarse mientras no exista una orden. Una propuesta ya enviada no puede cambiar de aprobación.
+- Los resultados indeterminados detienen el lote; no se tratan como rechazos ni se reintentan a ciegas.
+- Las órdenes resting pueden procesarse con cotizaciones nuevas solo si se conserva el mapping y la política de costes aprobados. Se pueden cancelar sin necesitar una cotización nueva.
+- `PaperTradingRuntime` restaura una sesión por cartera/cuenta desde ledger + snapshot Room y ejecuta replay idempotente. Por limitaciones del esquema de snapshot actual, bloquea cuentas compartidas entre carteras, cuentas multimoneda, posiciones sin listing explícito y varios listings del mismo instrumento.
+
+### Límites actuales
+
+- Solo PaperBroker; sin endpoint, credencial ni ruta de broker real.
+- Solo XNAS/XNYS y USD con mapping EODHD verificado y vigente. La cotización es retrasada y la liquidez es el tamaño publicado, no profundidad completa.
+- No se modelan latencia, prioridad de cola, impacto de mercado, impuestos, custodia, FX ni settlement diferido.
+- Sigue pendiente la validación manual en dispositivo Android del ciclo propuesta → consulta bid/ask → aprobación → ejecución → fill → ledger → reinicio/restauración.
+- No se declara paper trading validado para uso continuo hasta completar esa prueba manual y ampliar la cobertura de mercados de forma explícita.
+
+Fuente del adaptador: [EODHD Live v2 for US Stocks: Extended Quotes](https://eodhd.com/financial-apis/live-v2-for-us-stocks-extended-quotes-2025).
