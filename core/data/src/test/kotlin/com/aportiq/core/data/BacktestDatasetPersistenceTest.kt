@@ -21,15 +21,20 @@ class BacktestDatasetPersistenceTest {
     }
     @After fun tearDown() = db.close()
 
-    @Test fun storesVersionedDatasetContentAndRejectsMutationOfExistingVersion() = runBlocking {
-        val dao = db.backtestDatasetDao()
-        val record = BacktestDatasetEntity("daily-us", "v1", "sha256:" + "a".repeat(64), "manifest-v1",
-            "canonical-bars-v1", 10L)
-        assertEquals(true, dao.appendImmutable(record))
-        assertEquals(record, dao.get("daily-us", "v1"))
-        assertEquals(false, dao.appendImmutable(record))
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { dao.appendImmutable(record.copy(contentFingerprint = "sha256:" + "b".repeat(64))) }
+    @Test fun storesVersionedDatasetContentAndRejectsMutationOfExistingVersion() {
+        runBlocking {
+            val dao = db.backtestDatasetDao()
+            val record = BacktestDatasetEntity("daily-us", "v1", "sha256:" + "a".repeat(64), "manifest-v1",
+                "canonical-bars-v1", 10L)
+            assertEquals(true, dao.appendImmutable(record))
+            assertEquals(record, dao.get("daily-us", "v1"))
+            assertEquals(false, dao.appendImmutable(record))
+            try {
+                dao.appendImmutable(record.copy(contentFingerprint = "sha256:" + "b".repeat(64)))
+                throw AssertionError("Expected immutable version conflict")
+            } catch (_: IllegalArgumentException) {
+                // Expected: the same dataset version cannot be rewritten.
+            }
         }
     }
 }
