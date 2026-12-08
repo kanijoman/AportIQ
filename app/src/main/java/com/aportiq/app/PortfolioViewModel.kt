@@ -248,6 +248,36 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun savePaperExecutionPolicy(
+        maxQuoteAgeMinutes: String,
+        slippageBps: String,
+        fixedFee: String,
+        proportionalFeeRate: String
+    ) {
+        try {
+            val minutes = maxQuoteAgeMinutes.trim().toLong()
+            require(minutes in 1L..60L) { "La antigüedad máxima debe estar entre 1 y 60 minutos" }
+            val policy = PaperExecutionPolicy(
+                maxQuoteAgeMillis = Math.multiplyExact(minutes, 60_000L),
+                slippageBps = BigDecimal(slippageBps.trim()),
+                fixedFee = BigDecimal(fixedFee.trim()),
+                proportionalFeeRate = BigDecimal(proportionalFeeRate.trim())
+            )
+            paperExecutionPolicyStore.save(policy)
+            mutableScreenState.value = mutableScreenState.value.copy(
+                paperPolicyConfigured = true,
+                paperPolicySummary = "Política guardada · edad máx. ${minutes} min · slippage ${policy.slippageBps} bps · comisión fija ${policy.fixedFee} · tasa ${policy.proportionalFeeRate}",
+                paperMaxQuoteAgeMinutes = minutes.toString(),
+                paperSlippageBps = policy.slippageBps.toPlainString(),
+                paperFixedFee = policy.fixedFee.toPlainString(),
+                paperProportionalFeeRate = policy.proportionalFeeRate.toPlainString()
+            )
+            publishMessage("Política de ejecución paper guardada")
+        } catch (failure: Exception) {
+            publishScreenError(failure, "No se pudo guardar la política paper")
+        }
+    }
+
     fun createPaperProposal(
         side: BrokerOrderSide,
         orderType: BrokerOrderType,
@@ -300,17 +330,39 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun approvePaperProposal(proposalId: String) {
-        val portfolio = mutableScreenState.value.selectedPortfolio ?: return
+        val state = mutableScreenState.value
+        val portfolio = state.selectedPortfolio ?: return
+        val proposal = state.paperProposals.singleOrNull { it.id == proposalId } ?: return
         viewModelScope.launch {
             try {
+                require(proposal.portfolioId == portfolio.id && proposal.brokerAccountId == state.operationAccountId) {
+                    "Selecciona la cartera y cuenta propietarias de la propuesta"
+                }
+                val policy = paperExecutionPolicyStore.read()
+                    ?: throw IllegalStateException("Guarda primero la política de slippage y comisiones")
+                require(lastPaperQuoteListingId == proposal.listingId &&
+                    state.paperQuoteListingId == proposal.listingId
+                ) { "Consulta el bid/ask del listing de esta propuesta antes de aprobarla" }
+                val quote = paperQuoteSource.quoteFor(proposal.instrumentId)
+                    ?: throw IllegalStateException("No hay una cotización bid/ask disponible")
+                val now = System.currentTimeMillis()
+                require(quote.sessionOpen && quote.sessionClosesAtEpochMillis > now) {
+                    "La sesión de mercado está cerrada"
+                }
+                require(now >= quote.bidObservedAtEpochMillis && now >= quote.askObservedAtEpochMillis &&
+                    now - quote.bidObservedAtEpochMillis <= policy.maxQuoteAgeMillis &&
+                    now - quote.askObservedAtEpochMillis <= policy.maxQuoteAgeMillis
+                ) { "La cotización ha caducado; actualízala antes de aprobar" }
+                val quotePayload = PaperQuoteApprovalCodec.encode(proposal.listingId, quote)
                 paperTradingRepository.approveProposal(
                     proposalId = proposalId,
                     approver = "local-user",
-                    nowEpochMillis = System.currentTimeMillis(),
-                    note = "Aprobación explícita desde AportIQ"
+                    nowEpochMillis = now,
+                    approvedQuotePayload = quotePayload,
+                    note = "Aprobación explícita de orden y cotización EODHD retrasada"
                 )
                 refreshPaperTrading(portfolio.id)
-                publishMessage("Propuesta aprobada. Pendiente de ejecución simulada; no se ha enviado a ningún broker.")
+                publishMessage("Propuesta y cotización aprobadas. Aún no se ha enviado al simulador.")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
