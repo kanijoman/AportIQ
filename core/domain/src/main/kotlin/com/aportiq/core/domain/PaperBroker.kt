@@ -35,6 +35,48 @@ data class PaperBrokerAccountConfig(
     val initialPositions: List<PaperPositionSeed> = emptyList()
 )
 
+data class PaperBrokerPositionStateSnapshot(
+    val instrumentId: String,
+    val quantity: BigDecimal,
+    val averageEntryPrice: BigDecimal
+)
+
+data class PaperBrokerAccountStateSnapshot(
+    val accountId: String,
+    val cash: BigDecimal,
+    val positions: List<PaperBrokerPositionStateSnapshot>
+)
+
+data class PaperBrokerRequestSnapshot(
+    val accountId: String,
+    val clientOrderId: String,
+    val request: BrokerOrderRequest
+)
+
+data class PaperBrokerQuoteLiquiditySnapshot(
+    val instrumentId: String,
+    val marketId: String,
+    val currency: String,
+    val observedAtEpochMillis: Long,
+    val bidRemaining: BigDecimal,
+    val askRemaining: BigDecimal
+)
+
+/** Complete versioned state needed to resume the deterministic simulator without resetting liquidity or idempotency. */
+data class PaperBrokerStateSnapshot(
+    val schemaVersion: Int,
+    val accounts: List<PaperBrokerAccountStateSnapshot>,
+    val requests: List<PaperBrokerRequestSnapshot>,
+    val orders: List<BrokerOrder>,
+    val executions: List<BrokerExecution>,
+    val orderSessionCloses: Map<String, Long>,
+    val buyReservationPrices: Map<String, BigDecimal>,
+    val latestQuoteTimestamps: Map<String, Long>,
+    val quoteLiquidity: List<PaperBrokerQuoteLiquiditySnapshot>,
+    val orderSequence: Long,
+    val executionSequence: Long
+)
+
 data class PaperExecutionPolicy(
     val maxQuoteAgeMillis: Long,
     /** 10 means ten basis points; applied adversely to bid/ask. */
@@ -65,6 +107,7 @@ private data class PaperQuoteKey(
 private class PaperLiquidity(quote: PaperMarketQuote) {
     var bidRemaining: BigDecimal = quote.bidAvailableQuantity
     var askRemaining: BigDecimal = quote.askAvailableQuantity
+    constructor(bidRemaining: BigDecimal, askRemaining: BigDecimal) : this(PaperMarketQuote("", "", "EUR", BigDecimal.ONE, BigDecimal.ONE, bidRemaining, askRemaining, 0L, false, 1L))
 }
 
 /**
@@ -80,7 +123,8 @@ class PaperBroker(
     private val marketDataSource: PaperMarketDataSource,
     private val policy: PaperExecutionPolicy,
     private val now: () -> Long,
-    private val supportedMarkets: Set<String>
+    private val supportedMarkets: Set<String>,
+    restoredState: PaperBrokerStateSnapshot? = null
 ) : BrokerPort {
     override val providerId: String = "aportiq-paper"
 
@@ -131,6 +175,84 @@ class PaperBroker(
             }.toMutableMap()
             accountStates[config.accountId] = PaperAccountState(config, config.initialCash, positions)
         }
+        restoredState?.let { restoreState(it) }
+    }
+
+    /** Export a lossless state image; persist it with PaperTradingRepository before acknowledging durable operation. */
+    suspend fun exportState(): PaperBrokerStateSnapshot = synchronized(stateLock) {
+        PaperBrokerStateSnapshot(
+            schemaVersion = 1,
+            accounts = accountStates.values.map { account ->
+                PaperBrokerAccountStateSnapshot(
+                    account.config.accountId, account.cash,
+                    account.positions.toSortedMap().map { (instrumentId, position) ->
+                        PaperBrokerPositionStateSnapshot(instrumentId, position.quantity, position.averageEntryPrice)
+                    }
+                )
+            },
+            requests = requests.map { (key, request) -> PaperBrokerRequestSnapshot(key.first, key.second, request) },
+            orders = orders.values.toList(),
+            executions = executions.toList(),
+            orderSessionCloses = orderSessionCloses.toMap(),
+            buyReservationPrices = buyReservationPrices.toMap(),
+            latestQuoteTimestamps = latestQuoteTimestamps.toMap(),
+            quoteLiquidity = quoteLiquidity.map { (key, liquidity) ->
+                PaperBrokerQuoteLiquiditySnapshot(
+                    key.instrumentId, key.marketId, key.currency, key.observedAtEpochMillis,
+                    liquidity.bidRemaining, liquidity.askRemaining
+                )
+            },
+            orderSequence = orderSequence,
+            executionSequence = executionSequence
+        )
+    }
+
+    private fun restoreState(state: PaperBrokerStateSnapshot) {
+        require(state.schemaVersion == 1) { "Unsupported PaperBroker state schema" }
+        require(state.accounts.map { it.accountId }.toSet() == accountStates.keys) {
+            "Persisted PaperBroker accounts do not match configured accounts"
+        }
+        state.accounts.forEach { saved ->
+            require(saved.cash.signum() >= 0) { "Persisted paper cash cannot be negative" }
+            val account = requireNotNull(accountStates[saved.accountId])
+            require(saved.positions.map { it.instrumentId }.distinct().size == saved.positions.size)
+            account.cash = saved.cash
+            account.positions.clear()
+            saved.positions.forEach { position ->
+                require(position.instrumentId.isNotBlank() && position.quantity.signum() > 0 &&
+                    position.averageEntryPrice.signum() > 0
+                ) { "Persisted paper position is invalid" }
+                account.positions[position.instrumentId] =
+                    PaperPositionState(position.quantity, position.averageEntryPrice)
+            }
+        }
+        require(state.orders.map { it.brokerOrderId }.distinct().size == state.orders.size)
+        require(state.executions.map { it.executionId }.distinct().size == state.executions.size)
+        require(state.requests.map { it.accountId to it.clientOrderId }.distinct().size == state.requests.size)
+        require(state.orders.all { it.accountId in accountStates })
+        require(state.executions.all { it.accountId in accountStates && it.brokerOrderId in state.orders.map { order -> order.brokerOrderId } })
+        require(state.orderSessionCloses.keys.all { id -> state.orders.any { it.brokerOrderId == id } })
+        require(state.buyReservationPrices.keys.all { id -> state.orders.any { it.brokerOrderId == id } })
+        require(state.buyReservationPrices.values.all { it.signum() > 0 })
+        require(state.latestQuoteTimestamps.values.all { it >= 0L })
+        require(state.quoteLiquidity.map { listOf(it.instrumentId, it.marketId, it.currency, it.observedAtEpochMillis) }.distinct().size == state.quoteLiquidity.size)
+        require(state.quoteLiquidity.all { it.bidRemaining.signum() >= 0 && it.askRemaining.signum() >= 0 })
+        require(state.orderSequence >= state.orders.size.toLong() && state.executionSequence >= state.executions.size.toLong())
+        state.requests.forEach { saved ->
+            require(saved.request.accountId == saved.accountId && saved.request.clientOrderId == saved.clientOrderId)
+            requests[saved.accountId to saved.clientOrderId] = saved.request
+        }
+        state.orders.forEach { orders[it.brokerOrderId] = it }
+        state.executions.forEach { executions.add(it) }
+        orderSessionCloses.putAll(state.orderSessionCloses)
+        buyReservationPrices.putAll(state.buyReservationPrices)
+        latestQuoteTimestamps.putAll(state.latestQuoteTimestamps)
+        state.quoteLiquidity.forEach { saved ->
+            quoteLiquidity[PaperQuoteKey(saved.instrumentId, saved.marketId, saved.currency, saved.observedAtEpochMillis)] =
+                PaperLiquidity(saved.bidRemaining, saved.askRemaining)
+        }
+        orderSequence = state.orderSequence
+        executionSequence = state.executionSequence
     }
 
     override suspend fun capabilities() = synchronized(stateLock) { BrokerCapabilities(
