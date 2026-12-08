@@ -84,7 +84,9 @@ data class BacktestRunRequest(
     val initialCash: BigDecimal,
     val intents: List<BacktestTradeIntent>,
     val fxRates: List<BacktestFxRate>,
-    val costs: BacktestCostModel
+    val costs: BacktestCostModel,
+    /** Maximum permitted age of the final market observation at the backtest end. */
+    val maxValuationPriceAgeMillis: Long = Long.MAX_VALUE
 ) {
     init {
         require(runId.isNotBlank()) { "Backtest run ID is required" }
@@ -92,7 +94,7 @@ data class BacktestRunRequest(
         require(startAtEpochMillis >= 0L && endAtEpochMillis > startAtEpochMillis) {
             "Backtest time range is invalid"
         }
-        require(initialCash.signum() >= 0) { "Initial cash cannot be negative" }
+        require(initialCash.signum() >= 0) { "Initial cash cannot be negative" }\n        require(maxValuationPriceAgeMillis >= 0L) { "Maximum valuation price age cannot be negative" }
     }
 }
 
@@ -117,15 +119,16 @@ data class BacktestPosition(
     val listingId: String,
     val quantity: BigDecimal,
     /** Remaining acquisition cost in portfolio base currency, including buy commissions. */
-    val costBasisBase: BigDecimal
+    val costBasisBase: BigDecimal,
+    val currency: String = "USD"
 ) {
     init {
-        require(instrumentId.isNotBlank() && listingId.isNotBlank())
+        require(instrumentId.isNotBlank() && listingId.isNotBlank() && currency.matches(Regex("[A-Z]{3}")))
         require(quantity.signum() > 0 && costBasisBase.signum() >= 0)
     }
 }
 
-data class BacktestRunResult(
+data class BacktestPositionValuation(\n    val instrumentId: String,\n    val listingId: String,\n    val currency: String,\n    val quantity: BigDecimal,\n    val price: BigDecimal,\n    val priceAtEpochMillis: Long,\n    val fxRate: BigDecimal,\n    val marketValueBase: BigDecimal\n)\n\ndata class BacktestRunResult(
     val runId: String,
     val datasetFingerprint: String,
     val fills: List<BacktestFill>,
@@ -269,7 +272,7 @@ object BacktestExecutionEngine {
             if (intent.side == BacktestSide.BUY) {
                 val acquisitionCost = grossValueBase.add(commission, mc)
                 positions[positionKey] = if (existingPosition == null) {
-                    BacktestPosition(intent.instrumentId, intent.listingId, fillQuantity, acquisitionCost)
+                    BacktestPosition(intent.instrumentId, intent.listingId, fillQuantity, acquisitionCost, bar.currency)
                 } else {
                     existingPosition.copy(
                         quantity = existingPosition.quantity.add(fillQuantity, mc),
