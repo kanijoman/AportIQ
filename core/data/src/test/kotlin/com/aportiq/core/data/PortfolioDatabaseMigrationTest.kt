@@ -84,6 +84,12 @@ class PortfolioDatabaseMigrationDeviceTest {
             assertEquals(emptyList<ListingEntity>(), dao.getListingsForInstrument("legacy-instrument"))
             assertEquals(5, migrated.openHelper.writableDatabase.version)
             assertEquals(1L, migrated.openHelper.writableDatabase.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'portfolio_valuation_snapshots'").simpleQueryForLong())
+            migrated.openHelper.writableDatabase.query("PRAGMA table_info(portfolio_valuation_snapshots)").use { cursor ->
+                val columns = buildList {
+                    while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name")))
+                }
+                assertTrue(columns.contains("performancePayload"))
+            }
         } finally {
             migrated.close()
             context.deleteDatabase(name)
