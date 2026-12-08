@@ -71,11 +71,14 @@ object BacktestRiskMetricsCalculator {
         }
         val totalReturn = ending.divide(initial, mc).subtract(BigDecimal.ONE, mc)
         val periodCount = returns.size
+        val annualizationExponent = periodsPerYear.toDouble() / periodCount
         val annualizedReturn = if (ending.signum() == 0) {
             BigDecimal("-1")
+        } else if (annualizationExponent % 1.0 == 0.0) {
+            ending.divide(initial, mc).pow(annualizationExponent.toInt(), mc).subtract(BigDecimal.ONE, mc)
         } else {
             BigDecimal.valueOf(
-                Math.pow(ending.divide(initial, mc).toDouble(), periodsPerYear.toDouble() / periodCount) - 1.0
+                Math.pow(ending.divide(initial, mc).toDouble(), annualizationExponent) - 1.0
             )
         }
 
