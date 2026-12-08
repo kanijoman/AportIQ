@@ -1,6 +1,8 @@
 package com.aportiq.core.data
 
 import com.aportiq.core.domain.MarketPriceBasis
+import com.aportiq.core.domain.MarketSessionOverride
+import com.aportiq.core.domain.MarketSessionOverrideType
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
