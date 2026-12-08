@@ -86,4 +86,26 @@ class BacktestPositionAccountingTest {
         }
     }
 
+
+    @Test
+    fun rejectsStaleFxInsteadOfReportingAnUnqualifiedEquityValue() {
+        val fx = BacktestFxRate("USD", "EUR", d("0.9"), 1_000L, 1_000L)
+        val usdRequest = request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L)))
+            .copy(baseCurrency = "USD", fxRates = listOf(fx), maxValuationFxAgeMillis = 100L)
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestExecutionEngine.run(dataset(), usdRequest)
+        }
+    }
+
+    @Test
+    fun convertsClosingMarketValueUsingTheLatestAvailablePointInTimeFxRate() {
+        val usdRequest = request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L)))
+            .copy(baseCurrency = "USD", fxRates = listOf(
+                BacktestFxRate("USD", "EUR", d("0.9"), 1_000L, 1_000L),
+                BacktestFxRate("USD", "EUR", d("0.9"), 3_900L, 3_900L)
+            ), maxValuationFxAgeMillis = 500L)
+        val result = BacktestExecutionEngine.run(dataset(), usdRequest)
+        assertEquals(0, result.positionValuations.single().marketValueBase.compareTo(d("99")))
+    }
+
 }

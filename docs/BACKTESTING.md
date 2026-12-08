@@ -79,6 +79,6 @@ El motor mantiene inventario por instrumento y listing durante el replay. Una ve
 
 ### Valoración a mercado (quinto corte IP-15)
 
-Al cierre solicitado, cada posición abierta se valora con la última apertura del mismo instrumento/listing cuya observación estaba disponible a más tardar en el cierre. La antigüedad máxima es configurable en la solicitud; una cotización ausente u obsoleta aborta el cálculo en lugar de producir patrimonio parcial. Para activos en otra divisa se exige FX observado y disponible en el cierre; no se presupone paridad ni se acepta un tipo publicado después.
+Al cierre solicitado, cada posición abierta se valora con la última apertura del mismo instrumento/listing cuya observación estaba disponible a más tardar en el cierre. La antigüedad máxima del precio y del tipo de cambio es configurable en la solicitud; una cotización ausente u obsoleta aborta el cálculo en lugar de producir patrimonio parcial. Para activos en otra divisa se exige FX observado y disponible en el cierre; no se presupone paridad ni se acepta un tipo publicado después.
 
 El resultado incorpora el detalle de valoración, valor de mercado agregado, P&L no realizado, equity final (caja más valor de mercado) y P&L total frente al efectivo inicial. La evidencia serializada avanza a request v2/result v3 para conservar la política de frescura y las cifras de cierre. Esta valoración usa la apertura más reciente disponible del dataset (no un cierre diario ajustado); dividendos, splits, impuestos y corporate actions siguen fuera del alcance.

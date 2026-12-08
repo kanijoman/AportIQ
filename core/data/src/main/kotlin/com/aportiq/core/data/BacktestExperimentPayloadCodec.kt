@@ -14,7 +14,7 @@ object BacktestExperimentPayloadCodec {
         append(record("header", listOf(
             request.runId, request.baseCurrency, request.startAtEpochMillis.toString(),
             request.endAtEpochMillis.toString(), decimal(request.initialCash),
-            request.maxValuationPriceAgeMillis.toString()
+            request.maxValuationPriceAgeMillis.toString(), request.maxValuationFxAgeMillis.toString()
         )))
         request.intents.sortedWith(compareBy({ it.generatedAtEpochMillis }, { it.intentId })).forEach { intent ->
             append(record("intent", listOf(
@@ -63,7 +63,7 @@ object BacktestExperimentPayloadCodec {
         result.positionValuations.sortedWith(compareBy({ it.instrumentId }, { it.listingId })).forEach { valuation ->
             append(record("valuation", listOf(valuation.instrumentId, valuation.listingId, valuation.currency,
                 decimal(valuation.quantity), decimal(valuation.price), valuation.priceAtEpochMillis.toString(),
-                decimal(valuation.fxRate), decimal(valuation.marketValueBase)))
+                decimal(valuation.fxRate), decimal(valuation.marketValueBase))))
         }
         result.unfilledIntentIds.sorted().forEach { append(record("unfilled", listOf(it))) }
     }

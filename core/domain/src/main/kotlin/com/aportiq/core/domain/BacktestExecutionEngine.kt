@@ -86,7 +86,9 @@ data class BacktestRunRequest(
     val fxRates: List<BacktestFxRate>,
     val costs: BacktestCostModel,
     /** Maximum permitted age of the final market observation at the backtest end. */
-    val maxValuationPriceAgeMillis: Long = Long.MAX_VALUE
+    val maxValuationPriceAgeMillis: Long = Long.MAX_VALUE,
+    /** Maximum permitted age of the final FX observation at the backtest end. */
+    val maxValuationFxAgeMillis: Long = Long.MAX_VALUE
 ) {
     init {
         require(runId.isNotBlank()) { "Backtest run ID is required" }
@@ -96,6 +98,7 @@ data class BacktestRunRequest(
         }
         require(initialCash.signum() >= 0) { "Initial cash cannot be negative" }
         require(maxValuationPriceAgeMillis >= 0L) { "Maximum valuation price age cannot be negative" }
+        require(maxValuationFxAgeMillis >= 0L) { "Maximum valuation FX age cannot be negative" }
     }
 }
 
@@ -355,7 +358,12 @@ object BacktestExecutionEngine {
                             it.observedAtEpochMillis <= request.endAtEpochMillis &&
                             it.availableAtEpochMillis <= request.endAtEpochMillis
                     }
-                    .maxByOrNull(BacktestFxRate::observedAtEpochMillis)?.rate
+                    .maxByOrNull(BacktestFxRate::observedAtEpochMillis)
+                    ?.also { fx ->
+                        require(request.endAtEpochMillis - fx.observedAtEpochMillis <= request.maxValuationFxAgeMillis) {
+                            "Closing valuation FX rate is stale for ${position.currency}/${request.baseCurrency}"
+                        }
+                    }?.rate
                     ?: throw IllegalArgumentException(
                         "No point-in-time closing FX rate for ${position.currency}/${request.baseCurrency}"
                     )
