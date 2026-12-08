@@ -11,7 +11,6 @@ enum class PreTradeRejectionReason {
     INVALID_EVALUATION_TIME,
     INVALID_SIGNAL,
     INVALID_MANUAL_INTENT,
-    INVALID_TRADE_INTENT,
     MANUAL_INTENT_EXPIRED,
     MANUAL_INTENT_STRATEGY_SCOPE_MISMATCH,
     SIGNAL_EXPIRED,
@@ -133,6 +132,14 @@ data class PreTradePortfolioState(
 )
 
 /**
+ * Closed set of valid origins for a pre-trade evaluation. The type system
+ * requires callers to choose exactly one real origin.
+ */
+sealed interface PreTradeIntent
+
+data class StrategySignalTradeIntent(val signal: StrategySignal) : PreTradeIntent
+
+/**
  * Explicit user-originated trade request. It is not a strategy signal and
  * carries no invented strategy/evaluation identifiers.
  */
@@ -147,12 +154,10 @@ data class ManualTradeIntent(
     val currency: String,
     val priceObservedAtEpochMillis: Long,
     val rationale: String
-)
+) : PreTradeIntent
 
 data class PreTradeEvaluationRequest(
-    /** Exactly one of signal or manualIntent must be supplied. */
-    val signal: StrategySignal? = null,
-    val manualIntent: ManualTradeIntent? = null,
+    val intent: PreTradeIntent,
     val riskSnapshot: RiskProfileSnapshot,
     val proposal: ProposedOrder,
     val portfolioState: PreTradePortfolioState,
@@ -188,10 +193,8 @@ object PreTradeRiskEvaluator {
 
     fun evaluate(request: PreTradeEvaluationRequest): PreTradeDecision {
         val reasons = linkedSetOf<PreTradeRejectionReason>()
-        val signal = request.signal
-        val manualIntent = request.manualIntent
-        val exactlyOneIntent = (signal == null) xor (manualIntent == null)
-        if (!exactlyOneIntent) reasons += PreTradeRejectionReason.INVALID_TRADE_INTENT
+        val signal = (request.intent as? StrategySignalTradeIntent)?.signal
+        val manualIntent = request.intent as? ManualTradeIntent
         val intentPortfolioId = signal?.portfolioId ?: manualIntent?.portfolioId.orEmpty()
         val intentInstrumentId = signal?.instrumentId ?: manualIntent?.instrumentId.orEmpty()
         val intentCurrency = signal?.currency ?: manualIntent?.currency.orEmpty()

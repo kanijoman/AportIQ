@@ -170,7 +170,7 @@ class PreTradeRiskEvaluatorTest {
             duplicateOpenOrderExists = false
         )
     ) = PreTradeEvaluationRequest(
-        signal = signal,
+        intent = StrategySignalTradeIntent(signal),
         riskSnapshot = riskSnapshot,
         proposal = proposal,
         portfolioState = state,
@@ -796,7 +796,7 @@ class PreTradeRiskEvaluatorTest {
         val snapshot = riskSnapshot.copy(profile = profile.copy(strategyId = null))
         val result = PreTradeRiskEvaluator.evaluate(
             PreTradeEvaluationRequest(
-                manualIntent = manual,
+                intent = manual,
                 riskSnapshot = snapshot,
                 proposal = proposal(),
                 portfolioState = state(),
