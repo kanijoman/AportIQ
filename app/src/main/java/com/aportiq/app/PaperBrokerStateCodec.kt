@@ -110,6 +110,14 @@ object PaperBrokerStateCodec {
         }
     }
 
+    fun encodeRequestPayload(request: BrokerOrderRequest): String = encodeRequest(request).toString()
+
+    fun decodeRequestPayload(payload: String): BrokerOrderRequest = try {
+        decodeRequest(JSONObject(payload))
+    } catch (failure: Exception) {
+        throw IllegalArgumentException("Invalid paper order request payload", failure)
+    }
+
     private fun encodeRequest(request: BrokerOrderRequest) = JSONObject()
         .put("clientOrderId", request.clientOrderId)
         .put("accountId", request.accountId)
