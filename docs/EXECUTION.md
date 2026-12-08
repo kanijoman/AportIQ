@@ -36,7 +36,7 @@ Mostrar cartera, instrumento, lado, cantidad, tipo, límite, precio observado, c
 
 PR #184 añade un codec JSON lossless (decimales como texto), helpers de guardado/restauración y una sesión que coordina propuestas aprobadas, ejecución paper, snapshot durable y sincronización de fills con ledger. También incorpora una pantalla de propuestas MARKET/LIMIT con aprobación/rechazo y consulta de órdenes/fills.
 
-## Cotizaciones paper EODHD (lote en curso)
+## Cotizaciones y ejecución paper EODHD
 
 `EodhdPaperQuoteProvider` consume el endpoint oficial `/api/us-quote-delayed`, que entrega bid/ask, tamaños y timestamps independientes para acciones y ETF de EE. UU. La respuesta se contrasta contra el símbolo EODHD, MIC y moneda del listing seleccionado. Cada lado debe tener precio positivo, tamaño positivo y timestamp no futuro ni obsoleto; los spreads cruzados se rechazan.
 
@@ -47,7 +47,8 @@ PR #184 añade un codec JSON lossless (decimales como texto), helpers de guardad
 - PaperTradingRuntime crea/restaura una sesión por cartera/cuenta desde el ledger y el snapshot Room. La cuenta paper sigue siendo monodivisa; las cuentas con posiciones ambiguas o varias listings del mismo instrumento se bloquean.
 - La aprobación humana envía únicamente el payload exacto aprobado al PaperBroker local. El flujo persiste primero el snapshot del simulador y después sincroniza orden, fills y ledger. Tras reinicio, la recuperación correlaciona las órdenes del snapshot con propuestas aprobadas por clientOrderId y reproduce los fills de forma idempotente.
 - Las órdenes LIMIT resting se procesan explícitamente contra una cotización nueva del mismo listing. Si la cotización disponible pertenece a otro listing del instrumento, el procesamiento falla cerrado. Las órdenes pueden cancelarse desde la pantalla.
-- Política paper inicial visible y persistida: antigüedad máxima 20 min, slippage adverso 10 pb, comisión fija 0 y comisión proporcional 0,10 %. Puede sustituirse por una política guardada mediante PaperExecutionPolicyStore; estos son supuestos de simulación, no costes reales del proveedor o broker.
+- Política paper inicial visible y persistida: antigüedad máxima 20 min, slippage adverso 10 pb, comisión fija 0 y comisión proporcional 0,10 %. El coste medio de adquisición incluye las comisiones de compra, igual que el ledger. Puede sustituirse por una política guardada mediante PaperExecutionPolicyStore; estos son supuestos de simulación, no costes reales del proveedor o broker.
+- Antes de devolver una sesión, el runtime reconcilia efectivo y posiciones del simulador con el ledger de esa cuenta. Un movimiento manual posterior que no exista en el simulador bloquea nuevas operaciones en vez de alterar saldos silenciosamente.
 - Cobertura habilitada inicialmente: solo listings XNAS/XNYS en USD, mapeados a EODHD US. No se extrapola cobertura a Europa, metales, FX ni otros MIC.
 - Los datos son retrasados, no un feed de ejecución ni una garantía de precio disponible. La liquidez simulada se limita al tamaño bid/ask reportado por el proveedor.
 - Fuente: [EODHD Live v2 for US Stocks: Extended Quotes](https://eodhd.com/financial-apis/live-v2-for-us-stocks-extended-quotes-2025).
