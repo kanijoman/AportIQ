@@ -2,10 +2,8 @@ package com.aportiq.app
 
 import android.content.Context
 import androidx.work.BackoffPolicy
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkRequest
@@ -32,16 +30,12 @@ class PortfolioRiskSnapshotWorkScheduler(private val workManager: WorkManager) {
     }
 
     fun schedule() {
-        val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
         val request = PeriodicWorkRequestBuilder<PortfolioRiskSnapshotWorker>(
             REPEAT_INTERVAL_HOURS,
             TimeUnit.HOURS,
             FLEX_INTERVAL_HOURS,
             TimeUnit.HOURS
         )
-            .setConstraints(constraints)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, WorkRequest.MIN_BACKOFF_MILLIS, TimeUnit.MILLISECONDS)
             .addTag(WORK_TAG)
             .build()
