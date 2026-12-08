@@ -170,5 +170,12 @@ class BacktestCorporateActionsTest {
             BacktestDatasetIntegrity.fingerprint(first),
             BacktestDatasetIntegrity.fingerprint(changed)
         )
+        val changedPaymentDate = first.copy(corporateActions = first.corporateActions.map {
+            if (it.actionId == "dividend") (it as BacktestCashDividend).copy(payableAtEpochMillis = 3_600L) else it
+        })
+        org.junit.Assert.assertNotEquals(
+            BacktestDatasetIntegrity.fingerprint(first),
+            BacktestDatasetIntegrity.fingerprint(changedPaymentDate)
+        )
     }
 }
