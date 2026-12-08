@@ -53,7 +53,10 @@ class PortfolioRiskSnapshotCapture(
         var incomplete = 0
 
         val market = marketPrices.observationsAsOf("EODHD", valuationAt, MAX_DATA_AGE_MILLIS)
-        val fx = fxObservations.observationsAsOf(valuationAt, MAX_DATA_AGE_MILLIS)
+        // Include locally retained historical FX so past trades/flows can be translated
+        // at their own timestamps; the calculator still enforces the freshness window
+        // independently at each transaction and at the current valuation instant.
+        val fx = fxObservations.observationsAsOf(valuationAt, valuationAt)
 
         portfolios.getAllPortfolios().forEach { portfolio ->
             if (snapshots.getForDate(portfolio.id, dateUtc) != null) {
