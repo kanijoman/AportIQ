@@ -2,6 +2,7 @@ package com.aportiq.core.domain
 
 import java.math.BigDecimal
 import java.math.MathContext
+import java.math.RoundingMode
 
 data class PaperMarketQuote(
     val instrumentId: String,
@@ -541,8 +542,10 @@ class PaperBroker(
             val previousQuantity = currentPosition?.quantity ?: BigDecimal.ZERO
             val previousCost = currentPosition?.averageEntryPrice?.multiply(previousQuantity) ?: BigDecimal.ZERO
             val newQuantity = previousQuantity.add(fillQuantity)
-            val averageEntry = previousCost.add(price.multiply(fillQuantity))
-                .divide(newQuantity, MathContext.DECIMAL128)
+            // The ledger's average cost includes buy fees; keep the paper
+            // position basis aligned with that accounting convention.
+            val averageEntry = previousCost.add(price.multiply(fillQuantity)).add(fee)
+                .divide(newQuantity, LedgerProjector.AVERAGE_COST_SCALE, RoundingMode.HALF_EVEN)
             account.positions[order.instrumentId] = PaperPositionState(newQuantity, averageEntry)
             liquidity.askRemaining = liquidity.askRemaining.subtract(fillQuantity)
         } else {
