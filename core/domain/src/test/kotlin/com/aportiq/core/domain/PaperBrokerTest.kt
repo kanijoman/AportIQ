@@ -219,6 +219,30 @@ class PaperBrokerTest {
     }
 
     @Test
+    fun restoresDistinctLiquiditySnapshotsWhenOneSideAdvancesAtSameOldestTimestamp() = runBlocking {
+        val firstQuote = quote(askLiquidity = "5").copy(
+            observedAtEpochMillis = 900L,
+            bidObservedAtEpochMillis = 900L,
+            askObservedAtEpochMillis = 950L
+        )
+        val (paper, source) = broker(firstQuote)
+        paper.submitOrder(order(quantity = "2")) as BrokerOrderSubmission.Accepted
+
+        val secondQuote = quote(askLiquidity = "5").copy(
+            observedAtEpochMillis = 900L,
+            bidObservedAtEpochMillis = 900L,
+            askObservedAtEpochMillis = 1_000L
+        )
+        source.quote = secondQuote
+        paper.submitOrder(order(id = "client-2", quantity = "4")) as BrokerOrderSubmission.Accepted
+
+        val restored = broker(secondQuote, restoredState = paper.exportState()).first
+        val afterRestart = restored.submitOrder(order(id = "client-3", quantity = "2")) as BrokerOrderSubmission.Accepted
+
+        assertEquals(0, afterRestart.order.filledQuantity.compareTo(d("1")))
+    }
+
+    @Test
     fun rejectsOutOfOrderAskEvenWhenOldestSideTimestampAdvanced() = runBlocking {
         val firstQuote = quote().copy(
             observedAtEpochMillis = 900L,
