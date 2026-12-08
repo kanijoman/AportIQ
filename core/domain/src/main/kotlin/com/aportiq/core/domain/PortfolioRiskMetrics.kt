@@ -142,12 +142,9 @@ object PortfolioRiskMetricsCalculator {
             null
         } else {
             val peakValue = requireNotNull(maximumPeakEquity)
-            valuations.drop(troughIndex + 1)
-                .firstOrNull { recoveryIndex ->
-                    val index = valuations.indexOf(recoveryIndex)
-                    wealthIndex[index] >= peakValue
-                }
-                ?.observedAtEpochMillis
+            (troughIndex + 1 until wealthIndex.size)
+                .firstOrNull { index -> wealthIndex[index] >= peakValue }
+                ?.let { index -> valuations[index].observedAtEpochMillis }
         }
         val recoveryDuration = if (recoveryAt == null) {
             null
