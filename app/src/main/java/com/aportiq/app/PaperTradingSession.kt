@@ -16,24 +16,28 @@ class PaperTradingSession(
     private val broker: PaperBroker,
     private val repository: PaperTradingRepository,
     private val persistence: PaperBrokerPersistence,
-    private val nowEpochMillis: () -> Long
+    private val nowEpochMillis: () -> Long,
+    private val listingIdForInstrument: (String) -> String?
 ) {
     suspend fun submitApprovedProposal(
         proposalId: String,
+        listingId: String,
         request: BrokerOrderRequest
     ): BrokerOrderSubmission {
         require(request.accountId == accountId) { "Request account does not match this paper session" }
-        val submission = repository.submitApprovedProposal(
+        require(listingIdForInstrument(request.instrumentId) == listingId) {
+            "The active paper quote belongs to a different listing"
+        }
+        val submission = repository.submitApprovedProposalToBroker(
             proposalId = proposalId,
             broker = broker,
             request = request,
-            encodeRequest = PaperBrokerStateCodec::encodeRequestPayload,
-            encodeOrder = PaperBrokerStateCodec::encodeOrderPayload,
-            nowEpochMillis = nowEpochMillis()
+            encodeRequest = PaperBrokerStateCodec::encodeRequestPayload
         )
         if (submission is BrokerOrderSubmission.Accepted) {
-            // Persist the simulator image before ledger synchronization. If the
-            // process stops afterwards, recovery can replay fills idempotently.
+            // Snapshot first. If the process stops before Room order/ledger
+            // synchronization, recovery matches the restored order to its
+            // already-approved proposal and replays its fills idempotently.
             persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
             repository.synchronizeOrder(
                 proposalId = proposalId,
