@@ -1,6 +1,7 @@
 package com.aportiq.app
 
 import com.aportiq.core.domain.*
+import java.math.BigDecimal
 import org.json.JSONArray
 import org.json.JSONObject
 
