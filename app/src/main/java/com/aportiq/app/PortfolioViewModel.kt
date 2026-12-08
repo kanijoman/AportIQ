@@ -389,6 +389,10 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectInstrument(instrumentId: String?) {
+        lastPaperQuoteListingId?.let { previous ->
+            mutableScreenState.value.listings.singleOrNull { it.id == previous }?.let { paperQuoteSource.clear(it.instrumentId) }
+        }
+        lastPaperQuoteListingId = null
         mutableScreenState.value = mutableScreenState.value.selectingInstrument(instrumentId)
         if (instrumentId == null) return
         viewModelScope.launch {
