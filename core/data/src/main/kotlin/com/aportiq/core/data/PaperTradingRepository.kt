@@ -5,6 +5,9 @@ import com.aportiq.core.domain.BrokerPort
 import com.aportiq.core.domain.BrokerOrderRequest
 import com.aportiq.core.domain.BrokerOrderSubmission
 import com.aportiq.core.domain.BrokerOrder
+import com.aportiq.core.domain.ExecutionAuditEvent
+import com.aportiq.core.domain.ExecutionAuditEventType
+import com.aportiq.core.domain.ExecutionAuditOutcome
 import java.util.UUID
 
 /**
@@ -13,6 +16,7 @@ import java.util.UUID
  * may be used. Approval is persisted before any order can be recorded.
  */
 class PaperTradingRepository(private val dao: PortfolioDao) {
+    private val auditRepository = ExecutionAuditRepository(dao)
     suspend fun saveBrokerState(
         portfolioId: String,
         accountId: String,
@@ -61,6 +65,14 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
             status = "PENDING", createdAtEpochMillis = nowEpochMillis
         )
         dao.insertPaperProposal(proposal)
+        recordAudit(
+            portfolioId = portfolioId,
+            accountId = accountId,
+            proposalId = proposalId,
+            eventType = ExecutionAuditEventType.PROPOSAL_CREATED,
+            outcome = ExecutionAuditOutcome.INFO,
+            occurredAtEpochMillis = nowEpochMillis
+        )
         return proposal
     }
 
@@ -74,7 +86,16 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         require(dao.decidePaperProposal(proposalId, "APPROVED", nowEpochMillis, approver.trim(), note) == 1) {
             "Proposal does not exist or has already been decided"
         }
-        return requireNotNull(dao.getPaperProposal(proposalId))
+        val decided = requireNotNull(dao.getPaperProposal(proposalId))
+        recordAudit(
+            portfolioId = decided.portfolioId,
+            accountId = decided.brokerAccountId,
+            proposalId = decided.id,
+            eventType = ExecutionAuditEventType.PROPOSAL_APPROVED,
+            outcome = ExecutionAuditOutcome.SUCCEEDED,
+            occurredAtEpochMillis = nowEpochMillis
+        )
+        return decided
     }
 
     suspend fun rejectProposal(
@@ -89,7 +110,17 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         require(dao.decidePaperProposal(proposalId, "REJECTED", nowEpochMillis, approver.trim(), note.trim()) == 1) {
             "Proposal does not exist or has already been decided"
         }
-        return requireNotNull(dao.getPaperProposal(proposalId))
+        val decided = requireNotNull(dao.getPaperProposal(proposalId))
+        recordAudit(
+            portfolioId = decided.portfolioId,
+            accountId = decided.brokerAccountId,
+            proposalId = decided.id,
+            eventType = ExecutionAuditEventType.PROPOSAL_REJECTED,
+            outcome = ExecutionAuditOutcome.REJECTED,
+            occurredAtEpochMillis = nowEpochMillis,
+            reasonCodes = listOf("HUMAN_REJECTION")
+        )
+        return decided
     }
 
     suspend fun persistApprovedOrder(
@@ -172,11 +203,41 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
             "Only a paper-only broker implementation may submit an approved paper proposal"
         }
         val existing = broker.findOrderByClientOrderId(request.accountId, request.clientOrderId)
-        return if (existing != null) {
+        val submission = if (existing != null) {
             BrokerOrderSubmission.Accepted(existing)
         } else {
             broker.submitOrder(request)
         }
+        when (submission) {
+            is BrokerOrderSubmission.Accepted -> recordAudit(
+                portfolioId = proposal.portfolioId,
+                accountId = proposal.brokerAccountId,
+                proposalId = proposal.id,
+                orderId = submission.order.brokerOrderId,
+                eventType = ExecutionAuditEventType.ORDER_SUBMITTED,
+                outcome = ExecutionAuditOutcome.SUCCEEDED,
+                occurredAtEpochMillis = submission.order.submittedAtEpochMillis
+            )
+            is BrokerOrderSubmission.Rejected -> recordAudit(
+                portfolioId = proposal.portfolioId,
+                accountId = proposal.brokerAccountId,
+                proposalId = proposal.id,
+                eventType = ExecutionAuditEventType.ORDER_SUBMITTED,
+                outcome = ExecutionAuditOutcome.REJECTED,
+                occurredAtEpochMillis = System.currentTimeMillis(),
+                reasonCodes = listOf("BROKER_REJECTED_${submission.reason.category.name}")
+            )
+            is BrokerOrderSubmission.Unknown -> recordAudit(
+                portfolioId = proposal.portfolioId,
+                accountId = proposal.brokerAccountId,
+                proposalId = proposal.id,
+                eventType = ExecutionAuditEventType.ORDER_SUBMITTED,
+                outcome = ExecutionAuditOutcome.FAILED,
+                occurredAtEpochMillis = System.currentTimeMillis(),
+                reasonCodes = listOf("BROKER_RESULT_UNKNOWN")
+            )
+        }
+        return submission
     }
 
     /** Compatibility entry point for callers that need immediate order persistence. */
@@ -221,7 +282,20 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
             currency = execution.currency, executedAtEpochMillis = execution.executedAtEpochMillis,
             ledgerEventId = ledger.id
         )
-        return dao.appendPaperExecutionAndLedger(record, ledger)
+        val appended = dao.appendPaperExecutionAndLedger(record, ledger)
+        if (appended) {
+            recordAudit(
+                portfolioId = order.portfolioId,
+                accountId = order.brokerAccountId,
+                proposalId = proposal.id,
+                orderId = orderId,
+                executionId = execution.executionId,
+                eventType = ExecutionAuditEventType.FILL_RECORDED,
+                outcome = ExecutionAuditOutcome.SUCCEEDED,
+                occurredAtEpochMillis = execution.executedAtEpochMillis
+            )
+        }
+        return appended
     }
 
     /** Persists the latest broker order state and imports all its executions exactly once. */
@@ -241,6 +315,38 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
             .filter { it.brokerOrderId == order.brokerOrderId }
             .sortedWith(compareBy<BrokerExecution> { it.executedAtEpochMillis }.thenBy { it.executionId })
             .map { recordExecution(order.brokerOrderId, it) }
+    }
+
+    private suspend fun recordAudit(
+        portfolioId: String,
+        accountId: String?,
+        proposalId: String?,
+        orderId: String? = null,
+        executionId: String? = null,
+        eventType: ExecutionAuditEventType,
+        outcome: ExecutionAuditOutcome,
+        occurredAtEpochMillis: Long,
+        reasonCodes: List<String> = emptyList()
+    ) {
+        val correlationId = proposalId ?: orderId ?: executionId
+            ?: throw IllegalArgumentException("Execution audit event requires a correlation identity")
+        auditRepository.appendNext(
+            ExecutionAuditEvent(
+                eventId = UUID.randomUUID().toString(),
+                sequenceNumber = 1L,
+                correlationId = correlationId,
+                portfolioId = portfolioId,
+                brokerAccountId = accountId,
+                proposalId = proposalId,
+                orderId = orderId,
+                executionId = executionId,
+                eventType = eventType,
+                outcome = outcome,
+                occurredAtEpochMillis = occurredAtEpochMillis.coerceAtLeast(0L),
+                reasonCodes = reasonCodes,
+                sourceId = "aportiq-paper"
+            )
+        )
     }
 
     suspend fun proposalsForPortfolio(portfolioId: String): List<PaperOrderProposalEntity> =
