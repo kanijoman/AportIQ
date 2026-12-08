@@ -202,10 +202,10 @@ object PortfolioPeriodicReportCsvExporter {
             row("equity", "closing", value = report.closingEquity.toPlainString())
             row("return", "twr", value = report.twr.toPlainString())
             report.netExternalFlowsByCurrency.forEach { (currency, amount) ->
-                row("cash_flow", "net_external_flow", currency, amount.toPlainString())
+                row("cash_flow", "net_external_flow", currency = currency, value = amount.toPlainString())
             }
             report.feesByCurrency.forEach { (currency, amount) ->
-                row("cost", "fees", currency, amount.toPlainString())
+                row("cost", "fees", currency = currency, value = amount.toPlainString())
             }
             report.operationCounts.forEach { (type, count) ->
                 row("operations", type.name, value = count.toString())
