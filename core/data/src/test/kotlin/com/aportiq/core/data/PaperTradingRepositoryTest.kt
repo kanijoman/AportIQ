@@ -130,6 +130,7 @@ class PaperTradingRepositoryTest {
         proposal()
         paper.approveProposal("proposal-1", "operator-1", now + 1, approvedQuotePayload = "quote-v1")
         paper.validateApprovedQuote("proposal-1", "quote-v1")
+        assertEquals("quote-v1", paper.proposalsForPortfolio(portfolioId).single().approvedQuotePayload)
         try {
             paper.validateApprovedQuote("proposal-1", "quote-v2")
             fail("A changed quote must require a fresh human approval")
