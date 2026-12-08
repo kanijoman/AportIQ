@@ -23,13 +23,13 @@ class BacktestDatasetPersistenceTest {
 
     @Test fun storesVersionedDatasetContentAndRejectsMutationOfExistingVersion() = runBlocking {
         val dao = db.backtestDatasetDao()
-        val record = BacktestDatasetEntity("daily-us", "v1", "sha256:abc", "manifest-v1",
+        val record = BacktestDatasetEntity("daily-us", "v1", "sha256:" + "a".repeat(64), "manifest-v1",
             "canonical-bars-v1", 10L)
         assertEquals(true, dao.appendImmutable(record))
         assertEquals(record, dao.get("daily-us", "v1"))
         assertEquals(false, dao.appendImmutable(record))
         assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { dao.appendImmutable(record.copy(contentFingerprint = "sha256:tampered")) }
+            runBlocking { dao.appendImmutable(record.copy(contentFingerprint = "sha256:" + "b".repeat(64))) }
         }
     }
 }
