@@ -252,7 +252,8 @@ data class PaperOrderProposalEntity(
     val createdAtEpochMillis: Long,
     val decidedAtEpochMillis: Long? = null,
     val decidedBy: String? = null,
-    val decisionNote: String? = null
+    val decisionNote: String? = null,
+    val approvedQuotePayload: String? = null
 )
 
 @Entity(
@@ -336,8 +337,15 @@ interface PortfolioDao {
     @Query("SELECT * FROM paper_order_proposals WHERE portfolioId = :portfolioId ORDER BY createdAtEpochMillis DESC, id")
     suspend fun getPaperProposalsForPortfolio(portfolioId: String): List<PaperOrderProposalEntity>
 
-    @Query("UPDATE paper_order_proposals SET status = :status, decidedAtEpochMillis = :decidedAt, decidedBy = :decidedBy, decisionNote = :note WHERE id = :id AND status = 'PENDING'")
-    suspend fun decidePaperProposal(id: String, status: String, decidedAt: Long, decidedBy: String, note: String?): Int
+    @Query("UPDATE paper_order_proposals SET status = :status, decidedAtEpochMillis = :decidedAt, decidedBy = :decidedBy, decisionNote = :note, approvedQuotePayload = :approvedQuotePayload WHERE id = :id AND status = 'PENDING'")
+    suspend fun decidePaperProposal(
+        id: String,
+        status: String,
+        decidedAt: Long,
+        decidedBy: String,
+        note: String?,
+        approvedQuotePayload: String?
+    ): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPaperOrder(order: PaperOrderRecordEntity)
@@ -775,6 +783,12 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
 }
 
 
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE paper_order_proposals ADD COLUMN approvedQuotePayload TEXT")
+    }
+}
+
 val MIGRATION_5_6 = object : Migration(5, 6) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS paper_trading_state (
@@ -817,7 +831,7 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
 
 @Database(
     entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class, PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class, PaperExecutionRecordEntity::class],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
@@ -829,7 +843,7 @@ abstract class PortfolioDatabase : RoomDatabase() {
 
         fun get(context: Context): PortfolioDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PortfolioDatabase::class.java, "aportiq.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
                 .also { INSTANCE = it }
         }
