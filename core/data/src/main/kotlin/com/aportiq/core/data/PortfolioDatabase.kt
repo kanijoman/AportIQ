@@ -293,6 +293,34 @@ data class PaperExecutionRecordEntity(
     val ledgerEventId: String
 )
 
+@Entity(
+    tableName = "execution_audit_events",
+    foreignKeys = [ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.RESTRICT)],
+    indices = [
+        Index(value = ["portfolioId", "sequenceNumber"], unique = true),
+        Index("correlationId"), Index("proposalId"), Index("orderId"),
+        Index("executionId"), Index("occurredAtEpochMillis")
+    ]
+)
+data class ExecutionAuditEventEntity(
+    @PrimaryKey val eventId: String,
+    val sequenceNumber: Long,
+    val correlationId: String,
+    val portfolioId: String,
+    val brokerAccountId: String?,
+    val proposalId: String?,
+    val orderId: String?,
+    val executionId: String?,
+    val eventType: String,
+    val outcome: String,
+    val occurredAtEpochMillis: Long,
+    /** Pipe-separated stable reason codes; the domain validator excludes the delimiter. */
+    val reasonCodes: String,
+    val riskProfileId: String?,
+    val riskProfileVersion: Int?,
+    val sourceId: String?
+)
+
 @Dao
 interface PortfolioValuationSnapshotDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -320,6 +348,37 @@ interface PortfolioValuationSnapshotDao {
 
 @Dao
 interface PortfolioDao {
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertExecutionAuditEvent(event: ExecutionAuditEventEntity)
+
+    @Query("SELECT * FROM execution_audit_events WHERE eventId = :eventId LIMIT 1")
+    suspend fun getExecutionAuditEvent(eventId: String): ExecutionAuditEventEntity?
+
+    @Query("SELECT MAX(sequenceNumber) FROM execution_audit_events WHERE portfolioId = :portfolioId")
+    suspend fun latestExecutionAuditSequence(portfolioId: String): Long?
+
+    @Query("SELECT * FROM execution_audit_events WHERE portfolioId = :portfolioId ORDER BY sequenceNumber ASC")
+    suspend fun getExecutionAuditEventsForPortfolio(portfolioId: String): List<ExecutionAuditEventEntity>
+
+    @Query("SELECT * FROM execution_audit_events WHERE correlationId = :correlationId ORDER BY occurredAtEpochMillis ASC, sequenceNumber ASC")
+    suspend fun getExecutionAuditEventsForCorrelation(correlationId: String): List<ExecutionAuditEventEntity>
+
+    @Transaction
+    suspend fun appendExecutionAuditEvent(event: ExecutionAuditEventEntity): Boolean {
+        val existing = getExecutionAuditEvent(event.eventId)
+        if (existing != null) {
+            require(existing == event) { "Audit event ID was reused with different content" }
+            return false
+        }
+        val expectedSequence = (latestExecutionAuditSequence(event.portfolioId) ?: 0L) + 1L
+        require(event.sequenceNumber == expectedSequence) {
+            "Audit sequence must be contiguous within its portfolio"
+        }
+        insertExecutionAuditEvent(event)
+        return true
+    }
+
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun savePaperTradingState(state: PaperTradingStateEntity)
@@ -815,9 +874,38 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS execution_audit_events (
+            eventId TEXT NOT NULL PRIMARY KEY,
+            sequenceNumber INTEGER NOT NULL,
+            correlationId TEXT NOT NULL,
+            portfolioId TEXT NOT NULL,
+            brokerAccountId TEXT,
+            proposalId TEXT,
+            orderId TEXT,
+            executionId TEXT,
+            eventType TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            occurredAtEpochMillis INTEGER NOT NULL,
+            reasonCodes TEXT NOT NULL,
+            riskProfileId TEXT,
+            riskProfileVersion INTEGER,
+            sourceId TEXT,
+            FOREIGN KEY(portfolioId) REFERENCES portfolios(id) ON UPDATE NO ACTION ON DELETE RESTRICT
+        )""".trimIndent())
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_execution_audit_events_portfolioId_sequenceNumber ON execution_audit_events(portfolioId, sequenceNumber)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_execution_audit_events_correlationId ON execution_audit_events(correlationId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_execution_audit_events_proposalId ON execution_audit_events(proposalId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_execution_audit_events_orderId ON execution_audit_events(orderId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_execution_audit_events_executionId ON execution_audit_events(executionId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_execution_audit_events_occurredAtEpochMillis ON execution_audit_events(occurredAtEpochMillis)")
+    }
+}
+
 @Database(
-    entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class, PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class, PaperExecutionRecordEntity::class],
-    version = 6,
+    entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class, PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class, PaperExecutionRecordEntity::class, ExecutionAuditEventEntity::class],
+    version = 7,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
@@ -829,7 +917,7 @@ abstract class PortfolioDatabase : RoomDatabase() {
 
         fun get(context: Context): PortfolioDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PortfolioDatabase::class.java, "aportiq.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
                 .also { INSTANCE = it }
         }
