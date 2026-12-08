@@ -1,6 +1,7 @@
 package com.aportiq.core.domain
 
 import java.math.BigDecimal
+import java.math.MathContext
 
 enum class BenchmarkHorizon { SHORT_TERM, MEDIUM_TERM, LONG_TERM }
 enum class BenchmarkReturnVariant { PRICE_RETURN, TOTAL_RETURN, NET_RETURN }
@@ -52,11 +53,159 @@ data class BenchmarkSelectionResult(
 )
 
 object BenchmarkSelectionPolicySelector {
+    private data class BucketKey(
+        val assetClass: AssetClass,
+        val geography: String,
+        val currency: String
+    )
+
+    private val currencyPattern = Regex("[A-Z]{3}")
+    private val geographyPattern = Regex("[A-Z][A-Z0-9_-]{1,15}")
+
+    /**
+     * Selects exactly one reference for each held exposure bucket. Geography,
+     * quote currency and classification are explicit inputs; no ticker/name,
+     * region, currency or broad-market fallback is inferred.
+     */
     fun select(
         policy: BenchmarkSelectionPolicy,
         exposures: List<BenchmarkExposure>,
         valuationAtEpochMillis: Long
     ): BenchmarkSelectionResult {
-        throw UnsupportedOperationException("Benchmark selection policy is not implemented")
+        require(policy.id.isNotBlank()) { "Benchmark policy ID is required" }
+        require(policy.version.isNotBlank()) { "Benchmark policy version is required" }
+        require(policy.baseCurrency.matches(currencyPattern)) { "Benchmark base currency is invalid" }
+        require(policy.taxonomyVersion == ASSET_CLASS_TAXONOMY_VERSION) {
+            "Benchmark policy taxonomy version is not supported"
+        }
+        require(valuationAtEpochMillis >= 0L) { "Benchmark valuation timestamp is invalid" }
+        require(exposures.isNotEmpty()) { "Benchmark selection requires portfolio exposures" }
+        require(policy.references.isNotEmpty()) { "Benchmark policy requires reference series" }
+
+        validateReferences(policy)
+
+        require(exposures.all { it.exposureId.isNotBlank() && it.instrumentId.isNotBlank() }) {
+            "Benchmark exposure and instrument IDs are required"
+        }
+        require(exposures.map(BenchmarkExposure::exposureId).distinct().size == exposures.size) {
+            "Benchmark exposure IDs must be unique"
+        }
+
+        exposures.forEach { exposure ->
+            require(exposure.geography.matches(geographyPattern)) {
+                "Benchmark exposure geography must be an explicit uppercase region code"
+            }
+            require(exposure.quoteCurrency.matches(currencyPattern)) {
+                "Benchmark exposure quote currency is invalid"
+            }
+            require(exposure.marketValueBase.signum() > 0) {
+                "Benchmark exposure value must be positive"
+            }
+            validateClassification(exposure, policy.taxonomyVersion, valuationAtEpochMillis)
+        }
+
+        val referencesByBucket = policy.references.associateBy {
+            BucketKey(it.assetClass, it.geography, it.currency)
+        }
+        val valueByReference = linkedMapOf<String, BigDecimal>()
+        exposures.forEach { exposure ->
+            val key = BucketKey(exposure.assetClass, exposure.geography, exposure.quoteCurrency)
+            val reference = referencesByBucket[key]
+                ?: throw IllegalArgumentException(
+                    "No benchmark reference for ${key.assetClass}/${key.geography}/${key.currency} " +
+                        "at horizon ${policy.horizon}"
+                )
+            valueByReference[reference.id] = (valueByReference[reference.id] ?: BigDecimal.ZERO)
+                .add(exposure.marketValueBase)
+        }
+
+        val totalValue = valueByReference.values.fold(BigDecimal.ZERO, BigDecimal::add)
+        require(totalValue.signum() > 0) { "Benchmark exposure total must be positive" }
+
+        // Calculate in descending value order so the final residual is assigned
+        // to the largest allocation, avoiding a negative residual from rounding.
+        val weighted = valueByReference.entries
+            .sortedWith(compareByDescending<Map.Entry<String, BigDecimal>> { it.value }
+                .thenBy { it.key })
+        var assignedWeight = BigDecimal.ZERO
+        val calculated = weighted.mapIndexed { index, entry ->
+            val weight = if (index == weighted.lastIndex) {
+                BigDecimal.ONE.subtract(assignedWeight)
+            } else {
+                entry.value.divide(totalValue, MathContext.DECIMAL128).also {
+                    assignedWeight = assignedWeight.add(it)
+                }
+            }
+            require(weight.signum() > 0) { "Benchmark allocation weight must be positive" }
+            BenchmarkAllocation(entry.key, entry.value, weight)
+        }.sortedBy(BenchmarkAllocation::referenceId)
+
+        val referencesById = policy.references.associateBy(BenchmarkReference::id)
+        val selectedReferences = calculated.map { referencesById.getValue(it.referenceId) }
+        val definition = BenchmarkDefinition(
+            id = policy.id,
+            version = policy.version,
+            baseCurrency = policy.baseCurrency,
+            components = calculated.map { BenchmarkComponent(it.referenceId, it.weight) }
+        )
+        return BenchmarkSelectionResult(
+            definition = definition,
+            horizon = policy.horizon,
+            allocations = calculated,
+            references = selectedReferences
+        )
+    }
+
+    private fun validateReferences(policy: BenchmarkSelectionPolicy) {
+        val references = policy.references
+        require(references.all {
+            it.id.isNotBlank() && it.seriesId.isNotBlank()
+        }) { "Benchmark reference IDs and series IDs are required" }
+        require(references.map(BenchmarkReference::id).distinct().size == references.size) {
+            "Benchmark reference IDs must be unique"
+        }
+        require(references.map(BenchmarkReference::seriesId).distinct().size == references.size) {
+            "Benchmark series IDs must be unique within a policy"
+        }
+        require(references.all { it.horizon == policy.horizon }) {
+            "Benchmark reference horizon must match the selection policy"
+        }
+        require(references.all {
+            it.geography.matches(geographyPattern) && it.currency.matches(currencyPattern)
+        }) { "Benchmark reference geography or currency is invalid" }
+        val keys = references.map { BucketKey(it.assetClass, it.geography, it.currency) }
+        require(keys.distinct().size == keys.size) {
+            "Benchmark policy contains ambiguous references for the same exposure bucket"
+        }
+    }
+
+    private fun validateClassification(
+        exposure: BenchmarkExposure,
+        taxonomyVersion: String,
+        valuationAtEpochMillis: Long
+    ) {
+        if (exposure.assetClass == AssetClass.CASH) {
+            require(exposure.classification == null) {
+                "Cash exposure uses an explicit cash classification, not an instrument classification"
+            }
+            return
+        }
+
+        val classification = exposure.classification
+            ?: throw IllegalArgumentException("Verified asset classification is required for ${exposure.instrumentId}")
+        VerifiedAssetClassificationValidator.validate(classification)
+        require(classification.instrumentId == exposure.instrumentId) {
+            "Benchmark classification belongs to a different instrument"
+        }
+        require(classification.assetClass == exposure.assetClass) {
+            "Benchmark exposure class does not match its verified classification"
+        }
+        require(classification.taxonomyVersion == taxonomyVersion) {
+            "Benchmark classification taxonomy does not match policy taxonomy"
+        }
+        require(classification.isKnownAt(valuationAtEpochMillis) &&
+            classification.isEffectiveAt(valuationAtEpochMillis)) {
+            "Benchmark classification was not both known and effective at valuation time"
+        }
     }
 }
