@@ -219,6 +219,23 @@ class PaperBrokerTest {
     }
 
     @Test
+    fun quoteSizeCorrectionAtSameTimestampsResetsLiquidityToTheCorrectedSize() = runBlocking {
+        val firstQuote = quote(askLiquidity = "5").copy(
+            observedAtEpochMillis = 900L,
+            bidObservedAtEpochMillis = 900L,
+            askObservedAtEpochMillis = 950L,
+            source = "EODHD_US_DELAYED"
+        )
+        val (paper, source) = broker(firstQuote)
+        paper.submitOrder(order(quantity = "2")) as BrokerOrderSubmission.Accepted
+
+        source.quote = firstQuote.copy(askAvailableQuantity = d("1"))
+        val corrected = paper.submitOrder(order(id = "client-2", quantity = "2")) as BrokerOrderSubmission.Accepted
+
+        assertEquals(0, corrected.order.filledQuantity.compareTo(d("1")))
+    }
+
+    @Test
     fun restoresDistinctLiquiditySnapshotsWhenOneSideAdvancesAtSameOldestTimestamp() = runBlocking {
         val firstQuote = quote(askLiquidity = "5").copy(
             observedAtEpochMillis = 900L,
