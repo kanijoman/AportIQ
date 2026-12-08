@@ -51,6 +51,10 @@ class PaperQuoteApprovalCodecTest {
         assertNotEquals(approved, PaperQuoteApprovalCodec.encode("listing-aapl", quote().copy(bidPrice = BigDecimal("199.96")), policy))
         assertNotEquals(approved, PaperQuoteApprovalCodec.encode("listing-other", quote(), policy))
         assertNotEquals(approved, PaperQuoteApprovalCodec.encode("listing-aapl", quote().copy(askObservedAtEpochMillis = 1_300L), policy))
+        assertNotEquals(
+            approved,
+            PaperQuoteApprovalCodec.encode("listing-aapl", quote(), policy.copy(slippageBps = BigDecimal("11")))
+        )
     }
 
     @Test
