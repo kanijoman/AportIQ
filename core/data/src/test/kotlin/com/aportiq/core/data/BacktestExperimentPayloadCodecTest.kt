@@ -32,6 +32,14 @@ class BacktestExperimentPayloadCodecTest {
         )
     }
 
+    @Test fun requestEncodingPersistsExplicitCorporateActionFxFreshnessLimit() {
+        val encoded = BacktestExperimentPayloadCodec.encodeRequest(
+            request("100", listOf(intent("a", "1")), emptyList())
+        )
+        assertEquals(true, encoded.startsWith("aportiq-backtest-request-v3\\n"))
+        assertEquals(true, encoded.contains("86400000"))
+    }
+
     @Test fun resultEncodingPersistsRealizedPnlAndOpenPositionCostBasis() {
         val result = BacktestRunResult(
             runId = "run-2",
@@ -78,7 +86,7 @@ class BacktestExperimentPayloadCodecTest {
             )
         )
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v4\\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v4\n"))
         assertEquals(true, encoded.contains("corporate-action"))
         assertEquals(true, encoded.contains("dividend-1"))
     }
