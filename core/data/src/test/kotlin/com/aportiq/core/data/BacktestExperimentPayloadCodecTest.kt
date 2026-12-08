@@ -1,6 +1,8 @@
 package com.aportiq.core.data
 
 import com.aportiq.core.domain.BacktestCostModel
+import com.aportiq.core.domain.BacktestCorporateActionEffect
+import com.aportiq.core.domain.BacktestCorporateActionType
 import com.aportiq.core.domain.BacktestFxRate
 import com.aportiq.core.domain.BacktestFill
 import com.aportiq.core.domain.BacktestPosition
@@ -30,6 +32,14 @@ class BacktestExperimentPayloadCodecTest {
         )
     }
 
+    @Test fun requestEncodingPersistsExplicitCorporateActionFxFreshnessLimit() {
+        val encoded = BacktestExperimentPayloadCodec.encodeRequest(
+            request("100", listOf(intent("a", "1")), emptyList())
+        )
+        assertEquals(true, encoded.startsWith("aportiq-backtest-request-v3\n"))
+        assertEquals(true, encoded.contains("86400000"))
+    }
+
     @Test fun resultEncodingPersistsRealizedPnlAndOpenPositionCostBasis() {
         val result = BacktestRunResult(
             runId = "run-2",
@@ -45,10 +55,44 @@ class BacktestExperimentPayloadCodecTest {
         )
 
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v3\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v5\n"))
         assertEquals(true, encoded.contains("position"))
         assertEquals(true, encoded.contains("12.5"))
         assertEquals(true, encoded.contains("302.5"))
+    }
+
+
+    @Test fun resultEncodingPersistsCorporateActionEffects() {
+        val result = BacktestRunResult(
+            runId = "run-actions",
+            datasetFingerprint = "sha256:actions",
+            fills = emptyList(),
+            unfilledIntentIds = emptyList(),
+            endingCash = BigDecimal("104"),
+            totalCostsBase = BigDecimal.ZERO,
+            openPositions = emptyList(),
+            realizedPnlBase = BigDecimal.ZERO,
+            dividendReceivablesBase = BigDecimal("4"),
+            corporateActionEffects = listOf(
+                BacktestCorporateActionEffect(
+                    actionId = "dividend-1",
+                    actionType = BacktestCorporateActionType.CASH_DIVIDEND,
+                    instrumentId = "asset",
+                    listingId = "listing",
+                    currency = "EUR",
+                    effectiveAtEpochMillis = 3000L,
+                    affectedQuantity = BigDecimal("4"),
+                    dividendReceivableBase = BigDecimal("4"),
+                    payableAtEpochMillis = 5000L
+                )
+            )
+        )
+        val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v5\n"))
+        assertEquals(true, encoded.contains("corporate-action"))
+        assertEquals(true, encoded.contains("dividend-1"))
+        assertEquals(true, encoded.contains("5000"))
+        assertEquals(true, encoded.contains("4"))
     }
 
     private fun request(cash: String, intents: List<BacktestTradeIntent>, fx: List<BacktestFxRate>) =

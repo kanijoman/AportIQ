@@ -34,9 +34,43 @@ data class BacktestPriceBar(
     val availableQuantity: BigDecimal
 )
 
+sealed interface BacktestCorporateAction {
+    val actionId: String
+    val instrumentId: String
+    val listingId: String
+    val currency: String
+    val effectiveAtEpochMillis: Long
+    val availableAtEpochMillis: Long
+}
+data class BacktestStockSplit(
+    override val actionId: String, override val instrumentId: String, override val listingId: String,
+    override val currency: String, override val effectiveAtEpochMillis: Long,
+    override val availableAtEpochMillis: Long, val newSharesPerOldShare: BigDecimal
+) : BacktestCorporateAction {
+    init {
+        require(actionId.isNotBlank() && instrumentId.isNotBlank() && listingId.isNotBlank())
+        require(currency.matches(Regex("[A-Z]{3}")))
+        require(effectiveAtEpochMillis >= 0L && availableAtEpochMillis >= 0L)
+        require(newSharesPerOldShare.signum() > 0 && newSharesPerOldShare.compareTo(BigDecimal.ONE) != 0)
+    }
+}
+data class BacktestCashDividend(
+    override val actionId: String, override val instrumentId: String, override val listingId: String,
+    override val currency: String, override val effectiveAtEpochMillis: Long,
+    override val availableAtEpochMillis: Long, val payableAtEpochMillis: Long,
+    val amountPerShare: BigDecimal
+) : BacktestCorporateAction {
+    init {
+        require(actionId.isNotBlank() && instrumentId.isNotBlank() && listingId.isNotBlank())
+        require(currency.matches(Regex("[A-Z]{3}")))
+        require(effectiveAtEpochMillis >= 0L && availableAtEpochMillis >= 0L)
+        require(amountPerShare.signum() > 0)
+    }
+}
 data class BacktestDataset(
     val manifest: BacktestDatasetManifest,
-    val bars: List<BacktestPriceBar>
+    val bars: List<BacktestPriceBar>,
+    val corporateActions: List<BacktestCorporateAction> = emptyList()
 )
 
 enum class BacktestSide { BUY, SELL }
@@ -89,7 +123,8 @@ data class BacktestRunRequest(
     /** Maximum permitted age of the final market-price observation at the backtest end. */
     val maxValuationPriceAgeMillis: Long,
     /** Maximum permitted age of the final FX observation at the backtest end. */
-    val maxValuationFxAgeMillis: Long
+    val maxValuationFxAgeMillis: Long,
+    val maxCorporateActionFxAgeMillis: Long = maxValuationFxAgeMillis
 ) {
     init {
         require(runId.isNotBlank()) { "Backtest run ID is required" }
@@ -100,6 +135,7 @@ data class BacktestRunRequest(
         require(initialCash.signum() >= 0) { "Initial cash cannot be negative" }
         require(maxValuationPriceAgeMillis >= 0L) { "Maximum valuation price age cannot be negative" }
         require(maxValuationFxAgeMillis >= 0L) { "Maximum valuation FX age cannot be negative" }
+        require(maxCorporateActionFxAgeMillis >= 0L) { "Maximum corporate-action FX age cannot be negative" }
     }
 }
 
@@ -144,6 +180,15 @@ data class BacktestPositionValuation(
     val marketValueBase: BigDecimal
 )
 
+enum class BacktestCorporateActionType { STOCK_SPLIT, CASH_DIVIDEND }
+data class BacktestCorporateActionEffect(
+    val actionId: String, val actionType: BacktestCorporateActionType, val instrumentId: String,
+    val listingId: String, val currency: String, val effectiveAtEpochMillis: Long,
+    val affectedQuantity: BigDecimal, val splitRatio: BigDecimal? = null,
+    /** Base-currency dividend receivable recognized at ex-date, not necessarily cash paid yet. */
+    val dividendReceivableBase: BigDecimal = BigDecimal.ZERO,
+    val payableAtEpochMillis: Long? = null
+)
 data class BacktestRunResult(
     val runId: String,
     val datasetFingerprint: String,
@@ -157,7 +202,10 @@ data class BacktestRunResult(
     val positionValuations: List<BacktestPositionValuation> = emptyList(),
     val unrealizedPnlBase: BigDecimal = BigDecimal.ZERO,
     val endingEquityBase: BigDecimal = endingCash,
-    val totalPnlBase: BigDecimal = realizedPnlBase
+    val totalPnlBase: BigDecimal = realizedPnlBase,
+    val corporateActionEffects: List<BacktestCorporateActionEffect> = emptyList(),
+    /** Accrued dividend receivables not yet paid into cash at the backtest end. */
+    val dividendReceivablesBase: BigDecimal = BigDecimal.ZERO
 )
 
 /**
@@ -208,17 +256,30 @@ object BacktestExecutionEngine {
             require(fx.rate.signum() > 0 && fx.observedAtEpochMillis >= 0L &&
                 fx.availableAtEpochMillis >= fx.observedAtEpochMillis) { "FX observation is invalid" }
         }
+        require(dataset.corporateActions.map(BacktestCorporateAction::actionId).distinct().size ==
+            dataset.corporateActions.size) { "Corporate action IDs must be unique" }
+        dataset.corporateActions.forEach { action ->
+            require(action.availableAtEpochMillis <= action.effectiveAtEpochMillis) {
+                "Corporate action must be available no later than its effective timestamp"
+            }
+            require(dataset.bars.any {
+                it.instrumentId == action.instrumentId && it.listingId == action.listingId &&
+                    it.currency == action.currency
+            }) { "Corporate action does not match a dataset listing and currency" }
+        }
 
         var cash = request.initialCash
+        var dividendReceivablesBase = BigDecimal.ZERO
+        data class PendingDividendPayment(val actionId: String, val payableAtEpochMillis: Long, val amountBase: BigDecimal)
+        val pendingDividendPayments = mutableListOf<PendingDividendPayment>()
         var totalCosts = BigDecimal.ZERO
         var realizedPnl = BigDecimal.ZERO
         val positions = linkedMapOf<Pair<String, String>, BacktestPosition>()
         val fills = mutableListOf<BacktestFill>()
-        val unfilled = mutableListOf<String>()
-        val consumedLiquidity = mutableMapOf<Triple<String, Long, String>, BigDecimal>()
 
-        request.intents.sortedWith(compareBy<BacktestTradeIntent> { it.generatedAtEpochMillis }
-            .thenBy { it.intentId }).forEach { intent ->
+        data class ScheduledIntent(val intent: BacktestTradeIntent, val bar: BacktestPriceBar)
+        val unfilled = mutableListOf<String>()
+        val scheduled = request.intents.mapNotNull { intent ->
             val bar = dataset.bars.asSequence()
                 .filter {
                     it.instrumentId == intent.instrumentId && it.listingId == intent.listingId &&
@@ -227,43 +288,118 @@ object BacktestExecutionEngine {
                         it.openAtEpochMillis >= request.startAtEpochMillis
                 }
                 .minByOrNull(BacktestPriceBar::openAtEpochMillis)
+            if (bar == null) { unfilled += intent.intentId; null } else ScheduledIntent(intent, bar)
+        }.sortedWith(compareBy<ScheduledIntent> { it.bar.openAtEpochMillis }
+            .thenBy { it.intent.generatedAtEpochMillis }.thenBy { it.intent.intentId })
 
-            if (bar == null) {
-                unfilled += intent.intentId
-                return@forEach
+        val actions = dataset.corporateActions
+            .filter { it.effectiveAtEpochMillis in request.startAtEpochMillis..request.endAtEpochMillis }
+            .sortedWith(compareBy<BacktestCorporateAction> { it.effectiveAtEpochMillis }
+                .thenBy { if (it is BacktestStockSplit) 0 else 1 }.thenBy { it.actionId })
+        val pendingQuantities = request.intents.associate { it.intentId to it.quantity }.toMutableMap()
+        val actionEffects = mutableListOf<BacktestCorporateActionEffect>()
+        val consumedLiquidity = mutableMapOf<Triple<String, Long, String>, BigDecimal>()
+        var actionIndex = 0
+
+        fun corporateActionFx(currency: String, atEpochMillis: Long): BigDecimal {
+            if (currency == request.baseCurrency) return BigDecimal.ONE
+            val selected = request.fxRates.asSequence().filter {
+                it.baseCurrency == request.baseCurrency && it.quoteCurrency == currency &&
+                    it.observedAtEpochMillis <= atEpochMillis && it.availableAtEpochMillis <= atEpochMillis
+            }.maxByOrNull(BacktestFxRate::observedAtEpochMillis)
+                ?: throw IllegalArgumentException("No point-in-time corporate-action FX rate for " + currency + "/" + request.baseCurrency)
+            require(atEpochMillis - selected.observedAtEpochMillis <= request.maxCorporateActionFxAgeMillis) {
+                "Corporate-action FX rate is stale for " + currency + "/" + request.baseCurrency
             }
+            return selected.rate
+        }
+
+        fun applyActionsThrough(timestamp: Long) {
+            while (actionIndex < actions.size && actions[actionIndex].effectiveAtEpochMillis <= timestamp) {
+                val action = actions[actionIndex++]
+                val key = action.instrumentId to action.listingId
+                val held = positions[key]
+                val entitledQuantity = held?.quantity ?: BigDecimal.ZERO
+                when (action) {
+                    is BacktestStockSplit -> {
+                        if (held != null) positions[key] = held.copy(
+                            quantity = held.quantity.multiply(action.newSharesPerOldShare, mc)
+                        )
+                        scheduled.filter {
+                            it.intent.instrumentId == action.instrumentId &&
+                                it.intent.listingId == action.listingId &&
+                                it.intent.generatedAtEpochMillis < action.effectiveAtEpochMillis &&
+                                it.bar.openAtEpochMillis >= action.effectiveAtEpochMillis
+                        }.forEach { pending ->
+                            pendingQuantities[pending.intent.intentId] =
+                                requireNotNull(pendingQuantities[pending.intent.intentId])
+                                    .multiply(action.newSharesPerOldShare, mc)
+                        }
+                        actionEffects += BacktestCorporateActionEffect(
+                            action.actionId, BacktestCorporateActionType.STOCK_SPLIT,
+                            action.instrumentId, action.listingId, action.currency,
+                            action.effectiveAtEpochMillis, entitledQuantity,
+                            splitRatio = action.newSharesPerOldShare
+                        )
+                    }
+                    is BacktestCashDividend -> {
+                        val dividendBase = if (held == null) BigDecimal.ZERO else
+                            entitledQuantity.multiply(action.amountPerShare, mc)
+                                .multiply(corporateActionFx(action.currency, action.effectiveAtEpochMillis), mc)
+                        dividendReceivablesBase = dividendReceivablesBase.add(dividendBase, mc)
+                        if (dividendBase.signum() > 0) {
+                            pendingDividendPayments += PendingDividendPayment(
+                                actionId = action.actionId,
+                                payableAtEpochMillis = action.payableAtEpochMillis,
+                                amountBase = dividendBase
+                            )
+                        }
+                        actionEffects += BacktestCorporateActionEffect(
+                            action.actionId, BacktestCorporateActionType.CASH_DIVIDEND,
+                            action.instrumentId, action.listingId, action.currency,
+                            action.effectiveAtEpochMillis, entitledQuantity,
+                            dividendReceivableBase = dividendBase,
+                            payableAtEpochMillis = action.payableAtEpochMillis
+                        )
+                    }
+                }
+            }
+            val duePayments = pendingDividendPayments
+                .filter { it.payableAtEpochMillis <= timestamp }
+                .sortedWith(compareBy<PendingDividendPayment> { it.payableAtEpochMillis }.thenBy { it.actionId })
+            duePayments.forEach { payment ->
+                cash = cash.add(payment.amountBase, mc)
+                dividendReceivablesBase = dividendReceivablesBase.subtract(payment.amountBase, mc)
+                pendingDividendPayments.remove(payment)
+            }
+        }
+
+        scheduled.forEach { scheduledIntent ->
+            val intent = scheduledIntent.intent
+            val bar = scheduledIntent.bar
+            applyActionsThrough(bar.openAtEpochMillis)
             val liquidityKey = Triple(bar.listingId, bar.openAtEpochMillis, bar.instrumentId)
             val remainingLiquidity = bar.availableQuantity.subtract(consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO)
-            val fillQuantity = intent.quantity.min(remainingLiquidity)
-            if (fillQuantity.signum() <= 0) {
-                unfilled += intent.intentId
-                return@forEach
-            }
-            if (fillQuantity < intent.quantity) unfilled += intent.intentId
+            val requestedQuantity = requireNotNull(pendingQuantities[intent.intentId])
+            val fillQuantity = requestedQuantity.min(remainingLiquidity)
+            if (fillQuantity.signum() <= 0) { unfilled += intent.intentId; return@forEach }
+            if (fillQuantity < requestedQuantity) unfilled += intent.intentId
             consumedLiquidity[liquidityKey] = (consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO).add(fillQuantity)
 
-            val fx = if (bar.currency == request.baseCurrency) {
-                BigDecimal.ONE
-            } else {
-                request.fxRates.asSequence()
-                    .filter {
-                        it.baseCurrency == request.baseCurrency && it.quoteCurrency == bar.currency &&
-                            it.observedAtEpochMillis <= bar.openAtEpochMillis &&
-                            it.availableAtEpochMillis <= bar.openAtEpochMillis
-                    }
-                    .maxByOrNull(BacktestFxRate::observedAtEpochMillis)?.rate
+            val fx = if (bar.currency == request.baseCurrency) BigDecimal.ONE else
+                request.fxRates.asSequence().filter {
+                    it.baseCurrency == request.baseCurrency && it.quoteCurrency == bar.currency &&
+                        it.observedAtEpochMillis <= bar.openAtEpochMillis &&
+                        it.availableAtEpochMillis <= bar.openAtEpochMillis
+                }.maxByOrNull(BacktestFxRate::observedAtEpochMillis)?.rate
                     ?: throw IllegalArgumentException(
-                        "No point-in-time FX rate for ${bar.currency}/${request.baseCurrency} at fill time"
+                        "No point-in-time FX rate for " + bar.currency + "/" + request.baseCurrency + " at fill time"
                     )
-            }
 
             val adverseRate = request.costs.spreadBasisPoints.divide(basisPoint.multiply(BigDecimal("2")), mc)
                 .add(request.costs.slippageBasisPoints.divide(basisPoint, mc))
-            val priceFactor = if (intent.side == BacktestSide.BUY) {
-                BigDecimal.ONE.add(adverseRate)
-            } else {
-                BigDecimal.ONE.subtract(adverseRate)
-            }
+            val priceFactor = if (intent.side == BacktestSide.BUY) BigDecimal.ONE.add(adverseRate)
+                else BigDecimal.ONE.subtract(adverseRate)
             require(priceFactor.signum() > 0) { "Execution costs make the fill price non-positive" }
             val executionPrice = bar.openPrice.multiply(priceFactor, mc)
             val grossValueBase = executionPrice.multiply(fillQuantity, mc).multiply(fx, mc)
@@ -273,66 +409,49 @@ object BacktestExecutionEngine {
             val executionCost = executionPrice.subtract(bar.openPrice).abs()
                 .multiply(fillQuantity, mc).multiply(fx, mc)
             val fillCosts = commission.add(executionCost, mc)
-
             val positionKey = intent.instrumentId to intent.listingId
             val existingPosition = positions[positionKey]
             if (intent.side == BacktestSide.SELL) {
-                require(existingPosition != null && existingPosition.quantity >= intent.quantity) {
+                require(existingPosition != null && existingPosition.quantity >= requestedQuantity) {
                     "Backtest sell order exceeds the position available at execution time"
                 }
             }
-
-            cash = if (intent.side == BacktestSide.BUY) {
-                cash.subtract(grossValueBase, mc).subtract(commission, mc)
-            } else {
-                cash.add(grossValueBase, mc).subtract(commission, mc)
-            }
+            cash = if (intent.side == BacktestSide.BUY) cash.subtract(grossValueBase, mc).subtract(commission, mc)
+                else cash.add(grossValueBase, mc).subtract(commission, mc)
             require(cash.signum() >= 0) { "Backtest cash balance cannot become negative" }
 
             if (intent.side == BacktestSide.BUY) {
                 val acquisitionCost = grossValueBase.add(commission, mc)
-                positions[positionKey] = if (existingPosition == null) {
+                positions[positionKey] = if (existingPosition == null)
                     BacktestPosition(intent.instrumentId, intent.listingId, fillQuantity, acquisitionCost, bar.currency)
-                } else {
-                    existingPosition.copy(
-                        quantity = existingPosition.quantity.add(fillQuantity, mc),
-                        costBasisBase = existingPosition.costBasisBase.add(acquisitionCost, mc)
-                    )
-                }
+                else existingPosition.copy(
+                    quantity = existingPosition.quantity.add(fillQuantity, mc),
+                    costBasisBase = existingPosition.costBasisBase.add(acquisitionCost, mc)
+                )
             } else {
                 val held = requireNotNull(existingPosition)
-                val releasedCostBasis = held.costBasisBase.multiply(fillQuantity, mc)
-                    .divide(held.quantity, mc)
+                val releasedCostBasis = held.costBasisBase.multiply(fillQuantity, mc).divide(held.quantity, mc)
                 realizedPnl = realizedPnl.add(
                     grossValueBase.subtract(commission, mc).subtract(releasedCostBasis, mc), mc
                 )
                 val remainingQuantity = held.quantity.subtract(fillQuantity, mc)
-                if (remainingQuantity.signum() == 0) {
-                    positions.remove(positionKey)
-                } else {
-                    positions[positionKey] = held.copy(
-                        quantity = remainingQuantity,
-                        costBasisBase = held.costBasisBase.subtract(releasedCostBasis, mc)
-                    )
-                }
+                if (remainingQuantity.signum() == 0) positions.remove(positionKey)
+                else positions[positionKey] = held.copy(
+                    quantity = remainingQuantity,
+                    costBasisBase = held.costBasisBase.subtract(releasedCostBasis, mc)
+                )
             }
             totalCosts = totalCosts.add(fillCosts, mc)
             fills += BacktestFill(
-                intentId = intent.intentId,
-                signalId = intent.signalId,
-                instrumentId = intent.instrumentId,
-                listingId = intent.listingId,
-                side = intent.side,
-                filledAtEpochMillis = bar.openAtEpochMillis,
-                quantity = fillQuantity,
-                executionPrice = executionPrice,
-                fxRate = fx,
-                grossValueBase = grossValueBase,
-                commissionBase = commission,
-                executionCostBase = executionCost,
-                totalCostsBase = fillCosts
+                intentId = intent.intentId, signalId = intent.signalId,
+                instrumentId = intent.instrumentId, listingId = intent.listingId,
+                side = intent.side, filledAtEpochMillis = bar.openAtEpochMillis,
+                quantity = fillQuantity, executionPrice = executionPrice, fxRate = fx,
+                grossValueBase = grossValueBase, commissionBase = commission,
+                executionCostBase = executionCost, totalCostsBase = fillCosts
             )
         }
+        applyActionsThrough(request.endAtEpochMillis)
 
         val valuations = positions.values.sortedWith(
             compareBy<BacktestPosition> { it.instrumentId }.thenBy { it.listingId }
@@ -349,6 +468,15 @@ object BacktestExecutionEngine {
                 )
             require(request.endAtEpochMillis - lastPrice.openAtEpochMillis <= request.maxValuationPriceAgeMillis) {
                 "Closing valuation price is stale for ${position.instrumentId}/${position.listingId}"
+            }
+            val latestCorporateActionAt = dataset.corporateActions.asSequence()
+                .filter {
+                    it.instrumentId == position.instrumentId && it.listingId == position.listingId &&
+                        it.effectiveAtEpochMillis <= request.endAtEpochMillis
+                }
+                .maxOfOrNull(BacktestCorporateAction::effectiveAtEpochMillis)
+            require(latestCorporateActionAt == null || lastPrice.openAtEpochMillis >= latestCorporateActionAt) {
+                "Closing valuation price predates the latest corporate action for ${position.instrumentId}/${position.listingId}"
             }
             val valuationFx = if (position.currency == request.baseCurrency) {
                 BigDecimal.ONE
@@ -386,7 +514,7 @@ object BacktestExecutionEngine {
         val unrealizedPnl = marketValue.subtract(
             positions.values.fold(BigDecimal.ZERO) { total, position -> total.add(position.costBasisBase, mc) }, mc
         )
-        val endingEquity = cash.add(marketValue, mc)
+        val endingEquity = cash.add(marketValue, mc).add(dividendReceivablesBase, mc)
         val totalPnl = endingEquity.subtract(request.initialCash, mc)
 
         return BacktestRunResult(
@@ -403,7 +531,9 @@ object BacktestExecutionEngine {
             positionValuations = valuations,
             unrealizedPnlBase = unrealizedPnl,
             endingEquityBase = endingEquity,
-            totalPnlBase = totalPnl
+            totalPnlBase = totalPnl,
+            corporateActionEffects = actionEffects,
+            dividendReceivablesBase = dividendReceivablesBase
         )
     }
 }
