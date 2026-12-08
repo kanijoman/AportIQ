@@ -110,6 +110,48 @@ class PortfolioRiskSnapshotCaptureTest {
     }
 
     @Test
+    fun skipsPositionSnapshotWhenNoClassificationWasVerifiedAtValuationTime() = runBlocking {
+        val dao = portfolioDb.portfolioDao()
+        dao.insertPortfolio(PortfolioEntity("p1", "Portfolio", "EUR", 1L))
+        dao.insertInstrument(InstrumentEntity("asset-1", "A1", "Asset", "EUR", "EQUITY"))
+        dao.appendValidatedLedgerEvent(
+            LedgerEventEntity(
+                id = "deposit-1", portfolioId = "p1", instrumentId = null, type = "DEPOSIT",
+                currency = "EUR", quantity = "0", unitPrice = "0", fee = "0",
+                cashAmount = "100", occurredAtEpochMillis = valuationAt - 20_000L,
+                accountAttribution = "PORTFOLIO"
+            )
+        )
+        dao.insertLedgerEvent(
+            LedgerEventEntity(
+                id = "buy-1", portfolioId = "p1", instrumentId = "asset-1", type = "BUY",
+                currency = "EUR", quantity = "1", unitPrice = "10", fee = "0",
+                cashAmount = "-10", occurredAtEpochMillis = valuationAt - 10_000L,
+                accountAttribution = "LEGACY_UNATTRIBUTED"
+            )
+        )
+        MarketPriceObservationRepository(marketDb.marketPriceObservationDao()).save(
+            listOf(
+                MarketPriceObservation(
+                    instrumentId = "asset-1",
+                    currency = "EUR",
+                    price = BigDecimal("10"),
+                    observedAtEpochMillis = valuationAt - 5_000L,
+                    receivedAtEpochMillis = valuationAt - 1_000L,
+                    source = "EODHD",
+                    basis = MarketPriceBasis.RAW
+                )
+            )
+        )
+
+        val result = capture().captureAll()
+
+        assertEquals(0, result.captured)
+        assertEquals(1, result.incomplete)
+        assertTrue(portfolioDb.portfolioValuationSnapshotDao().getHistory("p1").isEmpty())
+    }
+
+    @Test
     fun skipsPositionWhenOnlyPriceWasReceivedAfterValuationInstant() = runBlocking {
         val dao = portfolioDb.portfolioDao()
         dao.insertPortfolio(PortfolioEntity("p1", "Portfolio", "EUR", 1L))
