@@ -257,6 +257,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         fixedFee: String,
         proportionalFeeRate: String
     ) {
+        if (mutableScreenState.value.paperExecutionInProgress) return
         try {
             val minutes = maxQuoteAgeMinutes.trim().toLong()
             require(minutes in 1L..60L) { "La antigüedad máxima debe estar entre 1 y 60 minutos" }
@@ -334,6 +335,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun approvePaperProposal(proposalId: String) {
         val state = mutableScreenState.value
+        if (state.paperExecutionInProgress) return
         val portfolio = state.selectedPortfolio ?: return
         val proposal = state.paperProposals.singleOrNull { it.id == proposalId } ?: return
         viewModelScope.launch {
