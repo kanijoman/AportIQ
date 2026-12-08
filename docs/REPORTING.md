@@ -45,3 +45,14 @@ Resumen por cartera y global autorizado, movimientos, costes, rendimiento frente
 La concentración por clase solo se calcula con `VerifiedAssetClassification` persistida y compatible con la versión de taxonomía `aportiq-1`. La confirmación manual queda identificada como `USER_CONFIRMED`; no equivale a una referencia oficial de emisor/proveedor. Las referencias oficiales y los contrastes de proveedor requieren evidencia HTTPS.
 
 La clasificación es bitemporal: `verifiedAtEpochMillis` indica cuándo AportIQ conoció la afirmación y `validFromEpochMillis/validToEpochMillis` cuándo resulta efectiva. La selección histórica debe fijar ambos instantes. No se convierten automáticamente los valores antiguos de `InstrumentEntity.assetType`; un instrumento sin clasificación verificada deja incompleta la concentración por clase y debe mostrarse como no disponible, nunca como `OTHER`.
+
+
+### Ensamblado de riesgo y flujos externos
+
+`PortfolioPerformanceSnapshot` incluye el desglose de valor de mercado por instrumento/listing y el efectivo por moneda original, todo convertido a moneda base con las mismas selecciones FX usadas para el patrimonio. La suma de cada desglose debe reconciliar exactamente con `marketValueBase` y `cashValueBase`.
+
+`PortfolioRiskReportBuilder` requiere snapshots completos, en una moneda base y con la misma versión de política FX, timestamps crecientes y cadencia regular. Comprueba que cada listing mantenida tiene exactamente una observación RAW y que la recepción no es posterior al instante de valoración. Las exposiciones extranjeras no nulas requieren FX directo o inverso fresco y conocido en ese instante; las observaciones históricas de FX usadas para contabilizar transacciones anteriores no satisfacen esa comprobación por sí solas.
+
+El riesgo se calcula con retornos subperiódicos ajustados por los flujos externos. El flujo de cada intervalo es la diferencia entre los acumulados `externalFlowsBase` de dos snapshots consecutivos; el primer snapshot no tiene flujo previo. Volatilidad usa la desviación estándar muestral de retornos TWR y drawdown se mide sobre el índice de riqueza TWR enlazado geométricamente. Los intervalos deben ser regulares para que `periodsPerYear` tenga sentido.
+
+La concentración por activo agrupa varias listings del mismo instrumento; la concentración por moneda conserva la moneda de cotización de cada listing. El efectivo se incluye como exposición explícita de clase CASH. Si faltan precios, FX, clasificación o reconciliación, el builder rechaza el informe completo en lugar de producir concentraciones parciales.
