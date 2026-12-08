@@ -1,0 +1,263 @@
+package com.aportiq.app
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.aportiq.core.data.LedgerEventEntity
+import com.aportiq.core.data.ListingEntity
+import com.aportiq.core.data.PaperTradingRepository
+import com.aportiq.core.data.PortfolioDatabase
+import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.InstrumentEntity
+import com.aportiq.core.domain.BrokerOrderRequest
+import com.aportiq.core.domain.BrokerOrderSide
+import com.aportiq.core.domain.BrokerOrderSubmission
+import com.aportiq.core.domain.BrokerOrderType
+import com.aportiq.core.domain.BrokerTimeInForce
+import com.aportiq.core.domain.PaperBroker
+import com.aportiq.core.domain.PaperExecutionPolicy
+import com.aportiq.core.domain.PaperMarketQuote
+import java.math.BigDecimal
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class PaperTradingRuntimeIntegrationTest {
+    private lateinit var database: PortfolioDatabase
+    private lateinit var portfolioRepository: PortfolioRepository
+    private lateinit var paperRepository: PaperTradingRepository
+    private lateinit var portfolioId: String
+    private lateinit var accountId: String
+    private lateinit var marketData: MutablePaperMarketDataSource
+    private lateinit var persistence: PaperBrokerPersistence
+
+    private val listingId = "listing-xnas"
+    private val instrumentId = "instrument-abc"
+    private val now = 2_000L
+    private val policy = PaperExecutionPolicy(
+        maxQuoteAgeMillis = 10_000L,
+        slippageBps = BigDecimal("10"),
+        fixedFee = BigDecimal.ZERO,
+        proportionalFeeRate = BigDecimal("0.001")
+    )
+
+    @Before
+    fun setUp() = runBlocking {
+        database = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext<Context>(),
+            PortfolioDatabase::class.java
+        ).allowMainThreadQueries().build()
+        portfolioRepository = PortfolioRepository(database.portfolioDao())
+        portfolioRepository.createPortfolio("Paper integration", "USD")
+        portfolioId = portfolioRepository.observePortfolios().let { it.first().single().id }
+        accountId = portfolioRepository.createManualBrokerAccount(portfolioId, "USD paper").id
+        database.portfolioDao().insertInstrument(
+            InstrumentEntity(instrumentId, "ABC", "ABC Inc.", "USD", "EQUITY")
+        )
+        database.portfolioDao().insertListing(
+            ListingEntity(
+                listingId, instrumentId, "XNAS", "ABC", "USD",
+                "America/New_York", "XNAS", "ACTIVE"
+            )
+        )
+        portfolioRepository.appendEvent(
+            LedgerEventEntity(
+                id = "initial-cash",
+                portfolioId = portfolioId,
+                instrumentId = null,
+                type = "DEPOSIT",
+                currency = "USD",
+                quantity = "0",
+                unitPrice = "0",
+                fee = "0",
+                cashAmount = "1000",
+                occurredAtEpochMillis = 1L,
+                brokerAccountId = accountId,
+                accountAttribution = "ACCOUNT"
+            )
+        )
+        paperRepository = PaperTradingRepository(database.portfolioDao())
+        marketData = MutablePaperMarketDataSource().apply {
+            update(listingId, quote())
+        }
+        persistence = PaperBrokerPersistence(paperRepository)
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    private fun quote() = PaperMarketQuote(
+        instrumentId = instrumentId,
+        marketId = "XNAS",
+        currency = "USD",
+        bidPrice = BigDecimal("9.99"),
+        askPrice = BigDecimal("10.00"),
+        bidAvailableQuantity = BigDecimal("100"),
+        askAvailableQuantity = BigDecimal("100"),
+        observedAtEpochMillis = 1_000L,
+        sessionOpen = true,
+        sessionClosesAtEpochMillis = 10_000L
+    )
+
+    private fun runtime() = PaperTradingRuntime(
+        portfolioRepository = portfolioRepository,
+        paperTradingRepository = paperRepository,
+        persistence = persistence,
+        marketDataSource = marketData,
+        policy = policy,
+        nowEpochMillis = { now }
+    )
+
+    private suspend fun approvedMarketProposal(
+        clientOrderId: String = "client-order-1"
+    ): Pair<String, BrokerOrderRequest> {
+        val request = BrokerOrderRequest(
+            clientOrderId = clientOrderId,
+            accountId = accountId,
+            instrumentId = instrumentId,
+            side = BrokerOrderSide.BUY,
+            orderType = BrokerOrderType.MARKET,
+            quantity = BigDecimal("2"),
+            limitPrice = null,
+            currency = "USD",
+            timeInForce = BrokerTimeInForce.GOOD_TIL_CANCELLED
+        )
+        val proposal = paperRepository.proposeOrder(
+            portfolioId = portfolioId,
+            accountId = accountId,
+            instrumentId = instrumentId,
+            listingId = listingId,
+            requestPayload = PaperBrokerStateCodec.encodeRequestPayload(request),
+            nowEpochMillis = now,
+            proposalId = "proposal-$clientOrderId"
+        )
+        paperRepository.approveProposal(
+            proposalId = proposal.id,
+            approver = "test-user",
+            nowEpochMillis = now + 1L,
+            note = "integration test approval"
+        )
+        return proposal.id to request
+    }
+
+    @Test
+    fun approvedProposalExecutesAndPersistsFillAndLedgerThenRestoresIdempotently() = runBlocking {
+        val (proposalId, request) = approvedMarketProposal()
+        val session = runtime().sessionFor(portfolioId, accountId, "USD")
+
+        val result = session.submitApprovedProposal(proposalId, listingId, request)
+
+        assertTrue(result is BrokerOrderSubmission.Accepted)
+        val accepted = result as BrokerOrderSubmission.Accepted
+        assertEquals(accepted.order.quantity, accepted.order.filledQuantity)
+        assertEquals(1, paperRepository.executionsForOrder(accepted.order.brokerOrderId).size)
+        assertEquals(2, portfolioRepository.ledgerEvents(portfolioId).size)
+
+        // A new runtime simulates process death: Room restores the snapshot,
+        // replays the fill idempotently and verifies it against the ledger.
+        runtime().sessionFor(portfolioId, accountId, "USD")
+        assertEquals(1, paperRepository.executionsForOrder(accepted.order.brokerOrderId).size)
+        assertEquals(2, portfolioRepository.ledgerEvents(portfolioId).size)
+    }
+
+    @Test
+    fun restartRecoversFillWhenProcessStopsAfterSnapshotBeforeOrderLedgerSync() = runBlocking {
+        val (proposalId, request) = approvedMarketProposal()
+        val accountSnapshot = com.aportiq.core.domain.LedgerProjector.projectDetailed(
+            portfolioRepository.ledgerEvents(portfolioId).map { row ->
+                com.aportiq.core.domain.LedgerEvent(
+                    type = com.aportiq.core.domain.LedgerType.valueOf(row.type),
+                    currency = row.currency,
+                    cashAmount = BigDecimal(row.cashAmount),
+                    instrumentId = row.instrumentId,
+                    quantity = BigDecimal(row.quantity),
+                    unitPrice = BigDecimal(row.unitPrice),
+                    fee = BigDecimal(row.fee),
+                    occurredAtEpochMillis = row.occurredAtEpochMillis,
+                    id = row.id,
+                    brokerAccountId = row.brokerAccountId,
+                    accountAttribution = com.aportiq.core.domain.AccountAttribution.valueOf(row.accountAttribution),
+                    listingId = row.listingId
+                )
+            }
+        ).accounts.getValue(accountId)
+        val account = portfolioRepository.brokerAccounts(portfolioId).single { it.id == accountId }
+        val accountConfig = PaperTradingAccountSeedFactory.create(
+            accountId = accountId,
+            displayName = account.displayName,
+            currency = "USD",
+            snapshot = accountSnapshot
+        )
+        val broker = PaperBroker(
+            accounts = listOf(accountConfig),
+            marketDataSource = marketData,
+            policy = policy,
+            now = { now },
+            supportedMarkets = setOf("XNAS")
+        )
+        val submission = broker.submitOrder(request)
+        assertTrue(submission is BrokerOrderSubmission.Accepted)
+        persistence.persist(portfolioId, accountId, broker, now)
+
+        // Deliberately omit repository.synchronizeOrder to simulate the crash window.
+        runtime().sessionFor(portfolioId, accountId, "USD")
+
+        val orders = paperRepository.ordersForPortfolio(portfolioId)
+        assertEquals(1, orders.size)
+        assertEquals(1, paperRepository.executionsForOrder(orders.single().id).size)
+        assertEquals(2, portfolioRepository.ledgerEvents(portfolioId).size)
+    }
+
+    @Test
+    fun quoteFromAnotherListingOfSameInstrumentCannotExecuteApprovedProposal() = runBlocking {
+        val (proposalId, request) = approvedMarketProposal()
+        marketData.update("listing-xnys", quote().copy(marketId = "XNYS"))
+        val session = runtime().sessionFor(portfolioId, accountId, "USD")
+
+        try {
+            session.submitApprovedProposal(proposalId, listingId, request)
+            throw AssertionError("A quote from another listing must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // Expected: listing identity is checked before the broker is invoked.
+        }
+
+        assertTrue(paperRepository.ordersForPortfolio(portfolioId).isEmpty())
+        assertEquals(1, portfolioRepository.ledgerEvents(portfolioId).size)
+    }
+
+    @Test
+    fun cachedSessionFailsClosedWhenManualLedgerCashNoLongerMatchesSimulator() = runBlocking {
+        runtime().sessionFor(portfolioId, accountId, "USD")
+        portfolioRepository.appendEvent(
+            LedgerEventEntity(
+                id = "manual-cash-after-paper-session",
+                portfolioId = portfolioId,
+                instrumentId = null,
+                type = "DEPOSIT",
+                currency = "USD",
+                quantity = "0",
+                unitPrice = "0",
+                fee = "0",
+                cashAmount = "100",
+                occurredAtEpochMillis = now + 1L,
+                brokerAccountId = accountId,
+                accountAttribution = "ACCOUNT"
+            )
+        )
+
+        try {
+            runtime().sessionFor(portfolioId, accountId, "USD")
+            throw AssertionError("Ledger/simulator drift must block paper execution")
+        } catch (_: IllegalArgumentException) {
+            // Expected: manual ledger mutation is not silently imported into a live paper session.
+        }
+    }
+}
