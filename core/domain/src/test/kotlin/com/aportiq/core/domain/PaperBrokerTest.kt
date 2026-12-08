@@ -283,4 +283,19 @@ class PaperBrokerTest {
             .compareTo(d("2")))
     }
 
+    @Test
+    fun earlySessionCloseFromLatestQuoteShortensDayOrderExpiry() = runBlocking {
+        val (paper, quotes) = broker()
+        val resting = paper.submitOrder(
+            order(type = BrokerOrderType.LIMIT, limit = "90", tif = BrokerTimeInForce.DAY)
+        ) as BrokerOrderSubmission.Accepted
+
+        quotes.quote = quote(open = false).copy(sessionClosesAtEpochMillis = 2_000L)
+        paper.processPendingOrders()
+        val expired = paper.expireDayOrders(2_000L).single()
+
+        assertEquals(resting.order.brokerOrderId, expired.brokerOrderId)
+        assertEquals(BrokerOrderStatus.EXPIRED, expired.status)
+    }
+
 }
