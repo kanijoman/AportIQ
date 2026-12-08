@@ -51,6 +51,17 @@ class BacktestRiskMetricsTest {
         assertNull(metrics.calmarRatio)
     }
 
+
+    @Test
+    fun rejectsIrregularSamplingInsteadOfPublishingMisleadingAnnualizedRatios() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestRiskMetricsCalculator.calculate(
+                listOf(point(1L, "100"), point(2L, "110"), point(4L, "120")),
+                periodsPerYear = 252
+            )
+        }
+    }
+
     @Test
     fun rejectsInsufficientOrNonChronologicalEquityCurvesAndInvalidRiskFreeRates() {
         assertThrows(IllegalArgumentException::class.java) {

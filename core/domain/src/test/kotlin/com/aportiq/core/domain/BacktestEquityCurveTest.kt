@@ -41,6 +41,7 @@ class BacktestEquityCurveTest {
         assertEquals(0, result.equityCurve[1].equityBase.compareTo(d("1000")))
         assertEquals(0, result.equityCurve[2].equityBase.compareTo(d("1010")))
         assertEquals(0, result.equityCurve[3].equityBase.compareTo(d("1010")))
+        assertEquals(0, result.equityCurve.last().equityBase.compareTo(result.endingEquityBase))
         assertEquals(0, result.equityCurve[2].cashBase.compareTo(d("900")))
         assertEquals(0, result.equityCurve[2].marketValueBase.compareTo(d("110")))
         assertTrue(result.equityCurve.zipWithNext().all { (a, b) ->
