@@ -154,7 +154,7 @@ class MarketPriceObservationRepositoryTest {
             context,
             MarketPriceObservationDatabase::class.java,
             name
-        ).addMigrations(MARKET_PRICE_MIGRATION_1_2).allowMainThreadQueries().build()
+        ).addMigrations(MARKET_PRICE_MIGRATION_1_2, MARKET_PRICE_MIGRATION_2_3).allowMainThreadQueries().build()
         try {
             val migratedRepository = MarketPriceObservationRepository(migrated.marketPriceObservationDao())
             val stored = migratedRepository.observationsAsOf("feed-a", 110, 20).single()
