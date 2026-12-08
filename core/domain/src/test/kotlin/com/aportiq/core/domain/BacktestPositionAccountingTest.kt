@@ -64,4 +64,34 @@ class BacktestPositionAccountingTest {
         )))
         assertEquals(emptyList<BacktestPosition>(), result.openPositions)
     }
+
+    @Test
+    fun marksOpenPositionsToTheLastPointInTimePriceAndReconcilesPortfolioEquity() {
+        val result = BacktestExecutionEngine.run(dataset(), request(listOf(
+            intent("buy", BacktestSide.BUY, "2", 1_500L)
+        )).copy(maxValuationPriceAgeMillis = 2_000L))
+        assertEquals(1, result.positionValuations.size)
+        assertEquals(0, result.positionValuations.single().marketValueBase.compareTo(d("220")))
+        assertEquals(0, result.unrealizedPnlBase.compareTo(d("20")))
+        assertEquals(0, result.endingEquityBase.compareTo(d("1020")))
+        assertEquals(0, result.totalPnlBase.compareTo(d("20")))
+        assertEquals(0, result.endingEquityBase.compareTo(result.endingCash.add(result.positionValuations.single().marketValueBase)))
+    }
+
+    @Test
+    fun failsClosedWhenAnOpenPositionHasNoPointInTimeValuationPrice() {
+        val onlyExecutionBar = dataset().copy(bars = dataset().bars.take(1))
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestExecutionEngine.run(onlyExecutionBar, request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L))))
+        }
+    }
+
+    @Test
+    fun rejectsStaleMarketPricesInsteadOfReportingAnUnqualifiedEquityValue() {
+        assertThrows(IllegalArgumentException::class.java) {
+            BacktestExecutionEngine.run(dataset(), request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L)))
+                .copy(maxValuationPriceAgeMillis = 100L))
+        }
+    }
+
 }
