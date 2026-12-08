@@ -121,8 +121,15 @@ class EodhdPaperQuoteProvider(
             require(bidTime <= now && askTime <= now && snapshotTime <= now) {
                 "Quote timestamps cannot be in the future"
             }
-            require(now - bidTime <= maxQuoteAgeMillis && now - askTime <= maxQuoteAgeMillis) {
-                "Bid or ask quote is stale"
+            require(now - bidTime <= maxQuoteAgeMillis && now - askTime <= maxQuoteAgeMillis &&
+                now - snapshotTime <= maxQuoteAgeMillis
+            ) {
+                "Bid, ask or quote snapshot is stale"
+            }
+            require(bidTime >= session.opensAtEpochMillis && askTime >= session.opensAtEpochMillis &&
+                bidTime <= session.closesAtEpochMillis && askTime <= session.closesAtEpochMillis
+            ) {
+                "Bid or ask event is outside the resolved regular session"
             }
 
             PaperMarketQuote(
