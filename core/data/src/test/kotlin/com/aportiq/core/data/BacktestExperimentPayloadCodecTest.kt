@@ -5,6 +5,7 @@ import com.aportiq.core.domain.BacktestCorporateActionEffect
 import com.aportiq.core.domain.BacktestCorporateActionType
 import com.aportiq.core.domain.BacktestFxRate
 import com.aportiq.core.domain.BacktestFill
+import com.aportiq.core.domain.BacktestEquityPoint
 import com.aportiq.core.domain.BacktestPosition
 import com.aportiq.core.domain.BacktestRunRequest
 import com.aportiq.core.domain.BacktestRunResult
@@ -52,14 +53,28 @@ class BacktestExperimentPayloadCodecTest {
             openPositions = listOf(
                 BacktestPosition("instrument", "listing", BigDecimal("3.0"), BigDecimal("302.50"))
             ),
-            realizedPnlBase = BigDecimal("12.50")
+            realizedPnlBase = BigDecimal("12.50"),
+            endingEquityBase = BigDecimal("1202.5"),
+            equityCurve = listOf(
+                BacktestEquityPoint(
+                    timestampEpochMillis = 100L,
+                    cashBase = BigDecimal("900"),
+                    marketValueBase = BigDecimal("302.5"),
+                    dividendReceivablesBase = BigDecimal.ZERO,
+                    equityBase = BigDecimal("1202.5"),
+                    realizedPnlBase = BigDecimal("12.5"),
+                    unrealizedPnlBase = BigDecimal.ZERO
+                )
+            )
         )
 
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v6\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v7\n"))
         assertEquals(true, encoded.contains("position"))
         assertEquals(true, encoded.contains("12.5"))
         assertEquals(true, encoded.contains("302.5"))
+        assertEquals(true, encoded.contains("equity"))
+        assertEquals(true, encoded.contains("1202.5"))
     }
 
 
@@ -73,6 +88,8 @@ class BacktestExperimentPayloadCodecTest {
             totalCostsBase = BigDecimal.ZERO,
             openPositions = emptyList(),
             realizedPnlBase = BigDecimal.ZERO,
+            endingEquityBase = BigDecimal("108"),
+            totalPnlBase = BigDecimal("8"),
             dividendReceivablesBase = BigDecimal("4"),
             universeBasis = com.aportiq.core.domain.BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP,
             survivorshipBiasRisk = false,
@@ -102,7 +119,7 @@ class BacktestExperimentPayloadCodecTest {
             )
         )
         val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
-        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v6\n"))
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v7\n"))
         assertEquals(true, encoded.contains("corporate-action"))
         assertEquals(true, encoded.contains("dividend-1"))
         assertEquals(true, encoded.contains("5000"))
