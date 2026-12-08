@@ -569,6 +569,9 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 val targets = openOrders.map { order ->
                     val proposal = proposals[order.proposalId]
                         ?: throw IllegalStateException("La orden no tiene propuesta persistida")
+                    require(PaperQuoteApprovalCodec.matchesPolicy(proposal.approvedQuotePayload, policy)) {
+                        "La política de costes cambió desde la aprobación; restaura los supuestos originales o cancela la orden"
+                    }
                     val listing = repository.listingsForInstrument(proposal.instrumentId)
                         .singleOrNull { it.id == proposal.listingId && it.status == ListingStatus.ACTIVE.name }
                         ?: throw IllegalStateException("La orden no tiene un listing activo verificable")
