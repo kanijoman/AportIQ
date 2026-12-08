@@ -50,3 +50,23 @@ La huella es declarada por el publicador del dataset; la verificación criptogr�
 Room schema v8 incorpora `backtest_experiments`, un registro append-only por ejecución con ID, dataset/version/fingerprint, estrategia/version, fingerprint de configuración, request y resultado serializados y timestamp. El DAO permite consultar por dataset y estrategia; repetir el mismo ID con evidencia idéntica es idempotente y reutilizarlo con contenido distinto falla sin sobrescribir el original. La migración 7→8 añade la tabla e índices sin modificar el ledger ni los datos existentes.
 
 El caller sigue siendo responsable de canonicalizar los payloads y calcular sus fingerprints: esta entrega conserva la evidencia declarada, pero todavía no verifica criptográficamente que el fingerprint corresponda al contenido. Tampoco almacena el dataset de barras en sí. La siguiente fase debe añadir canonicalización/hash verificable y almacenamiento de dataset versionado, además de vincular el registro directamente al resultado tipado del motor.
+
+
+### Walk-forward y particiones fuera de muestra (tercer corte IP-15)
+
+`BacktestWalkForwardPlanner` genera folds cronológicos expanding-window sobre intervalos semiabiertos `[inicio, fin)`:
+
+- El entrenamiento comienza en el inicio solicitado y crece en cada fold.
+- Validación y test tienen duraciones fijas; cada partición posterior comienza después de la anterior.
+- El embargo se excluye entre train/validation y validation/test.
+- El paso no puede ser menor que la duración del test, por lo que las ventanas OOS no se solapan.
+- Solo se emiten folds cuyo test completo cabe en el periodo solicitado; no se recortan ventanas parciales.
+- Las duraciones y los timestamps se validan y el desbordamiento de `Long` falla explícitamente.
+
+El plan es determinista a partir del periodo y la configuración, y los límites de cada fold se pueden conservar en la configuración versionada del experimento. El planificador no ejecuta ni optimiza estrategias y no demuestra por sí mismo ausencia de leakage: el caller debe aplicar las ventanas a datos con disponibilidad point-in-time, universo histórico sin survivorship bias y transformaciones ajustadas exclusivamente con el segmento de entrenamiento. El embargo temporal tampoco sustituye el purgado por dependencia de etiquetas cuando la estrategia use horizontes solapados.
+
+#### Comparación con benchmarks
+
+El dominio ya dispone de `BenchmarkDefinition`, `BenchmarkCompositeCalculator` y `BenchmarkComparisonCalculator`. El comparador exige que cada retorno de benchmark coincida exactamente con los cierres de valoración de cartera, enlaza geométricamente los periodos y compara el TWR de cartera con el retorno acumulado del benchmark. La definición identifica versión y moneda base; un benchmark compuesto exige observación de todos sus componentes en cada periodo.
+
+La comparación es aritmética de retornos acumulados, no atribución de alpha. El suministro de observaciones, la conversión FX point-in-time y la disponibilidad histórica de los componentes siguen siendo responsabilidad de la capa de datos. El runner de experimentos aún no orquesta automáticamente folds, entrenamiento de estrategias ni comparaciones benchmark; este corte entrega el contrato temporal puro que permite construir esa orquestación sin mezclar periodos.
