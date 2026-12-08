@@ -186,6 +186,28 @@ class PaperBrokerTest {
     }
 
     @Test
+    fun rejectsQuoteWhenEitherSideTimestampIsStaleEvenIfObservedAtIsFresh() = runBlocking {
+        val staleBid = quote().copy(
+            bidObservedAtEpochMillis = 400L,
+            askObservedAtEpochMillis = 950L
+        )
+        val (paper, source) = broker(staleBid)
+        val result = paper.submitOrder(order())
+        assertTrue(result is BrokerOrderSubmission.Rejected)
+        assertEquals(staleBid, source.quote)
+    }
+
+    @Test
+    fun rejectsQuoteEventsOutsideTheResolvedRegularSession() = runBlocking {
+        val preMarket = quote().copy(
+            bidObservedAtEpochMillis = 800L,
+            askObservedAtEpochMillis = 900L
+        )
+        val (paper) = broker(preMarket)
+        assertTrue(paper.submitOrder(order()) is BrokerOrderSubmission.Rejected)
+    }
+
+    @Test
     fun staleMissingOrClosedMarketQuoteRejectsOrderFailClosed() = runBlocking {
         val (stale) = broker(quote(observedAt = 100L))
         assertTrue(stale.submitOrder(order()) is BrokerOrderSubmission.Rejected)
