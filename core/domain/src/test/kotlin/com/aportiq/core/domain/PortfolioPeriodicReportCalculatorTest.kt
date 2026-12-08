@@ -69,6 +69,10 @@ class PortfolioPeriodicReportCalculatorTest {
         assertEquals(1, report.operationCounts.getValue(LedgerType.SELL))
         assertEquals(1, report.operationCounts.getValue(LedgerType.TRANSFER_OUT))
         assertEquals(1, report.operationCounts.getValue(LedgerType.TRANSFER_IN))
+        assertEquals(6, report.operations.size)
+        assertEquals(true, report.operations.any {
+            it.type == LedgerType.BUY && it.fee.compareTo(d("0.50")) == 0
+        })
         assertEquals(d("100"), report.openingEquity)
         assertEquals(d("120"), report.closingEquity)
     }
@@ -185,7 +189,8 @@ class PortfolioPeriodicReportCalculatorTest {
         assertEquals(true, csv.contains("\"Ahorro, \"\"largo plazo\"\"\",EUR"))
         assertEquals(true, csv.contains("portfolio-1"))
         assertEquals(true, csv.contains("portfolio-2"))
-        assertEquals(true, csv.contains("cash_flow,net_external_flow,USD,20"))
+        assertEquals(true, csv.contains("cash_flow,net_external_flow,USD,,,20"))
+        assertEquals(true, csv.contains("operation,DEPOSIT,EUR,500,,50"))
         assertEquals(false, csv.contains("global_total"))
     }
 
