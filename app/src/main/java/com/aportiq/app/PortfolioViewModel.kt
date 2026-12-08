@@ -553,6 +553,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             try {
                 data class PendingOrderTarget(
+                    val proposal: PaperOrderProposalEntity,
                     val listing: ListingEntity,
                     val target: PaperQuoteTarget
                 )
@@ -575,6 +576,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     require(mappings.size == 1) { "Cada orden necesita un mapping EODHD verificado" }
                     val mapping = mappings.single()
                     PendingOrderTarget(
+                        proposal,
                         listing,
                         PaperQuoteTarget(
                             listingId = listing.id,
@@ -606,6 +608,9 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     sessionWindowLookup = calendar::sessionWindow
                 )
                 targets.distinctBy { it.listing.id }.forEach { item ->
+                    require(targets.filter { it.listing.id == item.listing.id }.all { pending ->
+                        PaperQuoteApprovalCodec.matchesListingMapping(pending.proposal.approvedQuotePayload, pending.target)
+                    }) { "El mapping del listing cambió desde la aprobación original; cancela la orden y crea una nueva propuesta" }
                     val quote = quoteProvider.fetch(item.target)
                         ?: throw IllegalStateException("EODHD no ha resuelto bid/ask para ${item.listing.localSymbol}")
                     require(quote.sessionOpen) { "La sesión de ${item.listing.localSymbol} está cerrada" }
