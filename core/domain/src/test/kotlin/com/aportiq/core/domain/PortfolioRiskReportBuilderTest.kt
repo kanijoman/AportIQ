@@ -272,4 +272,63 @@ class PortfolioRiskReportBuilderTest {
         }
     }
 
+
+    private fun multiListingSnapshot(
+        at: Long,
+        equity: String,
+        firstListing: String,
+        secondListing: String,
+        cash: String
+    ): PortfolioPerformanceSnapshot {
+        val marketTotal = d(firstListing).add(d(secondListing))
+        return snapshot(
+            at = at,
+            equity = equity,
+            positionExposure = marketTotal.toPlainString(),
+            cashExposure = cash
+        ).copy(
+            marketDataUsed = listOf(
+                MarketPriceObservation("instrument-1", "USD", d("100"), at, "EODHD", listingId = "listing-us"),
+                MarketPriceObservation("instrument-1", "GBP", d("100"), at, "EODHD", listingId = "listing-uk")
+            ),
+            fxDataUsed = listOf(
+                FxObservation("USD", "EUR", d("0.9"), at, "fx-usd", receivedAtEpochMillis = at),
+                FxObservation("GBP", "EUR", d("1.1"), at, "fx-gbp", receivedAtEpochMillis = at)
+            ),
+            positionExposuresBase = listOf(
+                PositionExposureValue("instrument-1", "listing-us", "USD", d(firstListing)),
+                PositionExposureValue("instrument-1", "listing-uk", "GBP", d(secondListing))
+            )
+        )
+    }
+
+    @Test
+    fun aggregatesOneInstrumentAcrossListingsButKeepsQuoteCurrencyConcentrationSeparate() {
+        val report = PortfolioRiskReportBuilder.calculate(
+            snapshots = listOf(
+                multiListingSnapshot(0L, "100", "60", "20", "20"),
+                multiListingSnapshot(86_400_000L, "110", "70", "20", "20"),
+                multiListingSnapshot(172_800_000L, "99", "50", "30", "19")
+            ),
+            classifications = mapOf("instrument-1" to classification()),
+            knowledgeAtEpochMillis = 172_800_000L
+        )
+
+        val asset = report.concentration.byAsset.single { it.id == "instrument:instrument-1" }
+        assertEquals(0, asset.marketValueBase.compareTo(d("80")))
+        assertEquals(2, report.concentration.byAsset.size)
+        assertEquals(
+            setOf("USD", "GBP", "EUR"),
+            report.concentration.byQuoteCurrency.map { it.id }.toSet()
+        )
+        assertEquals(
+            0,
+            report.concentration.byQuoteCurrency.single { it.id == "USD" }.marketValueBase.compareTo(d("50"))
+        )
+        assertEquals(
+            0,
+            report.concentration.byQuoteCurrency.single { it.id == "GBP" }.marketValueBase.compareTo(d("30"))
+        )
+    }
+
 }
