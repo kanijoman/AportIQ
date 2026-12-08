@@ -1,6 +1,7 @@
 package com.aportiq.app
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aportiq.core.data.BrokerAccountEntity
@@ -30,6 +31,12 @@ import com.aportiq.core.domain.MarketPriceObservation
 import com.aportiq.core.domain.MarketSessionOverrideType
 import com.aportiq.core.domain.PortfolioMarketValuationCalculator
 import com.aportiq.core.domain.PortfolioRiskReportBuilder
+import com.aportiq.core.domain.PortfolioRiskReport
+import com.aportiq.core.domain.PortfolioValuation
+import com.aportiq.core.domain.PortfolioPeriodicReportInput
+import com.aportiq.core.domain.PortfolioPeriodicReportCalculator
+import com.aportiq.core.domain.PortfolioPeriodicReportCollectionCalculator
+import com.aportiq.core.domain.PortfolioPeriodicReportCsvExporter
 import com.aportiq.core.domain.ProviderInstrumentMapping
 import com.aportiq.core.domain.ProviderMappingStatus
 import com.aportiq.core.domain.Listing
@@ -67,6 +74,8 @@ data class PortfolioScreenState(
     val correctableTransfers: List<Pair<LedgerEventEntity, LedgerEventEntity>> = emptyList(),
     val marketValuationSummary: String = "Sin valoración de mercado disponible.",
     val riskReportSummary: String = "Histórico de riesgo todavía no disponible.",
+    val periodicReportSummary: String = "Genera un informe para exportar la evolución y los movimientos.",
+    val periodicReportCsv: String? = null,
     val assetClassSelection: String = AssetClass.EQUITY.name,
     val assetClassificationSummary: String = "Sin clasificación verificada.",
     val marketDataStatus: String = "Configura EODHD para sincronizar precios.",
@@ -85,7 +94,9 @@ data class PortfolioScreenState(
         accountLedgerSummary = "Selecciona una cuenta para consultar sus movimientos.",
         correctableTransfers = emptyList(),
         marketValuationSummary = "Sin valoración de mercado disponible para esta cartera.",
-        riskReportSummary = "Cargando histórico de riesgo…"
+        riskReportSummary = "Cargando histórico de riesgo…",
+        periodicReportSummary = "Genera un informe para esta cartera.",
+        periodicReportCsv = null
     )
 
     fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
@@ -695,6 +706,210 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+
+    fun generatePeriodicReport() {
+        val portfolio = mutableScreenState.value.selectedPortfolio ?: return
+        viewModelScope.launch {
+            try {
+                val history = snapshotDao.getHistory(portfolio.id).sortedBy { it.valuationAtEpochMillis }
+                val report = buildPeriodicReportInput(portfolio, history)
+                val calculated = PortfolioPeriodicReportCalculator.calculate(report)
+                val csv = PortfolioPeriodicReportCsvExporter.export(
+                    PortfolioPeriodicReportCollectionCalculator.calculate(listOf(report))
+                )
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    periodicReportSummary = formatPeriodicReportSummary(calculated),
+                    periodicReportCsv = csv
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    periodicReportSummary = "Informe no disponible: ${failure.message ?: "datos incompletos"}",
+                    periodicReportCsv = null
+                )
+            }
+        }
+    }
+
+    fun generateGlobalPeriodicReport() {
+        val portfolios = mutableScreenState.value.portfolios
+        if (portfolios.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val histories = portfolios.associate { portfolio ->
+                    portfolio.id to snapshotDao.getHistory(portfolio.id).sortedBy { it.valuationAtEpochMillis }
+                }
+                require(histories.values.all { it.size >= 2 }) {
+                    "Todas las carteras necesitan al menos dos snapshots completos para el informe global"
+                }
+                val commonTimestamps = histories.values
+                    .map { rows -> rows.map { it.valuationAtEpochMillis }.toSet() }
+                    .reduce { common, next -> common intersect next }
+                    .sorted()
+                require(commonTimestamps.size >= 2) {
+                    "Las carteras no comparten al menos dos fechas de valoración"
+                }
+                val start = commonTimestamps.first()
+                val end = commonTimestamps.last()
+                val inputs = portfolios.map { portfolio ->
+                    val rows = histories.getValue(portfolio.id)
+                        .filter { it.valuationAtEpochMillis in commonTimestamps }
+                    buildPeriodicReportInput(portfolio, rows, start, end)
+                }
+                val collection = PortfolioPeriodicReportCollectionCalculator.calculate(inputs)
+                val csv = PortfolioPeriodicReportCsvExporter.export(collection)
+                val summaries = collection.reports.joinToString("\\n\\n") { formatPeriodicReportSummary(it) }
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    periodicReportSummary = "Informe global · ${collection.reports.size} carteras · periodo común UTC\n\n${summaries}",
+                    periodicReportCsv = csv
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    periodicReportSummary = "Informe global no disponible: ${failure.message ?: "datos incompletos"}",
+                    periodicReportCsv = null
+                )
+            }
+        }
+    }
+
+    fun sharePeriodicReportCsv() {
+        val csv = mutableScreenState.value.periodicReportCsv ?: return
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_SUBJECT, "Informe periódico AportIQ")
+            putExtra(Intent.EXTRA_TEXT, csv)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        getApplication<Application>().startActivity(
+            Intent.createChooser(intent, "Compartir informe AportIQ").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    private suspend fun buildPeriodicReportInput(
+        portfolio: PortfolioEntity,
+        history: List<com.aportiq.core.data.PortfolioValuationSnapshotEntity>,
+        periodStart: Long = history.first().valuationAtEpochMillis,
+        periodEnd: Long = history.last().valuationAtEpochMillis
+    ): PortfolioPeriodicReportInput {
+        require(history.size >= 2) { "Se necesitan al menos dos snapshots completos" }
+        require(history.first().valuationAtEpochMillis == periodStart &&
+            history.last().valuationAtEpochMillis == periodEnd
+        ) { "Los snapshots no cubren los límites exactos del periodo común" }
+        val ledgerRows = repository.ledgerEvents(portfolio.id)
+        history.forEach { persisted ->
+            val expectedDigest = PortfolioValuationSnapshotProvenance.digest(
+                portfolio.id,
+                persisted.valuationAtEpochMillis,
+                ledgerRows,
+                persisted.performancePayload
+            )
+            require(expectedDigest == persisted.provenanceDigest) {
+                "El ledger point-in-time no coincide con el snapshot ${persisted.valuationDateUtc}"
+            }
+        }
+        val complete = history.map { it.toCompleteDomain() }
+        val valuations = complete.mapIndexed { index, snapshot ->
+            val previousFlows = complete.getOrNull(index - 1)?.metadata?.externalFlowsBase ?: snapshot.metadata.externalFlowsBase
+            PortfolioValuation(
+                valuationAtEpochMillis = snapshot.metadata.valuationAtEpochMillis,
+                totalEquity = snapshot.metadata.totalEquityBase,
+                externalFlowSincePrevious = if (index == 0) BigDecimal.ZERO
+                    else snapshot.metadata.externalFlowsBase.subtract(previousFlows)
+            )
+        }
+        val risk = if (complete.size >= 3) {
+            runCatching { calculateRiskReport(portfolio.id, System.currentTimeMillis(), history) }.getOrNull()
+        } else null
+        val events = ledgerRows.map { row ->
+            LedgerEvent(
+                type = LedgerType.valueOf(row.type),
+                currency = row.currency,
+                cashAmount = BigDecimal(row.cashAmount),
+                instrumentId = row.instrumentId,
+                quantity = BigDecimal(row.quantity),
+                unitPrice = BigDecimal(row.unitPrice),
+                fee = BigDecimal(row.fee),
+                occurredAtEpochMillis = row.occurredAtEpochMillis,
+                id = row.id,
+                reversesEventId = row.reversesEventId,
+                brokerAccountId = row.brokerAccountId,
+                accountAttribution = AccountAttribution.valueOf(row.accountAttribution),
+                transferId = row.transferId,
+                reversesTransferId = row.reversesTransferId,
+                listingId = row.listingId
+            )
+        }
+        return PortfolioPeriodicReportInput(
+            portfolioId = portfolio.id,
+            portfolioName = portfolio.name,
+            baseCurrency = portfolio.baseCurrency,
+            periodStartEpochMillis = periodStart,
+            periodEndEpochMillis = periodEnd,
+            valuations = valuations,
+            ledgerEvents = events,
+            benchmarkComparison = null,
+            riskReport = risk
+        )
+    }
+
+    private suspend fun calculateRiskReport(
+        portfolioId: String,
+        knowledgeAt: Long,
+        history: List<com.aportiq.core.data.PortfolioValuationSnapshotEntity>
+    ): PortfolioRiskReport {
+        require(history.size >= 3) { "Se necesitan al menos tres snapshots para calcular riesgo" }
+        val complete = history.map { it.toCompleteDomain() }
+        val latest = complete.last()
+        val classifications = latest.performance.positionExposuresBase
+            .map { it.instrumentId }
+            .distinct()
+            .associateWith { instrumentId ->
+                repository.assetClassificationAsOf(
+                    instrumentId = instrumentId,
+                    effectiveAtEpochMillis = latest.performance.valuationAtEpochMillis,
+                    knowledgeAtEpochMillis = knowledgeAt
+                ) ?: throw IllegalArgumentException("Falta clasificación verificada para $instrumentId")
+            }
+        return PortfolioRiskReportBuilder.calculate(
+            snapshots = complete.map { it.performance },
+            classifications = classifications,
+            knowledgeAtEpochMillis = knowledgeAt,
+            periodsPerYear = 365,
+            maxDataAgeMillis = latest.metadata.maxDataAgeMillis,
+            maxSnapshotAgeMillis = 36L * 60L * 60L * 1000L
+        )
+    }
+
+    private fun formatPeriodicReportSummary(
+        report: com.aportiq.core.domain.PortfolioPeriodicReport
+    ): String {
+        fun percent(value: BigDecimal) = value.multiply(BigDecimal("100"))
+            .setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + "%"
+        val flows = report.netExternalFlowsByCurrency.entries.joinToString("; ") {
+            "${it.key} ${it.value.toPlainString()}"
+        }.ifBlank { "sin flujos externos" }
+        val fees = report.feesByCurrency.entries.joinToString("; ") {
+            "${it.key} ${it.value.toPlainString()}"
+        }.ifBlank { "sin comisiones registradas" }
+        val operations = report.operationCounts.entries.joinToString("; ") { "${it.key}: ${it.value}" }
+            .ifBlank { "sin operaciones" }
+        return buildString {
+            append("${report.portfolioName} · ${report.baseCurrency}\n")
+            append("Periodo UTC: ${Instant.ofEpochMilli(report.periodStartEpochMillis)} – ${Instant.ofEpochMilli(report.periodEndEpochMillis)}\n")
+            append("Patrimonio inicial/final: ${report.openingEquity.toPlainString()} / ${report.closingEquity.toPlainString()} ${report.baseCurrency}\n")
+            append("Rentabilidad TWR: ${percent(report.twr)}\n")
+            append("Flujos netos por divisa original: $flows\n")
+            append("Comisiones por divisa original: $fees\n")
+            append("Operaciones: $operations\n")
+            append(report.riskReport?.let {
+                "Volatilidad anualizada: ${percent(it.metrics.annualizedVolatility)} · Drawdown máximo: ${percent(it.metrics.maximumDrawdown)}"
+            } ?: "Riesgo: no disponible (histórico o cobertura insuficientes)")
+            append("\\nBenchmark: no disponible hasta enlazar series de índice verificadas para el periodo")
+        }
+    }
 
     private suspend fun buildRiskReportSummary(portfolioId: String, knowledgeAt: Long): String {
         val history = snapshotDao.getHistory(portfolioId)
