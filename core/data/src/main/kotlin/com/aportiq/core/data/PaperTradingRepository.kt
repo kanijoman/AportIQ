@@ -143,6 +143,43 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         }
     }
 
+    /**
+     * Validates approval and submits to the in-memory paper broker without
+     * writing order/ledger rows. PaperTradingSession persists the broker
+     * snapshot first, then synchronizes the durable order and fills. This
+     * ordering lets restart recovery replay a snapshot captured before ledger
+     * synchronization.
+     */
+    suspend fun submitApprovedProposalToBroker(
+        proposalId: String,
+        broker: BrokerPort,
+        request: BrokerOrderRequest,
+        encodeRequest: (BrokerOrderRequest) -> String
+    ): BrokerOrderSubmission {
+        val proposal = dao.getPaperProposal(proposalId)
+            ?: throw IllegalArgumentException("Unknown proposal")
+        validateApprovedRequest(proposalId, encodeRequest(request))
+        require(request.accountId == proposal.brokerAccountId &&
+            request.instrumentId == proposal.instrumentId
+        ) { "Order request does not match the approved proposal" }
+        val listing = dao.getListing(proposal.listingId)
+            ?: throw IllegalArgumentException("Approved proposal listing no longer exists")
+        require(listing.instrumentId == proposal.instrumentId &&
+            listing.tradingCurrency == request.currency
+        ) { "Order currency or instrument does not match the approved listing" }
+        val capabilities = broker.capabilities()
+        require(capabilities.paperTrading && !capabilities.liveTrading) {
+            "Only a paper-only broker implementation may submit an approved paper proposal"
+        }
+        val existing = broker.findOrderByClientOrderId(request.accountId, request.clientOrderId)
+        return if (existing != null) {
+            BrokerOrderSubmission.Accepted(existing)
+        } else {
+            broker.submitOrder(request)
+        }
+    }
+
+    /** Compatibility entry point for callers that need immediate order persistence. */
     suspend fun submitApprovedProposal(
         proposalId: String,
         broker: BrokerPort,
@@ -151,22 +188,12 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         encodeOrder: (BrokerOrder) -> String,
         nowEpochMillis: Long
     ): BrokerOrderSubmission {
-        val proposal = dao.getPaperProposal(proposalId)
-            ?: throw IllegalArgumentException("Unknown proposal")
-        validateApprovedRequest(proposalId, encodeRequest(request))
-        require(request.accountId == proposal.brokerAccountId &&
-            request.instrumentId == proposal.instrumentId
-        ) { "Order request does not match the approved proposal" }
-        val capabilities = broker.capabilities()
-        require(capabilities.paperTrading && !capabilities.liveTrading) {
-            "Only a paper-only broker implementation may submit an approved paper proposal"
-        }
-        val existing = broker.findOrderByClientOrderId(request.accountId, request.clientOrderId)
-        val submission = if (existing != null) {
-            BrokerOrderSubmission.Accepted(existing)
-        } else {
-            broker.submitOrder(request)
-        }
+        val submission = submitApprovedProposalToBroker(
+            proposalId = proposalId,
+            broker = broker,
+            request = request,
+            encodeRequest = encodeRequest
+        )
         if (submission is BrokerOrderSubmission.Accepted) {
             persistApprovedOrder(proposalId, submission.order, encodeOrder(submission.order), nowEpochMillis)
         }

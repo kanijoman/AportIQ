@@ -32,6 +32,20 @@ class MutablePaperMarketDataSourceTest {
     }
 
     @Test
+    fun quoteIsAvailableOnlyForTheExactListingThatProducedIt() {
+        val source = MutablePaperMarketDataSource()
+        source.update("listing-xnas", quote("a", "10"))
+
+        assertEquals(BigDecimal("10"), source.quoteForListing("a", "listing-xnas")?.bidPrice)
+        assertNull(source.quoteForListing("a", "listing-xnys"))
+        assertEquals("listing-xnas", source.listingIdFor("a"))
+
+        source.update("listing-xnys", quote("a", "20"))
+        assertNull(source.quoteForListing("a", "listing-xnas"))
+        assertEquals(BigDecimal("20"), source.quoteForListing("a", "listing-xnys")?.bidPrice)
+    }
+
+    @Test
     fun supportsExplicitInvalidationWhenListingSelectionChanges() {
         val source = MutablePaperMarketDataSource()
         source.update(quote("a", "10"))

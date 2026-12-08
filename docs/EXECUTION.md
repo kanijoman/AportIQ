@@ -36,18 +36,24 @@ Mostrar cartera, instrumento, lado, cantidad, tipo, límite, precio observado, c
 
 PR #184 añade un codec JSON lossless (decimales como texto), helpers de guardado/restauración y una sesión que coordina propuestas aprobadas, ejecución paper, snapshot durable y sincronización de fills con ledger. También incorpora una pantalla de propuestas MARKET/LIMIT con aprobación/rechazo y consulta de órdenes/fills.
 
-## Cotizaciones paper EODHD (lote en curso)
+## Cotizaciones y ejecución paper EODHD
 
 `EodhdPaperQuoteProvider` consume el endpoint oficial `/api/us-quote-delayed`, que entrega bid/ask, tamaños y timestamps independientes para acciones y ETF de EE. UU. La respuesta se contrasta contra el símbolo EODHD, MIC y moneda del listing seleccionado. Cada lado debe tener precio positivo, tamaño positivo y timestamp no futuro ni obsoleto; los spreads cruzados se rechazan.
 
 - Cobertura habilitada inicialmente: solo listings XNAS/XNYS en USD, mapeados a EODHD `US`. No se extrapola cobertura a Europa, metales, FX ni otros MIC.
 - Los datos son retrasados, no un feed de ejecución ni una garantía de precio disponible. La liquidez simulada se limita al tamaño bid/ask reportado por el proveedor.
 - La sesión de mercado debe proceder de una ventana autoritativa inyectada por el calendario. Si no está disponible, el adaptador falla cerrado; no deduce horarios ni festivos de la hora del teléfono.
-- La pantalla ya permite consultar y mostrar el bid/ask retrasado del listing seleccionado, pero solo con un mapping EODHD verificado y vigente. La consulta es informativa y no envía órdenes.
-- El proveedor solo entrega la cotización. La conexión de este adaptador al runtime por cartera/cuenta y la ejecución desde la cola siguen pendientes; la presencia de este adapter no significa que la pantalla pueda ejecutar órdenes.
+- La pantalla consulta y muestra el bid/ask retrasado del listing seleccionado solo con un mapping EODHD verificado y vigente. La caché conserva el ID exacto del listing junto a la cotización; cambiar de instrumento, listing o cartera invalida la cotización anterior.
+- PaperTradingRuntime crea/restaura una sesión por cartera/cuenta desde el ledger y el snapshot Room. La cuenta paper sigue siendo monodivisa; las cuentas con posiciones ambiguas o varias listings del mismo instrumento se bloquean.
+- La aprobación humana envía únicamente el payload exacto aprobado al PaperBroker local. El flujo persiste primero el snapshot del simulador y después sincroniza orden, fills y ledger. Tras reinicio, la recuperación correlaciona las órdenes del snapshot con propuestas aprobadas por clientOrderId y reproduce los fills de forma idempotente.
+- Las órdenes LIMIT resting se procesan explícitamente contra una cotización nueva del mismo listing. Si la cotización disponible pertenece a otro listing del instrumento, el procesamiento falla cerrado. Las órdenes pueden cancelarse desde la pantalla.
+- Política paper inicial visible y persistida: antigüedad máxima 20 min, slippage adverso 10 pb, comisión fija 0 y comisión proporcional 0,10 %. El coste medio de adquisición incluye las comisiones de compra, igual que el ledger. Puede sustituirse por una política guardada mediante PaperExecutionPolicyStore; estos son supuestos de simulación, no costes reales del proveedor o broker.
+- Antes de devolver una sesión, el runtime reconcilia efectivo y posiciones del simulador con el ledger de esa cuenta. Un movimiento manual posterior que no exista en el simulador bloquea nuevas operaciones en vez de alterar saldos silenciosamente. Además, una vez existe snapshot paper, la pantalla bloquea operaciones manuales y transferencias sobre esa cuenta; las correcciones de transferencias se bloquean en carteras con estado paper persistido. Para nuevos movimientos manuales se debe utilizar otra cuenta.
+- Cobertura habilitada inicialmente: solo listings XNAS/XNYS en USD, mapeados a EODHD US. No se extrapola cobertura a Europa, metales, FX ni otros MIC.
+- Los datos son retrasados, no un feed de ejecución ni una garantía de precio disponible. La liquidez simulada se limita al tamaño bid/ask reportado por el proveedor.
 - Fuente: [EODHD Live v2 for US Stocks: Extended Quotes](https://eodhd.com/financial-apis/live-v2-for-us-stocks-extended-quotes-2025).
 
-**Límites actuales de la aplicación:** la pantalla todavía no instancia ni restaura automáticamente la sesión. No se inventan spreads ni volumen ejecutable a partir de cierres EOD. IP-20 sigue abierta hasta cablear el ciclo de vida, completar el proveedor/calendario para los mercados admitidos, probar el replay y validar el recorrido completo en Android.
+**Límites pendientes:** la secuencia de memoria del broker, snapshot Room y ledger no es una única transacción física. El snapshot-first + replay cubre el corte entre snapshot y sincronización; si el proceso muere antes de guardar el snapshot, no existe orden durable y la propuesta aprobada puede reintentarse con la misma clave idempotente al reconstruir la sesión. La validación manual en dispositivo Android sigue siendo obligatoria antes de considerar IP-20 cerrada.
 
 ## Paper broker
 

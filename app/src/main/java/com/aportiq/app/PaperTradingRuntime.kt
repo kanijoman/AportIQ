@@ -67,7 +67,7 @@ class PaperTradingRuntime(
     private val portfolioRepository: PortfolioRepository,
     private val paperTradingRepository: PaperTradingRepository,
     private val persistence: PaperBrokerPersistence,
-    private val marketDataSource: PaperMarketDataSource,
+    private val marketDataSource: MutablePaperMarketDataSource,
     private val policy: PaperExecutionPolicy,
     private val nowEpochMillis: () -> Long = System::currentTimeMillis,
     private val supportedMarkets: Set<String> = setOf("XNAS", "XNYS")
@@ -86,13 +86,6 @@ class PaperTradingRuntime(
         mutex.lock()
         try {
             val key = portfolioId to accountId
-            sessions[key]?.let { cached ->
-                require(cached.currency == currency) {
-                    "A paper session cannot change currency during its lifetime"
-                }
-                return cached.session
-            }
-
             val linkedPortfolios = portfolioRepository.portfoliosForBrokerAccount(accountId)
             require(linkedPortfolios.size == 1 && linkedPortfolios.single() == portfolioId) {
                 "Paper broker accounts must be linked to exactly one portfolio until snapshots are portfolio-scoped"
@@ -110,6 +103,25 @@ class PaperTradingRuntime(
                 currency = currency,
                 snapshot = accountSnapshot
             )
+
+            sessions[key]?.let { cached ->
+                require(cached.currency == currency) {
+                    "A paper session cannot change currency during its lifetime"
+                }
+                cached.session.recoverLedgerFromRestoredState()
+                val latestLedger = portfolioRepository.ledgerEvents(portfolioId)
+                    .map(LedgerEventEntity::toDomain)
+                val latestSnapshot = LedgerProjector.projectDetailed(latestLedger)
+                    .accounts[accountId] ?: PortfolioSnapshot(emptyMap(), emptyMap())
+                val latestConfig = PaperTradingAccountSeedFactory.create(
+                    accountId = accountId,
+                    displayName = account.displayName,
+                    currency = currency,
+                    snapshot = latestSnapshot
+                )
+                cached.session.verifyLedgerAccountState(latestConfig)
+                return cached.session
+            }
 
             val restored = persistence.restore(
                 portfolioId = portfolioId,
@@ -140,9 +152,25 @@ class PaperTradingRuntime(
                 broker = broker,
                 repository = paperTradingRepository,
                 persistence = persistence,
-                nowEpochMillis = nowEpochMillis
+                nowEpochMillis = nowEpochMillis,
+                listingIdForInstrument = marketDataSource::listingIdFor
             )
             if (restored != null) session.recoverLedgerFromRestoredState()
+
+            // Recovery may have replayed fills into Room. Re-read the ledger
+            // and require exact cash/position agreement before exposing session.
+            val reconciledLedger = portfolioRepository.ledgerEvents(portfolioId)
+                .map(LedgerEventEntity::toDomain)
+            val reconciledSnapshot = LedgerProjector.projectDetailed(reconciledLedger)
+                .accounts[accountId] ?: PortfolioSnapshot(emptyMap(), emptyMap())
+            val reconciledConfig = PaperTradingAccountSeedFactory.create(
+                accountId = accountId,
+                displayName = account.displayName,
+                currency = currency,
+                snapshot = reconciledSnapshot
+            )
+            session.verifyLedgerAccountState(reconciledConfig)
+
             sessions[key] = SessionEntry(currency, session)
             return session
         } finally {
