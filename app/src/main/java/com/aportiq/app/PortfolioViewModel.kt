@@ -30,6 +30,8 @@ import com.aportiq.core.domain.Listing
 import com.aportiq.core.domain.ListingStatus
 import java.math.BigDecimal
 import java.util.UUID
+import java.time.LocalDate
+import java.time.LocalTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -272,6 +274,42 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 throw cancelled
             } catch (failure: Exception) {
                 publishScreenError(failure, "No se pudo registrar el mapping EODHD")
+            }
+        }
+    }
+
+
+    fun recordMarketSessionOverride(
+        exchangeCode: String,
+        sessionDate: String,
+        type: MarketSessionOverrideType,
+        finalCloseTimeLocal: String?,
+        operatorBulletinUrl: String,
+        governmentDecreeUrl: String?
+    ) {
+        viewModelScope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val override = com.aportiq.core.domain.MarketSessionOverride(
+                    id = UUID.randomUUID().toString(),
+                    exchangeCode = exchangeCode.trim().uppercase(),
+                    sessionDate = LocalDate.parse(sessionDate.trim()),
+                    type = type,
+                    finalCloseTimeLocal = finalCloseTimeLocal?.trim()?.takeIf { it.isNotBlank() }?.let(LocalTime::parse),
+                    operatorBulletinUrl = operatorBulletinUrl.trim(),
+                    governmentDecreeUrl = governmentDecreeUrl?.trim()?.takeIf { it.isNotBlank() },
+                    announcedAtEpochMillis = now,
+                    recordedAtEpochMillis = now
+                )
+                sessionOverrideRepository.record(override)
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    marketDataStatus = "Excepción oficial registrada para ${override.exchangeCode} · ${override.sessionDate}."
+                )
+                publishMessage("Excepción de calendario guardada")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo registrar la excepción de calendario")
             }
         }
     }
