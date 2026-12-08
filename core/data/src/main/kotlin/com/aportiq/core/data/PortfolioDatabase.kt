@@ -903,21 +903,41 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS backtest_experiments (
+            experimentId TEXT NOT NULL PRIMARY KEY,
+            datasetId TEXT NOT NULL,
+            datasetVersion TEXT NOT NULL,
+            datasetFingerprint TEXT NOT NULL,
+            strategyId TEXT NOT NULL,
+            strategyVersion TEXT NOT NULL,
+            configurationFingerprint TEXT NOT NULL,
+            requestPayload TEXT NOT NULL,
+            resultPayload TEXT NOT NULL,
+            createdAtEpochMillis INTEGER NOT NULL
+        )""".trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_backtest_experiments_datasetId_datasetVersion_createdAtEpochMillis ON backtest_experiments(datasetId, datasetVersion, createdAtEpochMillis)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_backtest_experiments_strategyId_strategyVersion_createdAtEpochMillis ON backtest_experiments(strategyId, strategyVersion, createdAtEpochMillis)")
+    }
+}
+
 @Database(
-    entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class, PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class, PaperExecutionRecordEntity::class, ExecutionAuditEventEntity::class],
-    version = 7,
+    entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class, PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class, PaperExecutionRecordEntity::class, ExecutionAuditEventEntity::class, BacktestExperimentEntity::class],
+    version = 8,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
     abstract fun portfolioDao(): PortfolioDao
     abstract fun portfolioValuationSnapshotDao(): PortfolioValuationSnapshotDao
+    abstract fun backtestExperimentDao(): BacktestExperimentDao
 
     companion object {
         @Volatile private var INSTANCE: PortfolioDatabase? = null
 
         fun get(context: Context): PortfolioDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PortfolioDatabase::class.java, "aportiq.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build()
                 .also { INSTANCE = it }
         }
