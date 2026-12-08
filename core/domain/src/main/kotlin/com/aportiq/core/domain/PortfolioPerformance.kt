@@ -458,3 +458,76 @@ data class MarketSessionOverride(
         }
     }
 }
+
+
+data class CurrencyPortfolioValuation(
+    val currency: String,
+    val cash: BigDecimal,
+    val positionsMarketValue: BigDecimal
+) {
+    val totalEquity: BigDecimal get() = cash.add(positionsMarketValue)
+}
+
+data class PortfolioMarketValuation(
+    val byCurrency: Map<String, CurrencyPortfolioValuation>,
+    val missingPriceListingIds: Set<String>
+)
+
+/**
+ * Values positions only against fresh RAW observations for the exact listing,
+ * instrument and trading currency. It deliberately keeps currency totals
+ * separate: no implicit FX conversion is performed.
+ */
+object PortfolioMarketValuationCalculator {
+    fun calculate(
+        snapshot: PortfolioSnapshot,
+        observations: List<MarketPriceObservation>,
+        asOfEpochMillis: Long,
+        maxAgeMillis: Long
+    ): PortfolioMarketValuation {
+        require(asOfEpochMillis >= 0L) { "Valuation timestamp cannot be negative" }
+        require(maxAgeMillis >= 0L) { "Maximum market price age cannot be negative" }
+
+        val eligible = observations.filter { observation ->
+            observation.basis == MarketPriceBasis.RAW &&
+                observation.listingId != null &&
+                observation.instrumentId.isNotBlank() &&
+                observation.currency.matches(Regex("[A-Z]{3}")) &&
+                observation.price.signum() > 0 &&
+                observation.observedAtEpochMillis in (asOfEpochMillis - maxAgeMillis).coerceAtLeast(0L)..asOfEpochMillis &&
+                observation.receivedAtEpochMillis in observation.observedAtEpochMillis..asOfEpochMillis
+        }.groupBy { Triple(it.instrumentId, it.listingId, it.currency) }
+            .mapValues { (_, revisions) ->
+                revisions.maxWith(compareBy<MarketPriceObservation> { it.observedAtEpochMillis }
+                    .thenBy { it.receivedAtEpochMillis })
+            }
+
+        val cashByCurrency = snapshot.cashByCurrency.toMutableMap()
+        val marketValueByCurrency = mutableMapOf<String, BigDecimal>()
+        val missing = linkedSetOf<String>()
+
+        snapshot.positions.values.forEach { position ->
+            val listingId = position.listingId
+            val observation = listingId?.let {
+                eligible[Triple(position.instrumentId, it, position.currency)]
+            }
+            if (observation == null) {
+                missing += listingId ?: position.instrumentId
+            } else {
+                val marketValue = position.quantity.multiply(observation.price)
+                marketValueByCurrency[position.currency] =
+                    (marketValueByCurrency[position.currency] ?: BigDecimal.ZERO).add(marketValue)
+            }
+        }
+
+        val currencies = (cashByCurrency.keys + marketValueByCurrency.keys).toSortedSet()
+        val valuations = currencies.associateWith { currency ->
+            CurrencyPortfolioValuation(
+                currency = currency,
+                cash = cashByCurrency[currency] ?: BigDecimal.ZERO,
+                positionsMarketValue = marketValueByCurrency[currency] ?: BigDecimal.ZERO
+            )
+        }
+        return PortfolioMarketValuation(valuations, missing)
+    }
+}
