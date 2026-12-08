@@ -27,6 +27,7 @@ class PaperTradingSession(
             proposalId = proposalId,
             broker = broker,
             request = request,
+            encodeRequest = PaperBrokerStateCodec::encodeRequestPayload,
             encodeOrder = PaperBrokerStateCodec::encodeOrderPayload,
             nowEpochMillis = nowEpochMillis()
         )
