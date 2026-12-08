@@ -460,8 +460,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     mapping.providerId == "EODHD" &&
                         mapping.status == ProviderMappingStatus.VERIFIED.name &&
                         mapping.verifiedAtEpochMillis != null &&
-                        (mapping.validFromEpochMillis == null || mapping.validFromEpochMillis <= now) &&
-                        (mapping.validToEpochMillis == null || now < mapping.validToEpochMillis)
+                        (mapping.validFromEpochMillis?.let { it <= now } ?: true) &&
+                        (mapping.validToEpochMillis?.let { now < it } ?: true)
                 }
                 require(mappings.size == 1) {
                     "El listing necesita exactamente un mapping EODHD verificado y vigente"
