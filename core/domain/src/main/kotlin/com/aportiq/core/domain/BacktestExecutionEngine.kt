@@ -444,6 +444,15 @@ object BacktestExecutionEngine {
             require(request.endAtEpochMillis - lastPrice.openAtEpochMillis <= request.maxValuationPriceAgeMillis) {
                 "Closing valuation price is stale for ${position.instrumentId}/${position.listingId}"
             }
+            val latestCorporateActionAt = dataset.corporateActions.asSequence()
+                .filter {
+                    it.instrumentId == position.instrumentId && it.listingId == position.listingId &&
+                        it.effectiveAtEpochMillis <= request.endAtEpochMillis
+                }
+                .maxOfOrNull(BacktestCorporateAction::effectiveAtEpochMillis)
+            require(latestCorporateActionAt == null || lastPrice.openAtEpochMillis >= latestCorporateActionAt) {
+                "Closing valuation price predates the latest corporate action for ${position.instrumentId}/${position.listingId}"
+            }
             val valuationFx = if (position.currency == request.baseCurrency) {
                 BigDecimal.ONE
             } else {
