@@ -110,7 +110,10 @@ data class PortfolioScreenState(
         marketValuationSummary = "Sin valoración de mercado disponible para esta cartera.",
         riskReportSummary = "Cargando histórico de riesgo…",
         periodicReportSummary = "Genera un informe para esta cartera.",
-        periodicReportCsv = null
+        periodicReportCsv = null,
+        paperProposals = emptyList(),
+        paperOrders = emptyList(),
+        paperExecutions = emptyList()
     )
 
     fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
