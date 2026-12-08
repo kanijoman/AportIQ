@@ -126,6 +126,17 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                             HorizontalDivider()
                             Text("Paper trading · propuestas supervisadas", style = MaterialTheme.typography.titleMedium)
                             Text("Simulación local sin conexión a broker real. Toda propuesta requiere aprobación explícita; aprobarla no la envía automáticamente.")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = portfolioViewModel::refreshPaperQuote,
+                                    enabled = screenState.eodhdTokenConfigured &&
+                                        selectedListingId != null &&
+                                        !screenState.paperQuoteInProgress
+                                ) {
+                                    Text(if (screenState.paperQuoteInProgress) "Consultando bid/ask…" else "Consultar bid/ask retrasado")
+                                }
+                            }
+                            Text(screenState.paperQuoteSummary, style = MaterialTheme.typography.bodySmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 BrokerOrderSide.entries.forEach { side ->
                                     FilterChip(selected = paperSide == side, onClick = { paperSide = side }, label = { Text(side.name) })

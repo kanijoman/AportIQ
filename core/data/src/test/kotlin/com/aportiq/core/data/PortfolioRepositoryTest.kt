@@ -676,4 +676,23 @@ class PortfolioRepositoryTest {
     }
 
 
+    @Test
+    fun exposesEveryPortfolioLinkedToABrokerAccountForPaperStateIsolation() = runBlocking {
+        repository.createPortfolio("Paper portfolio A", "USD")
+        repository.createPortfolio("Paper portfolio B", "USD")
+        val portfolios = repository.observePortfolios().first().sortedBy { it.name }
+        val account = repository.createManualBrokerAccount(portfolios[0].id, "Shared account")
+
+        assertEquals(listOf(portfolios[0].id), repository.portfoliosForBrokerAccount(account.id))
+
+        database.portfolioDao().linkBrokerAccount(
+            PortfolioBrokerAccountCrossRef(portfolios[1].id, account.id)
+        )
+
+        assertEquals(
+            listOf(portfolios[0].id, portfolios[1].id).sorted(),
+            repository.portfoliosForBrokerAccount(account.id)
+        )
+    }
 }
+

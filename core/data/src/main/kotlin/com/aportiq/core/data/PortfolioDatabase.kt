@@ -427,6 +427,8 @@ interface PortfolioDao {
     }
     @Query("SELECT EXISTS(SELECT 1 FROM portfolio_broker_accounts WHERE portfolioId = :portfolioId AND brokerAccountId = :accountId)")
     suspend fun isBrokerAccountLinked(portfolioId: String, accountId: String): Boolean
+    @Query("SELECT portfolioId FROM portfolio_broker_accounts WHERE brokerAccountId = :accountId ORDER BY portfolioId")
+    suspend fun getPortfolioIdsForBrokerAccount(accountId: String): List<String>
     @Insert suspend fun insertInstrument(instrument: InstrumentEntity)
     @Query("SELECT * FROM instruments WHERE symbol = :symbol AND currency = :currency LIMIT 1") suspend fun findInstrument(symbol: String, currency: String): InstrumentEntity?
     @Query("SELECT * FROM instruments WHERE id = :id LIMIT 1") suspend fun getInstrument(id: String): InstrumentEntity?

@@ -19,7 +19,6 @@ Cada orden tiene identificador interno estable y clave idempotente. Ante timeout
 
 Mostrar cartera, instrumento, lado, cantidad, tipo, límite, precio observado, caducidad, comisión/spread/FX estimados, impacto y resultado de controles. La aprobación se liga a esa versión exacta y se invalida si cambian condiciones materiales. Rechazo o timeout nunca ejecuta.
 
-
 ## Motor paper implementado (IP-20, primera entrega)
 
 `PaperBroker` implementa `BrokerPort` en `core/domain` sin cliente HTTP, URL, credenciales ni ruta de ejecución real. Su `capabilities()` declara `paperTrading=true` y `liveTrading=false`. Solo acepta mercados incluidos explícitamente en su allowlist y cuentas/monedas configuradas.
@@ -37,7 +36,18 @@ Mostrar cartera, instrumento, lado, cantidad, tipo, límite, precio observado, c
 
 PR #184 añade un codec JSON lossless (decimales como texto), helpers de guardado/restauración y una sesión que coordina propuestas aprobadas, ejecución paper, snapshot durable y sincronización de fills con ledger. También incorpora una pantalla de propuestas MARKET/LIMIT con aprobación/rechazo y consulta de órdenes/fills.
 
-**Límites actuales de la aplicación:** la pantalla todavía no instancia ni restaura automáticamente la sesión, ni le proporciona una cotización bid/ask con liquidez. El proveedor EOD actual solo entrega cierres; no se inventan spreads ni volumen ejecutable. Por ello, desde la UI se pueden crear y decidir propuestas, pero aún no ejecutar órdenes simuladas. El helper de sesión expone el camino seguro para la futura integración. IP-20 sigue abierta hasta cablear el ciclo de vida, incorporar una fuente local de cotizaciones verificable, probar el replay y validar el recorrido completo en Android.
+## Cotizaciones paper EODHD (lote en curso)
+
+`EodhdPaperQuoteProvider` consume el endpoint oficial `/api/us-quote-delayed`, que entrega bid/ask, tamaños y timestamps independientes para acciones y ETF de EE. UU. La respuesta se contrasta contra el símbolo EODHD, MIC y moneda del listing seleccionado. Cada lado debe tener precio positivo, tamaño positivo y timestamp no futuro ni obsoleto; los spreads cruzados se rechazan.
+
+- Cobertura habilitada inicialmente: solo listings XNAS/XNYS en USD, mapeados a EODHD `US`. No se extrapola cobertura a Europa, metales, FX ni otros MIC.
+- Los datos son retrasados, no un feed de ejecución ni una garantía de precio disponible. La liquidez simulada se limita al tamaño bid/ask reportado por el proveedor.
+- La sesión de mercado debe proceder de una ventana autoritativa inyectada por el calendario. Si no está disponible, el adaptador falla cerrado; no deduce horarios ni festivos de la hora del teléfono.
+- La pantalla ya permite consultar y mostrar el bid/ask retrasado del listing seleccionado, pero solo con un mapping EODHD verificado y vigente. La consulta es informativa y no envía órdenes.
+- El proveedor solo entrega la cotización. La conexión de este adaptador al runtime por cartera/cuenta y la ejecución desde la cola siguen pendientes; la presencia de este adapter no significa que la pantalla pueda ejecutar órdenes.
+- Fuente: [EODHD Live v2 for US Stocks: Extended Quotes](https://eodhd.com/financial-apis/live-v2-for-us-stocks-extended-quotes-2025).
+
+**Límites actuales de la aplicación:** la pantalla todavía no instancia ni restaura automáticamente la sesión. No se inventan spreads ni volumen ejecutable a partir de cierres EOD. IP-20 sigue abierta hasta cablear el ciclo de vida, completar el proveedor/calendario para los mercados admitidos, probar el replay y validar el recorrido completo en Android.
 
 ## Paper broker
 
