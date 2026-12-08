@@ -139,6 +139,22 @@ class PortfolioRiskReportBuilderTest {
     }
 
     @Test
+    fun acceptsDailySnapshotsWithWorkManagerSchedulingJitterWithinTolerance() {
+        val report = PortfolioRiskReportBuilder.calculate(
+            snapshots = listOf(
+                snapshot(0L, "100"),
+                snapshot(86_400_000L, "110"),
+                snapshot(176_400_000L, "105")
+            ),
+            classifications = mapOf("instrument-1" to classification()),
+            knowledgeAtEpochMillis = 176_400_000L,
+            periodsPerYear = 365
+        )
+        assertEquals(365, report.metrics.periodsPerYear)
+        assertEquals(2, report.metrics.returnSampleCount)
+    }
+
+    @Test
     fun rejectsExposureTotalsThatDoNotReconcileWithValuation() {
         assertThrows(IllegalArgumentException::class.java) {
             PortfolioRiskReportBuilder.calculate(
