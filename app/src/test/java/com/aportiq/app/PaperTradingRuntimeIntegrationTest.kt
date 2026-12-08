@@ -19,6 +19,7 @@ import com.aportiq.core.domain.BrokerTimeInForce
 import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.domain.PaperMarketQuote
 import java.math.BigDecimal
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
