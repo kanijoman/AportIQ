@@ -5,6 +5,7 @@ import com.aportiq.core.domain.Position
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PaperTradingAccountSeedFactoryTest {
@@ -105,6 +106,6 @@ class PaperTradingAccountSeedFactoryTest {
             snapshot = PortfolioSnapshot(emptyMap(), emptyMap())
         )
         assertEquals(0, config.initialCash.compareTo(BigDecimal.ZERO))
-        assertEquals(emptyList<Any>(), config.initialPositions)
+        assertTrue(config.initialPositions.isEmpty())
     }
 }
