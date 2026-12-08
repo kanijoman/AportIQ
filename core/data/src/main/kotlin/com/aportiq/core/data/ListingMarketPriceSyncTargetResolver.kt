@@ -13,7 +13,9 @@ data class MarketPriceSyncTarget(
     val tradingCurrency: String,
     val providerId: String,
     val providerSymbol: String,
-    val providerExchange: String?
+    val providerExchange: String?,
+    val timezone: String = "UTC",
+    val calendarId: String = "UTC"
 )
 
 /**
@@ -63,7 +65,9 @@ object ListingMarketPriceSyncTargetResolver {
                         tradingCurrency = listing.tradingCurrency,
                         providerId = mapping.providerId,
                         providerSymbol = mapping.providerSymbol,
-                        providerExchange = mapping.providerExchange
+                        providerExchange = mapping.providerExchange,
+                        timezone = listing.timezone,
+                        calendarId = listing.calendarId
                     )
                 }
             }
