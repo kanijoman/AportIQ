@@ -206,8 +206,15 @@ data class PortfolioValuationSnapshotEntity(
     val externalFlowsBase: String,
     val fxSelectionPolicyVersion: String,
     val provenanceDigest: String,
-    val maxDataAgeMillis: Long
+    val maxDataAgeMillis: Long,
+    /** Versioned lossless payload with all positions, RAW prices and FX observations used. */
+    val performancePayload: String
 ) {
+    fun toCompleteDomain() = com.aportiq.core.domain.CompletePortfolioValuationSnapshot(
+        metadata = toDomain(),
+        performance = PortfolioPerformanceSnapshotCodec.decode(performancePayload)
+    )
+
     fun toDomain() = com.aportiq.core.domain.PortfolioValuationSnapshot(
         portfolioId, valuationDateUtc, valuationAtEpochMillis, capturedAtEpochMillis,
         baseCurrency, BigDecimal(totalEquityBase), BigDecimal(marketValueBase),
@@ -234,6 +241,14 @@ interface PortfolioValuationSnapshotDao {
     suspend fun saveCompleteSnapshot(snapshot: PortfolioValuationSnapshotEntity) {
         com.aportiq.core.domain.PortfolioValuationSnapshotValidator.validate(snapshot.toDomain())
         require(portfolioExists(snapshot.portfolioId)) { "Unknown portfolio: ${snapshot.portfolioId}" }
+        val complete = snapshot.toCompleteDomain()
+        require(complete.performance.positionExposuresBase.isNotEmpty() ||
+            complete.performance.marketValueBase.signum() == 0) {
+            "A complete valuation must retain every held position exposure"
+        }
+        require(complete.performance.marketDataUsed.size == complete.performance.positionExposuresBase.size) {
+            "A complete valuation must retain one RAW market observation per held listing"
+        }
         insertValidated(snapshot)
     }
 }
@@ -580,6 +595,7 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
                 fxSelectionPolicyVersion TEXT NOT NULL,
                 provenanceDigest TEXT NOT NULL,
                 maxDataAgeMillis INTEGER NOT NULL,
+                performancePayload TEXT NOT NULL,
                 FOREIGN KEY(portfolioId) REFERENCES portfolios(id) ON UPDATE NO ACTION ON DELETE CASCADE
             )
         """.trimIndent())
