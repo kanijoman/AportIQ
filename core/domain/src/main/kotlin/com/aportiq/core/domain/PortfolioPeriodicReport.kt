@@ -19,6 +19,16 @@ data class PortfolioPeriodicReportInput(
     val riskReport: PortfolioRiskReport? = null
 )
 
+data class PortfolioReportOperation(
+    val occurredAtEpochMillis: Long,
+    val type: LedgerType,
+    val currency: String,
+    val cashAmount: BigDecimal,
+    val fee: BigDecimal,
+    val instrumentId: String?,
+    val listingId: String?
+)
+
 data class PortfolioPeriodicReport(
     val portfolioId: String,
     val portfolioName: String,
@@ -32,6 +42,7 @@ data class PortfolioPeriodicReport(
     /** Trading fees, retained in each event's original currency. */
     val feesByCurrency: Map<String, BigDecimal>,
     val operationCounts: Map<LedgerType, Int>,
+    val operations: List<PortfolioReportOperation>,
     val twr: BigDecimal,
     val benchmarkComparison: BenchmarkComparisonResult?,
     val riskReport: PortfolioRiskReport?
@@ -125,6 +136,19 @@ object PortfolioPeriodicReportCalculator {
             netExternalFlowsByCurrency = flows.toSortedMap(),
             feesByCurrency = fees.toSortedMap(),
             operationCounts = counts.toSortedMap(compareBy(LedgerType::name)),
+            operations = effectivePeriodEvents
+                .sortedWith(compareBy<LedgerEvent> { it.occurredAtEpochMillis }.thenBy { it.id })
+                .map { event ->
+                    PortfolioReportOperation(
+                        occurredAtEpochMillis = event.occurredAtEpochMillis,
+                        type = event.type,
+                        currency = event.currency,
+                        cashAmount = event.cashAmount,
+                        fee = event.fee,
+                        instrumentId = event.instrumentId,
+                        listingId = event.listingId
+                    )
+                },
             twr = twr,
             benchmarkComparison = input.benchmarkComparison,
             riskReport = input.riskReport
@@ -157,14 +181,21 @@ object PortfolioPeriodicReportCsvExporter {
     fun export(collection: PortfolioPeriodicReportCollection): String {
         val rows = mutableListOf(
             listOf("portfolio_id", "portfolio_name", "base_currency", "period_start_epoch_ms",
-                "period_end_epoch_ms", "section", "metric", "currency", "value")
+                "period_end_epoch_ms", "section", "metric", "currency", "occurred_at_epoch_ms", "detail", "value")
         )
         collection.reports.forEach { report ->
-            fun row(section: String, metric: String, currency: String = "", value: String) {
+            fun row(
+                section: String,
+                metric: String,
+                currency: String = "",
+                occurredAt: String = "",
+                detail: String = "",
+                value: String
+            ) {
                 rows += listOf(
                     report.portfolioId, report.portfolioName, report.baseCurrency,
                     report.periodStartEpochMillis.toString(), report.periodEndEpochMillis.toString(),
-                    section, metric, currency, value
+                    section, metric, currency, occurredAt, detail, value
                 )
             }
             row("equity", "opening", value = report.openingEquity.toPlainString())
@@ -179,6 +210,21 @@ object PortfolioPeriodicReportCsvExporter {
             report.operationCounts.forEach { (type, count) ->
                 row("operations", type.name, value = count.toString())
             }
+            report.operations.forEach { operation ->
+                val detail = listOfNotNull(
+                    operation.instrumentId?.let { "instrument=$it" },
+                    operation.listingId?.let { "listing=$it" },
+                    operation.fee.takeIf { it.signum() > 0 }?.let { "fee=${it.toPlainString()}" }
+                ).joinToString(";")
+                row(
+                    section = "operation",
+                    metric = operation.type.name,
+                    currency = operation.currency,
+                    occurredAt = operation.occurredAtEpochMillis.toString(),
+                    detail = detail,
+                    value = operation.cashAmount.toPlainString()
+                )
+            }
             report.benchmarkComparison?.let {
                 row("benchmark", "${it.benchmarkId}@${it.benchmarkVersion}", value = it.benchmarkReturn.toPlainString())
                 row("benchmark", "excess_return", value = it.excessReturn.toPlainString())
@@ -186,6 +232,9 @@ object PortfolioPeriodicReportCsvExporter {
             report.riskReport?.let {
                 row("risk", "annualized_volatility", value = it.metrics.annualizedVolatility.toPlainString())
                 row("risk", "maximum_drawdown", value = it.metrics.maximumDrawdown.toPlainString())
+                row("risk", "asset_hhi", value = it.concentration.assetHhi.toPlainString())
+                row("risk", "asset_class_hhi", value = it.concentration.assetClassHhi.toPlainString())
+                row("risk", "quote_currency_hhi", value = it.concentration.quoteCurrencyHhi.toPlainString())
             }
         }
         return rows.joinToString("\n") { row -> row.joinToString(",") { csv(it) } }
