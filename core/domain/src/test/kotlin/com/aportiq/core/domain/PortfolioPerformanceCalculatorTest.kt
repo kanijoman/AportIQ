@@ -560,7 +560,11 @@ class PortfolioPerformanceCalculatorTest {
                 MarketPriceObservation("ABC", "GBP", d("22"), 10, "feed-uk", listingId = "listing-xlON")
             ),
             fx = listOf(
+                FxObservation("USD", "EUR", d("0.9"), 1, "fx-us-deposit", receivedAtEpochMillis = 1),
+                FxObservation("USD", "EUR", d("0.9"), 2, "fx-us-buy", receivedAtEpochMillis = 2),
                 FxObservation("USD", "EUR", d("0.9"), 10, "fx-us", receivedAtEpochMillis = 10),
+                FxObservation("GBP", "EUR", d("1.1"), 1, "fx-gbp-deposit", receivedAtEpochMillis = 1),
+                FxObservation("GBP", "EUR", d("1.1"), 3, "fx-gbp-buy", receivedAtEpochMillis = 3),
                 FxObservation("GBP", "EUR", d("1.1"), 10, "fx-gbp", receivedAtEpochMillis = 10)
             )
         )
@@ -586,7 +590,8 @@ class PortfolioPerformanceCalculatorTest {
             events = events,
             base = "EUR",
             fx = listOf(
-                FxObservation("USD", "EUR", d("0.9"), 10, "fx-usd", receivedAtEpochMillis = 10)
+                FxObservation("USD", "EUR", d("0.9"), 2, "fx-usd-at-deposit", receivedAtEpochMillis = 2),
+                FxObservation("USD", "EUR", d("0.9"), 10, "fx-usd-at-valuation", receivedAtEpochMillis = 10)
             )
         )
 
