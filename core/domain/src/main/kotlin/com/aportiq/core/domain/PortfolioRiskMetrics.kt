@@ -14,6 +14,8 @@ data class PortfolioRiskMetrics(
     val periodStartEpochMillis: Long,
     val periodEndEpochMillis: Long,
     val returnSampleCount: Int,
+    /** Number of observation intervals treated as one year for annualization. */
+    val periodsPerYear: Int,
     /** Annualized sample standard deviation of simple periodic returns. */
     val annualizedVolatility: BigDecimal,
     /** Largest peak-to-trough loss as a positive fraction. */
@@ -139,6 +141,7 @@ object PortfolioRiskMetricsCalculator {
             periodStartEpochMillis = valuations.first().observedAtEpochMillis,
             periodEndEpochMillis = valuations.last().observedAtEpochMillis,
             returnSampleCount = returns.size,
+            periodsPerYear = periodsPerYear,
             annualizedVolatility = BigDecimal.valueOf(annualizedVolatility),
             maximumDrawdown = maximumDrawdown,
             maximumDrawdownPeakAtEpochMillis = maximumPeakAt,
