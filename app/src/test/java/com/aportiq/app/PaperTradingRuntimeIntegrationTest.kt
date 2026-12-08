@@ -238,7 +238,8 @@ class PaperTradingRuntimeIntegrationTest {
 
     @Test
     fun cachedSessionFailsClosedWhenManualLedgerCashNoLongerMatchesSimulator() = runBlocking {
-        runtime().sessionFor(portfolioId, accountId, "USD")
+        val activeRuntime = runtime()
+        activeRuntime.sessionFor(portfolioId, accountId, "USD")
         portfolioRepository.appendEvent(
             LedgerEventEntity(
                 id = "manual-cash-after-paper-session",
@@ -257,7 +258,7 @@ class PaperTradingRuntimeIntegrationTest {
         )
 
         try {
-            runtime().sessionFor(portfolioId, accountId, "USD")
+            activeRuntime.sessionFor(portfolioId, accountId, "USD")
             throw AssertionError("Ledger/simulator drift must block paper execution")
         } catch (_: IllegalArgumentException) {
             // Expected: manual ledger mutation is not silently imported into a live paper session.
