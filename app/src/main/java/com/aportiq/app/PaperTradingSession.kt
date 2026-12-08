@@ -50,6 +50,32 @@ class PaperTradingSession(
         return submission
     }
 
+    /**
+     * Fail closed if manual ledger edits or an incomplete prior sync make the
+     * durable account differ from the simulator's balances and positions.
+     */
+    suspend fun verifyLedgerAccountState(expected: com.aportiq.core.domain.PaperBrokerAccountConfig) {
+        require(expected.accountId == accountId) { "Ledger seed belongs to another paper account" }
+        val actual = broker.exportState().accounts.singleOrNull { it.accountId == accountId }
+            ?: throw IllegalStateException("Paper simulator account is missing")
+        require(actual.cash.compareTo(expected.initialCash) == 0) {
+            "Paper cash no longer reconciles with the account ledger; execution is blocked"
+        }
+        val expectedPositions = expected.initialPositions.associateBy { it.instrumentId }
+        val actualPositions = actual.positions.associateBy { it.instrumentId }
+        require(actualPositions.keys == expectedPositions.keys) {
+            "Paper positions no longer reconcile with the account ledger; execution is blocked"
+        }
+        expectedPositions.forEach { (instrumentId, position) ->
+            val persisted = requireNotNull(actualPositions[instrumentId])
+            require(persisted.quantity.compareTo(position.quantity) == 0 &&
+                persisted.averageEntryPrice.compareTo(position.averageEntryPrice) == 0
+            ) {
+                "Paper position $instrumentId no longer reconciles with the account ledger; execution is blocked"
+            }
+        }
+    }
+
     suspend fun cancelOrder(orderId: String): BrokerCancellationResult {
         val result = broker.cancelOrder(orderId)
         if (result is BrokerCancellationResult.Cancelled) {
