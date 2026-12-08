@@ -81,6 +81,7 @@ class PaperBroker(
     private val requests = mutableMapOf<Pair<String, String>, BrokerOrderRequest>()
     private val orders = linkedMapOf<String, BrokerOrder>()
     private val orderSessionCloses = mutableMapOf<String, Long>()
+    private val buyReservationPrices = mutableMapOf<String, BigDecimal>()
     private val executions = mutableListOf<BrokerExecution>()
     private var orderSequence = 0L
     private var executionSequence = 0L
@@ -218,8 +219,9 @@ class PaperBroker(
             } else adversePrice(quote.askPrice, BrokerOrderSide.BUY)
             val estimatedNotional = request.quantity.multiply(worstPrice)
             val estimatedFee = feeFor(estimatedNotional)
-            if (estimatedNotional.add(estimatedFee) > account.cash) {
-                return rejected(BrokerErrorCategory.VALIDATION, "Insufficient paper cash for order and estimated fees")
+            val availableCash = account.cash.subtract(reservedBuyCash(request.accountId))
+            if (estimatedNotional.add(estimatedFee) > availableCash) {
+                return rejected(BrokerErrorCategory.VALIDATION, "Insufficient unreserved paper cash for order and estimated fees")
             }
         }
 
@@ -253,7 +255,8 @@ class PaperBroker(
             executeAvailable(submitted, account, quote, liquidity, evaluatedAt)
         } else submitted
 
-        if (request.timeInForce == BrokerTimeInForce.IMMEDIATE_OR_CANCEL &&
+        if ((request.timeInForce == BrokerTimeInForce.IMMEDIATE_OR_CANCEL ||
+                request.orderType == BrokerOrderType.MARKET) &&
             result.filledQuantity < result.quantity
         ) {
             result = result.copy(status = BrokerOrderStatus.CANCELLED, updatedAtEpochMillis = evaluatedAt)
@@ -261,6 +264,12 @@ class PaperBroker(
         orders[result.brokerOrderId] = result
         requests[key] = request
         orderSessionCloses[result.brokerOrderId] = quote.sessionClosesAtEpochMillis
+        if (request.side == BrokerOrderSide.BUY &&
+            request.orderType == BrokerOrderType.LIMIT &&
+            result.status in openStatuses
+        ) {
+            buyReservationPrices[result.brokerOrderId] = requireNotNull(request.limitPrice)
+        }
         return BrokerOrderSubmission.Accepted(result)
     }
 
@@ -366,7 +375,9 @@ class PaperBroker(
         val price = executionPrice(order, quote)
         val notional = fillQuantity.multiply(price)
         val fee = feeFor(notional)
-        if (order.side == BrokerOrderSide.BUY && notional.add(fee) > account.cash) return order
+        if (order.side == BrokerOrderSide.BUY &&
+            notional.add(fee).add(reservedBuyCash(order.accountId, excludingOrderId = order.brokerOrderId)) > account.cash
+        ) return order
         val currentPosition = account.positions[order.instrumentId]
         if (order.side == BrokerOrderSide.SELL &&
             (currentPosition == null || currentPosition.quantity < fillQuantity)
@@ -476,6 +487,18 @@ class PaperBroker(
     private fun availableLiquidity(side: BrokerOrderSide, liquidity: PaperLiquidity): BigDecimal =
         if (side == BrokerOrderSide.BUY) liquidity.askRemaining else liquidity.bidRemaining
 
+    private fun reservedBuyCash(accountId: String, excludingOrderId: String? = null): BigDecimal =
+        orders.values.asSequence()
+            .filter {
+                it.accountId == accountId && it.side == BrokerOrderSide.BUY &&
+                    it.status in openStatuses && it.brokerOrderId != excludingOrderId
+            }
+            .fold(BigDecimal.ZERO) { total, order ->
+                val price = buyReservationPrices[order.brokerOrderId] ?: return@fold total
+                val remainingNotional = order.quantity.subtract(order.filledQuantity).multiply(price)
+                total.add(remainingNotional).add(feeFor(remainingNotional))
+            }
+
     private fun reservedSellQuantity(accountId: String, instrumentId: String): BigDecimal =
         orders.values.asSequence()
             .filter {
@@ -494,7 +517,7 @@ class PaperBroker(
                 BrokerBalance(
                     currency = account.config.currency,
                     cash = account.cash,
-                    buyingPower = account.cash,
+                    buyingPower = account.cash.subtract(reservedBuyCash(account.config.accountId)).max(BigDecimal.ZERO),
                     unsettledCash = BigDecimal.ZERO
                 )
             ),
