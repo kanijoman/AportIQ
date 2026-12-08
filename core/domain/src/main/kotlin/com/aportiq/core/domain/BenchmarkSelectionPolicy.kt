@@ -202,7 +202,7 @@ object BenchmarkSelectionPolicySelector {
         require(references.all {
             it.geography.matches(geographyPattern) && it.currency.matches(currencyPattern)
         }) { "Benchmark reference geography or currency is invalid" }
-        val keys = references.map { BucketKey(it.assetClass, it.geography, it.currency) }
+        val keys = references.map { BucketKey(it.assetClass, it.geographyBasis, it.geography, it.currency) }
         require(keys.distinct().size == keys.size) {
             "Benchmark policy contains ambiguous references for the same exposure bucket"
         }
