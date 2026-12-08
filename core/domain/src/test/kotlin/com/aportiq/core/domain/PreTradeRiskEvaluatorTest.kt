@@ -825,7 +825,7 @@ class PreTradeRiskEvaluatorTest {
         )
         val result = PreTradeRiskEvaluator.evaluate(
             PreTradeEvaluationRequest(
-                manualIntent = manual,
+                intent = manual,
                 riskSnapshot = riskSnapshot,
                 proposal = proposal(),
                 portfolioState = state(),
