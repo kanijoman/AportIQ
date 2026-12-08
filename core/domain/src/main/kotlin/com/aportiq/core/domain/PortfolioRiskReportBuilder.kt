@@ -111,9 +111,6 @@ object PortfolioRiskReportBuilder {
                 require(fx.observedAtEpochMillis <= snapshot.valuationAtEpochMillis &&
                     fx.receivedAtEpochMillis <= snapshot.valuationAtEpochMillis
                 ) { "FX observation was not known at valuation time" }
-                require(snapshot.valuationAtEpochMillis - fx.observedAtEpochMillis <= maxDataAgeMillis) {
-                    "FX observation is stale for risk reporting"
-                }
             }
             val nonZeroExposureCurrencies = (
                 snapshot.positionExposuresBase
