@@ -371,6 +371,158 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * Executes only proposals approved against the exact current quote and
+     * cost policy. All quotes are refreshed and compared before any submission
+     * starts, so a changed market snapshot requires renewed human approval.
+     */
+    fun executeApprovedPaperProposals() {
+        val state = mutableScreenState.value
+        val portfolio = state.selectedPortfolio ?: return
+        val accountId = state.operationAccountId ?: return
+        val token = runCatching { credentialStore.read() }.getOrNull()
+        if (token.isNullOrBlank()) {
+            publishScreenError(IllegalStateException("Configura el token EODHD"), "Configura el token EODHD")
+            return
+        }
+        val policy = paperExecutionPolicyStore.read()
+        if (policy == null) {
+            publishScreenError(IllegalStateException("Guarda primero la política paper"), "Configura los costes paper")
+            return
+        }
+        mutableScreenState.value = state.copy(
+            paperExecutionInProgress = true,
+            paperExecutionSummary = "Validando cotizaciones aprobadas antes de enviar al simulador…"
+        )
+        viewModelScope.launch {
+            try {
+                data class PreparedProposal(
+                    val proposal: PaperOrderProposalEntity,
+                    val listing: ListingEntity,
+                    val request: BrokerOrderRequest,
+                    val target: PaperQuoteTarget
+                )
+
+                val approved = paperTradingRepository.proposalsForPortfolio(portfolio.id).filter {
+                    it.brokerAccountId == accountId && it.status == "APPROVED"
+                }
+                require(approved.isNotEmpty()) { "No hay propuestas aprobadas para la cuenta seleccionada" }
+
+                val now = System.currentTimeMillis()
+                val prepared = approved.map { proposal ->
+                    val listing = repository.listingsForInstrument(proposal.instrumentId)
+                        .singleOrNull { it.id == proposal.listingId && it.status == ListingStatus.ACTIVE.name }
+                        ?: throw IllegalStateException("La propuesta no tiene un listing activo verificable")
+                    val mappings = repository.providerMappingsForListing(listing.id).filter { mapping ->
+                        mapping.providerId == "EODHD" &&
+                            mapping.status == ProviderMappingStatus.VERIFIED.name &&
+                            mapping.verifiedAtEpochMillis != null &&
+                            (mapping.validFromEpochMillis?.let { it <= now } ?: true) &&
+                            (mapping.validToEpochMillis?.let { now < it } ?: true)
+                    }
+                    require(mappings.size == 1) { "Cada listing necesita un único mapping EODHD verificado y vigente" }
+                    val mapping = mappings.single()
+                    val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
+                    require(request.accountId == accountId &&
+                        request.instrumentId == proposal.instrumentId &&
+                        request.currency == listing.tradingCurrency
+                    ) { "El payload de la propuesta no coincide con la cuenta, instrumento o divisa" }
+                    PreparedProposal(
+                        proposal = proposal,
+                        listing = listing,
+                        request = request,
+                        target = PaperQuoteTarget(
+                            listingId = listing.id,
+                            instrumentId = listing.instrumentId,
+                            mic = listing.mic,
+                            tradingCurrency = listing.tradingCurrency,
+                            providerSymbol = mapping.providerSymbol,
+                            providerExchange = mapping.providerExchange.orEmpty(),
+                            timezone = listing.timezone
+                        )
+                    )
+                }
+                require(prepared.map { it.listing.tradingCurrency }.distinct().size == 1) {
+                    "Una sesión paper solo puede ejecutar una divisa por cuenta"
+                }
+                require(prepared.groupBy { it.proposal.instrumentId }.values.all { group ->
+                    group.map { it.proposal.listingId }.distinct().size == 1
+                }) {
+                    "La cuenta tiene propuestas del mismo instrumento en listings distintos; ejecución bloqueada"
+                }
+
+                val calendar = EodhdPaperSessionCalendar(
+                    apiToken = token,
+                    sessionOverrideLookup = { mic, date ->
+                        sessionOverrideRepository.findLatest(mic, date)
+                    }
+                )
+                val quoteProvider = EodhdPaperQuoteProvider(
+                    apiToken = token,
+                    maxQuoteAgeMillis = policy.maxQuoteAgeMillis,
+                    sessionWindowLookup = calendar::sessionWindow
+                )
+                val quotesByListing = mutableMapOf<String, Pair<com.aportiq.core.domain.PaperMarketQuote, String>>()
+                prepared.distinctBy { it.listing.id }.forEach { item ->
+                    val quote = quoteProvider.fetch(item.target)
+                        ?: throw IllegalStateException("EODHD no ha resuelto bid/ask para ${item.listing.localSymbol}")
+                    val checkedAt = System.currentTimeMillis()
+                    require(quote.sessionOpen && quote.sessionClosesAtEpochMillis > checkedAt) {
+                        "La sesión de ${item.listing.localSymbol} está cerrada"
+                    }
+                    require(checkedAt >= quote.bidObservedAtEpochMillis &&
+                        checkedAt >= quote.askObservedAtEpochMillis &&
+                        checkedAt - quote.bidObservedAtEpochMillis <= policy.maxQuoteAgeMillis &&
+                        checkedAt - quote.askObservedAtEpochMillis <= policy.maxQuoteAgeMillis
+                    ) { "La cotización de ${item.listing.localSymbol} ha caducado" }
+                    val payload = PaperQuoteApprovalCodec.encode(item.listing.id, quote, policy)
+                    val proposalsForListing = prepared.filter { it.listing.id == item.listing.id }
+                    require(proposalsForListing.all { it.proposal.approvedQuotePayload == payload }) {
+                        "La cotización o la política de costes cambió para ${item.listing.localSymbol}; vuelve a consultarla y aprobarla"
+                    }
+                    quotesByListing[item.listing.id] = quote to payload
+                }
+
+                quotesByListing.values.forEach { (quote, _) -> paperQuoteSource.update(quote) }
+                val runtime = PaperTradingRuntime(
+                    portfolioRepository = repository,
+                    paperTradingRepository = paperTradingRepository,
+                    persistence = paperBrokerPersistence,
+                    marketDataSource = paperQuoteSource,
+                    policy = policy,
+                    supportedMarkets = setOf("XNAS", "XNYS")
+                )
+                val currency = prepared.first().listing.tradingCurrency
+                val session = runtime.sessionFor(portfolio.id, accountId, currency)
+                var accepted = 0
+                var rejected = 0
+                prepared.forEach { item ->
+                    val payload = requireNotNull(quotesByListing[item.listing.id]).second
+                    when (session.submitApprovedProposal(item.proposal.id, item.request, payload)) {
+                        is BrokerOrderSubmission.Accepted -> accepted++
+                        is BrokerOrderSubmission.Rejected -> rejected++
+                    }
+                }
+                refreshPaperTrading(portfolio.id)
+                val summary = "PaperBroker · aceptadas: $accepted · rechazadas: $rejected · divisa: $currency"
+                mutableScreenState.value = mutableScreenState.value.copy(paperExecutionSummary = summary)
+                publishMessage("Lote paper procesado: $accepted aceptadas, $rejected rechazadas")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    paperExecutionSummary = "Ejecución bloqueada: ${failure.message ?: failure.javaClass.simpleName}"
+                )
+                publishScreenError(failure, "No se pudo ejecutar el lote paper")
+            } finally {
+                if (mutableScreenState.value.selectedPortfolio?.id == portfolio.id) {
+                    mutableScreenState.value = mutableScreenState.value.copy(paperExecutionInProgress = false)
+                }
+            }
+        }
+    }
+
+
     fun rejectPaperProposal(proposalId: String) {
         val portfolio = mutableScreenState.value.selectedPortfolio ?: return
         viewModelScope.launch {
