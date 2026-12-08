@@ -43,7 +43,7 @@ PR #184 añade un codec JSON lossless (decimales como texto), helpers de guardad
 - Cobertura habilitada inicialmente: solo listings XNAS/XNYS en USD, mapeados a EODHD `US`. No se extrapola cobertura a Europa, metales, FX ni otros MIC.
 - Los datos son retrasados, no un feed de ejecución ni una garantía de precio disponible. La liquidez simulada se limita al tamaño bid/ask reportado por el proveedor.
 - La sesión de mercado procede de una ventana autoritativa del calendario EODHD, con festivos, cierres anticipados y overrides por MIC/fecha. Si no está disponible, el adaptador falla cerrado.
-- `PaperMarketQuote` conserva los timestamps de bid y ask por separado. El motor rechaza cada lado obsoleto o fuera de orden; la identidad de liquidez incluye ambos timestamps y la fuente, y se restaura desde snapshots. Una actualización de un solo lado no reutiliza la liquidez consumida del snapshot anterior.
+- `PaperMarketQuote` conserva los timestamps de bid y ask por separado. El motor rechaza cada lado obsoleto o fuera de orden; la identidad de liquidez incluye ambos timestamps, fuente, precios y tamaños; las correcciones con el mismo timestamp reciben un snapshot distinto sin borrar el consumo anterior, y todo se restaura desde Room. Una actualización de un solo lado no reutiliza la liquidez consumida del snapshot anterior.
 
 ### Aprobación y envío
 
