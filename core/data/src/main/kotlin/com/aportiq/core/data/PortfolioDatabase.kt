@@ -347,6 +347,15 @@ interface PortfolioDao {
         approvedQuotePayload: String?
     ): Int
 
+    @Query("UPDATE paper_order_proposals SET decidedAtEpochMillis = :decidedAt, decidedBy = :decidedBy, decisionNote = :note, approvedQuotePayload = :approvedQuotePayload WHERE id = :id AND status = 'APPROVED'")
+    suspend fun renewApprovedPaperProposal(
+        id: String,
+        decidedAt: Long,
+        decidedBy: String,
+        note: String?,
+        approvedQuotePayload: String
+    ): Int
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertPaperOrder(order: PaperOrderRecordEntity)
 
