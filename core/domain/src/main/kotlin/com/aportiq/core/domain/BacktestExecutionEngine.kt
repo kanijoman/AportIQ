@@ -1,0 +1,269 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import java.math.MathContext
+
+enum class BacktestPriceBasis { RAW_OPEN }
+
+data class BacktestDatasetManifest(
+    val datasetId: String,
+    val version: String,
+    val providerId: String,
+    val universeVersion: String,
+    val capturedAtEpochMillis: Long,
+    val priceBasis: BacktestPriceBasis,
+    /** Stable fingerprint supplied by the immutable dataset publisher. */
+    val contentFingerprint: String
+) {
+    init {
+        require(datasetId.isNotBlank() && version.isNotBlank()) { "Dataset identity and version are required" }
+        require(providerId.isNotBlank() && universeVersion.isNotBlank()) { "Dataset provenance is required" }
+        require(capturedAtEpochMillis >= 0L) { "Dataset capture timestamp is invalid" }
+        require(contentFingerprint.isNotBlank()) { "Dataset content fingerprint is required" }
+    }
+}
+
+data class BacktestPriceBar(
+    val instrumentId: String,
+    val listingId: String,
+    val currency: String,
+    val openAtEpochMillis: Long,
+    /** Timestamp at which this exact open-price observation became available. */
+    val availableAtEpochMillis: Long,
+    val openPrice: BigDecimal,
+    val availableQuantity: BigDecimal
+)
+
+data class BacktestDataset(
+    val manifest: BacktestDatasetManifest,
+    val bars: List<BacktestPriceBar>
+)
+
+enum class BacktestSide { BUY, SELL }
+
+data class BacktestTradeIntent(
+    val intentId: String,
+    val signalId: String,
+    val instrumentId: String,
+    val listingId: String,
+    val side: BacktestSide,
+    val quantity: BigDecimal,
+    val generatedAtEpochMillis: Long
+)
+
+data class BacktestFxRate(
+    val baseCurrency: String,
+    val quoteCurrency: String,
+    /** Units of base currency for one unit of quote currency. */
+    val rate: BigDecimal,
+    val observedAtEpochMillis: Long,
+    val availableAtEpochMillis: Long
+)
+
+data class BacktestCostModel(
+    val fixedCommission: BigDecimal,
+    val proportionalCommissionRate: BigDecimal,
+    /** Full quoted spread in basis points; half is charged on each side. */
+    val spreadBasisPoints: BigDecimal,
+    val slippageBasisPoints: BigDecimal
+) {
+    init {
+        require(fixedCommission.signum() >= 0) { "Fixed commission cannot be negative" }
+        require(proportionalCommissionRate.signum() >= 0) { "Commission rate cannot be negative" }
+        require(spreadBasisPoints.signum() >= 0 && slippageBasisPoints.signum() >= 0) {
+            "Spread and slippage cannot be negative"
+        }
+    }
+}
+
+data class BacktestRunRequest(
+    val runId: String,
+    val baseCurrency: String,
+    val startAtEpochMillis: Long,
+    val endAtEpochMillis: Long,
+    val initialCash: BigDecimal,
+    val intents: List<BacktestTradeIntent>,
+    val fxRates: List<BacktestFxRate>,
+    val costs: BacktestCostModel
+) {
+    init {
+        require(runId.isNotBlank()) { "Backtest run ID is required" }
+        require(baseCurrency.matches(Regex("[A-Z]{3}"))) { "Invalid backtest base currency" }
+        require(startAtEpochMillis >= 0L && endAtEpochMillis > startAtEpochMillis) {
+            "Backtest time range is invalid"
+        }
+        require(initialCash.signum() >= 0) { "Initial cash cannot be negative" }
+    }
+}
+
+data class BacktestFill(
+    val intentId: String,
+    val signalId: String,
+    val instrumentId: String,
+    val listingId: String,
+    val side: BacktestSide,
+    val filledAtEpochMillis: Long,
+    val quantity: BigDecimal,
+    val executionPrice: BigDecimal,
+    val fxRate: BigDecimal,
+    val grossValueBase: BigDecimal,
+    val commissionBase: BigDecimal,
+    val executionCostBase: BigDecimal,
+    val totalCostsBase: BigDecimal
+)
+
+data class BacktestRunResult(
+    val runId: String,
+    val datasetFingerprint: String,
+    val fills: List<BacktestFill>,
+    val unfilledIntentIds: List<String>,
+    val endingCash: BigDecimal,
+    val totalCostsBase: BigDecimal
+)
+
+/**
+ * Deterministic execution replay over an immutable, versioned dataset.
+ *
+ * Signals execute at the first subsequent listing open, never at the bar that
+ * generated the signal. The open must have been available at that instant.
+ * FX is selected point-in-time and missing conversion data fails closed.
+ */
+object BacktestExecutionEngine {
+    private val mc = MathContext.DECIMAL128
+    private val basisPoint = BigDecimal("10000")
+
+    fun run(dataset: BacktestDataset, request: BacktestRunRequest): BacktestRunResult {
+        require(dataset.bars.isNotEmpty()) { "Backtest dataset cannot be empty" }
+        require(request.intents.map { it.intentId }.distinct().size == request.intents.size) {
+            "Backtest intent IDs must be unique"
+        }
+        require(request.intents.all {
+            it.intentId.isNotBlank() && it.signalId.isNotBlank() &&
+                it.instrumentId.isNotBlank() && it.listingId.isNotBlank() &&
+                it.quantity.signum() > 0 &&
+                it.generatedAtEpochMillis in request.startAtEpochMillis until request.endAtEpochMillis
+        }) { "Backtest intents must be complete and inside the requested period" }
+
+        val barKeys = dataset.bars.map { Triple(it.listingId, it.openAtEpochMillis, it.instrumentId) }
+        require(barKeys.distinct().size == barKeys.size) { "Duplicate listing open in backtest dataset" }
+        dataset.bars.forEach { bar ->
+            require(bar.instrumentId.isNotBlank() && bar.listingId.isNotBlank()) { "Price bar identity is required" }
+            require(bar.currency.matches(Regex("[A-Z]{3}"))) { "Invalid price bar currency" }
+            require(bar.openAtEpochMillis >= 0L && bar.availableAtEpochMillis >= bar.openAtEpochMillis) {
+                "Price bar must not become available before its market timestamp"
+            }
+            require(bar.openPrice.signum() > 0 && bar.availableQuantity.signum() >= 0) {
+                "Price and available quantity are invalid"
+            }
+        }
+        dataset.bars.forEach { bar ->
+            require(bar.availableAtEpochMillis <= bar.openAtEpochMillis) {
+                "Execution open was not available at the claimed fill time"
+            }
+        }
+        request.fxRates.forEach { fx ->
+            require(fx.baseCurrency.matches(Regex("[A-Z]{3}")) &&
+                fx.quoteCurrency.matches(Regex("[A-Z]{3}")) && fx.baseCurrency != fx.quoteCurrency) {
+                "FX currency pair is invalid"
+            }
+            require(fx.rate.signum() > 0 && fx.observedAtEpochMillis >= 0L &&
+                fx.availableAtEpochMillis >= fx.observedAtEpochMillis) { "FX observation is invalid" }
+        }
+
+        var cash = request.initialCash
+        var totalCosts = BigDecimal.ZERO
+        val fills = mutableListOf<BacktestFill>()
+        val unfilled = mutableListOf<String>()
+        val consumedLiquidity = mutableMapOf<Triple<String, Long, String>, BigDecimal>()
+
+        request.intents.sortedWith(compareBy<BacktestTradeIntent> { it.generatedAtEpochMillis }
+            .thenBy { it.intentId }).forEach { intent ->
+            val bar = dataset.bars.asSequence()
+                .filter {
+                    it.instrumentId == intent.instrumentId && it.listingId == intent.listingId &&
+                        it.openAtEpochMillis > intent.generatedAtEpochMillis &&
+                        it.openAtEpochMillis <= request.endAtEpochMillis &&
+                        it.openAtEpochMillis >= request.startAtEpochMillis
+                }
+                .minByOrNull(BacktestPriceBar::openAtEpochMillis)
+
+            if (bar == null) {
+                unfilled += intent.intentId
+                return@forEach
+            }
+            val liquidityKey = Triple(bar.listingId, bar.openAtEpochMillis, bar.instrumentId)
+            val remainingLiquidity = bar.availableQuantity.subtract(consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO)
+            val fillQuantity = intent.quantity.min(remainingLiquidity)
+            if (fillQuantity.signum() <= 0) {
+                unfilled += intent.intentId
+                return@forEach
+            }
+            if (fillQuantity < intent.quantity) unfilled += intent.intentId
+            consumedLiquidity[liquidityKey] = (consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO).add(fillQuantity)
+
+            val fx = if (bar.currency == request.baseCurrency) {
+                BigDecimal.ONE
+            } else {
+                request.fxRates.asSequence()
+                    .filter {
+                        it.baseCurrency == request.baseCurrency && it.quoteCurrency == bar.currency &&
+                            it.observedAtEpochMillis <= bar.openAtEpochMillis &&
+                            it.availableAtEpochMillis <= bar.openAtEpochMillis
+                    }
+                    .maxByOrNull(BacktestFxRate::observedAtEpochMillis)?.rate
+                    ?: throw IllegalArgumentException(
+                        "No point-in-time FX rate for ${bar.currency}/${request.baseCurrency} at fill time"
+                    )
+            }
+
+            val adverseRate = request.costs.spreadBasisPoints.divide(basisPoint.multiply(BigDecimal("2")), mc)
+                .add(request.costs.slippageBasisPoints.divide(basisPoint, mc))
+            val priceFactor = if (intent.side == BacktestSide.BUY) {
+                BigDecimal.ONE.add(adverseRate)
+            } else {
+                BigDecimal.ONE.subtract(adverseRate)
+            }
+            require(priceFactor.signum() > 0) { "Execution costs make the fill price non-positive" }
+            val executionPrice = bar.openPrice.multiply(priceFactor, mc)
+            val grossValueBase = executionPrice.multiply(fillQuantity, mc).multiply(fx, mc)
+            val commission = request.costs.fixedCommission.add(
+                grossValueBase.multiply(request.costs.proportionalCommissionRate, mc), mc
+            )
+            val executionCost = executionPrice.subtract(bar.openPrice).abs()
+                .multiply(fillQuantity, mc).multiply(fx, mc)
+            val fillCosts = commission.add(executionCost, mc)
+
+            cash = if (intent.side == BacktestSide.BUY) {
+                cash.subtract(grossValueBase, mc).subtract(commission, mc)
+            } else {
+                cash.add(grossValueBase, mc).subtract(commission, mc)
+            }
+            require(cash.signum() >= 0) { "Backtest cash balance cannot become negative" }
+            totalCosts = totalCosts.add(fillCosts, mc)
+            fills += BacktestFill(
+                intentId = intent.intentId,
+                signalId = intent.signalId,
+                instrumentId = intent.instrumentId,
+                listingId = intent.listingId,
+                side = intent.side,
+                filledAtEpochMillis = bar.openAtEpochMillis,
+                quantity = fillQuantity,
+                executionPrice = executionPrice,
+                fxRate = fx,
+                grossValueBase = grossValueBase,
+                commissionBase = commission,
+                executionCostBase = executionCost,
+                totalCostsBase = fillCosts
+            )
+        }
+
+        return BacktestRunResult(
+            runId = request.runId,
+            datasetFingerprint = dataset.manifest.contentFingerprint,
+            fills = fills,
+            unfilledIntentIds = unfilled,
+            endingCash = cash,
+            totalCostsBase = totalCosts
+        )
+    }
+}

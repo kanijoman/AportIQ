@@ -26,3 +26,20 @@ Probar sensibilidad de parámetros, regímenes de mercado, costes superiores, un
 ## Definición de éxito
 
 La estrategia debe superar baselines pertinentes de forma consistente, con muestra suficiente, costes realistas y riesgo compatible con los límites definidos. La decisión de pasar a paper o real se toma separadamente.
+
+## Implementación incremental
+
+### Motor de ejecución histórica (primer corte IP-15)
+
+BacktestExecutionEngine consume un dataset inmutable/versionado y una lista de intenciones ya generadas por una estrategia. Cada dataset declara proveedor, versión del universo, base de precios y huella de contenido. Cada intención conserva su señal de origen y timestamp de generación.
+
+- La ejecución usa la primera apertura posterior a la señal; nunca el precio de la misma barra.
+- La apertura debe estar disponible en el instante de ejecución. Los precios sin timestamp/procedencia coherente se rechazan.
+- El motor aplica spread (media horquilla por lado), slippage, comisión fija y comisión proporcional.
+- La conversión a moneda base exige un FX observado y disponible en el instante del fill; no se presupone paridad ni se usa un tipo futuro.
+- Se limita la ejecución a la cantidad disponible declarada por la barra, se simulan fills parciales y se registran los remanentes no ejecutados.
+- La huella del dataset se conserva en el resultado para identificar la fuente histórica usada. Repetir el mismo dataset y solicitud produce el mismo resultado.
+
+**Límites de este primer corte:** el motor no genera señales ni persiste experimentos; tampoco implementa todavía posiciones/caja multiactivo completas, corporate actions, dividendos, survivorship-free universe point-in-time, walk-forward, particiones train/validation/test, benchmarks ejecutables ni métricas de riesgo. No incorpora impuestos, custodia, impacto de mercado ni latencia. No debe interpretarse como validación estadística de una estrategia ni como autorización para paper/real.
+
+La huella es declarada por el publicador del dataset; la verificación criptográfica del contenido y el almacenamiento durable de datasets/configuraciones forman parte del siguiente lote.

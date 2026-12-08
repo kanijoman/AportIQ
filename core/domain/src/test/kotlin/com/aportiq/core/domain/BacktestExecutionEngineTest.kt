@@ -1,0 +1,75 @@
+package com.aportiq.core.domain
+
+import java.math.BigDecimal
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class BacktestExecutionEngineTest {
+    private fun d(value: String) = BigDecimal(value)
+    private val manifest = BacktestDatasetManifest("daily-us-2026", "3", "provider:test",
+        "us-large-cap-2026-01", 3_000L, BacktestPriceBasis.RAW_OPEN, "sha256:dataset-v3")
+    private val dataset = BacktestDataset(manifest, listOf(
+        BacktestPriceBar("instrument-1", "listing-1", "USD", 2_000L, 2_000L, d("100"), d("1000"))))
+    private val request = BacktestRunRequest(
+        "run-1", "EUR", 1_000L, 3_000L, d("1000"),
+        listOf(BacktestTradeIntent("intent-1", "signal-1", "instrument-1", "listing-1",
+            BacktestSide.BUY, d("2"), 1_500L)),
+        listOf(BacktestFxRate("EUR", "USD", d("0.9"), 1_900L, 1_900L)),
+        BacktestCostModel(d("1"), d("0.01"), d("100"), d("50"))
+    )
+
+    @Test
+    fun fillsOnlyAtTheFirstSubsequentTradableBarAndIncludesCostsAndFx() {
+        val result = BacktestExecutionEngine.run(dataset, request)
+        assertEquals(1, result.fills.size)
+        val fill = result.fills.single()
+        assertEquals(2_000L, fill.filledAtEpochMillis)
+        assertEquals(0, fill.executionPrice.compareTo(d("101.00")))
+        assertEquals(0, fill.fxRate.compareTo(d("0.9")))
+        assertEquals(0, fill.grossValueBase.compareTo(d("181.800")))
+        assertEquals(0, fill.totalCostsBase.compareTo(d("4.618000")))
+        assertEquals(0, result.endingCash.compareTo(d("815.382000")))
+        assertEquals("sha256:dataset-v3", result.datasetFingerprint)
+    }
+
+    @Test
+    fun rejectsBarsWhosePriceWasNotAvailableAtTheClaimedExecutionTime() {
+        val unavailable = dataset.copy(bars = listOf(dataset.bars.single().copy(availableAtEpochMillis = 2_001L)))
+        assertThrows(IllegalArgumentException::class.java) { BacktestExecutionEngine.run(unavailable, request) }
+    }
+
+    @Test
+    fun rejectsFutureFxAndDoesNotUseItToConvertAnEarlierFill() {
+        val futureFx = request.copy(fxRates = listOf(BacktestFxRate("EUR", "USD", d("0.9"), 2_001L, 2_001L)))
+        assertThrows(IllegalArgumentException::class.java) { BacktestExecutionEngine.run(dataset, futureFx) }
+    }
+
+    @Test
+    fun rejectsDuplicateIntentIdsAndMissingFxRatherThanAssumingParity() {
+        val duplicate = request.copy(intents = request.intents + request.intents.single())
+        assertThrows(IllegalArgumentException::class.java) { BacktestExecutionEngine.run(dataset, duplicate) }
+        val missingFx = request.copy(fxRates = emptyList())
+        assertThrows(IllegalArgumentException::class.java) { BacktestExecutionEngine.run(dataset, missingFx) }
+    }
+
+    @Test
+    fun capsFillsAtSharedBarLiquidityAndReportsTheUnfilledRemainder() {
+        val limitedDataset = dataset.copy(bars = listOf(dataset.bars.single().copy(availableQuantity = d("1"))))
+        val noCostRequest = request.copy(
+            costs = BacktestCostModel(d("0"), d("0"), d("0"), d("0")),
+            intents = listOf(
+                request.intents.single().copy(intentId = "intent-a", quantity = d("0.75")),
+                request.intents.single().copy(intentId = "intent-b", quantity = d("0.75"))
+            )
+        )
+        val result = BacktestExecutionEngine.run(limitedDataset, noCostRequest)
+        assertEquals(listOf(d("0.75"), d("0.25")), result.fills.map { it.quantity })
+        assertEquals(listOf("intent-b"), result.unfilledIntentIds)
+    }
+
+    @Test
+    fun producesTheSameResultForTheSameFrozenDatasetAndRunRequest() {
+        assertEquals(BacktestExecutionEngine.run(dataset, request), BacktestExecutionEngine.run(dataset, request))
+    }
+}
