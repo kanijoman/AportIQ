@@ -1,5 +1,6 @@
 package com.aportiq.app
 
+import android.app.Application
 import com.aportiq.core.domain.PaperMarketQuote
 import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.data.PaperQuoteTarget
@@ -10,7 +11,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
 class PaperQuoteApprovalCodecTest {
     private fun quote() = PaperMarketQuote(
         instrumentId = "instrument-aapl",
