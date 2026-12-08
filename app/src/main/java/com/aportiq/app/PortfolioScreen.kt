@@ -29,6 +29,7 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                 var eodhdProviderExchange by remember { mutableStateOf("") }
                 var overrideExchange by remember { mutableStateOf("") }
                 var overrideSessionDate by remember { mutableStateOf("") }
+                var overrideAnnouncedAt by remember { mutableStateOf("") }
                 var overrideType by remember { mutableStateOf(MarketSessionOverrideType.FULL_CLOSURE) }
                 var overrideCloseTime by remember { mutableStateOf("") }
                 var overrideBulletinUrl by remember { mutableStateOf("") }
@@ -256,6 +257,12 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                 )
                             }
                             OutlinedTextField(
+                                value = overrideAnnouncedAt,
+                                onValueChange = { overrideAnnouncedAt = it },
+                                label = { Text("Anunciado en UTC (AAAA-MM-DDTHH:MM:SSZ)") },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
                                 value = overrideBulletinUrl,
                                 onValueChange = { overrideBulletinUrl = it },
                                 label = { Text("URL HTTPS del boletín oficial del operador") },
@@ -274,16 +281,19 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                         sessionDate = overrideSessionDate,
                                         type = overrideType,
                                         finalCloseTimeLocal = overrideCloseTime,
+                                        announcedAtUtc = overrideAnnouncedAt,
                                         operatorBulletinUrl = overrideBulletinUrl,
                                         governmentDecreeUrl = overrideDecreeUrl
                                     )
                                     overrideSessionDate = ""
+                                    overrideAnnouncedAt = ""
                                     overrideCloseTime = ""
                                     overrideBulletinUrl = ""
                                     overrideDecreeUrl = ""
                                 },
                                 enabled = overrideExchange.isNotBlank() &&
                                     overrideSessionDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) &&
+                                    overrideAnnouncedAt.endsWith("Z") &&
                                     overrideBulletinUrl.startsWith("https://") &&
                                     (overrideType != MarketSessionOverrideType.EARLY_CLOSE || overrideCloseTime.matches(Regex("\\d{2}:\\d{2}")))
                             ) { Text("Guardar excepción oficial") }
