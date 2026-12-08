@@ -260,7 +260,9 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                         )
                                         Text("Estado: ${proposal.status} · Cuenta: ${proposal.brokerAccountId}")
                                         Text("Creada: ${proposal.createdAtEpochMillis}")
-                                        if (proposal.status == "PENDING") {
+                                        val canRenewQuoteApproval = proposal.status == "APPROVED" &&
+                                            screenState.paperOrders.none { it.proposalId == proposal.id }
+                                        if (proposal.status == "PENDING" || canRenewQuoteApproval) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 Button(
                                                     onClick = { portfolioViewModel.approvePaperProposal(proposal.id) },
@@ -268,11 +270,15 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                                         !screenState.paperExecutionInProgress &&
                                                         screenState.paperQuoteListingId == proposal.listingId &&
                                                         operationAccountId == proposal.brokerAccountId
-                                                ) { Text("Aprobar") }
-                                                OutlinedButton(
-                                                    onClick = { portfolioViewModel.rejectPaperProposal(proposal.id) },
-                                                    enabled = !screenState.paperExecutionInProgress
-                                                ) { Text("Rechazar") }
+                                                ) {
+                                                    Text(if (proposal.status == "PENDING") "Aprobar" else "Reaprobar cotización")
+                                                }
+                                                if (proposal.status == "PENDING") {
+                                                    OutlinedButton(
+                                                        onClick = { portfolioViewModel.rejectPaperProposal(proposal.id) },
+                                                        enabled = !screenState.paperExecutionInProgress
+                                                    ) { Text("Rechazar") }
+                                                }
                                             }
                                         } else {
                                             Text("Decisión: ${proposal.decidedBy ?: "—"} · ${proposal.decidedAtEpochMillis ?: "—"}")
