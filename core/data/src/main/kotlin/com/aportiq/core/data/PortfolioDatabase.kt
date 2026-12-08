@@ -233,7 +233,7 @@ interface PortfolioValuationSnapshotDao {
     @Transaction
     suspend fun saveCompleteSnapshot(snapshot: PortfolioValuationSnapshotEntity) {
         com.aportiq.core.domain.PortfolioValuationSnapshotValidator.validate(snapshot.toDomain())
-        require(portfolioExists(snapshot.portfolioId)) { "Unknown portfolio: \${snapshot.portfolioId}" }
+        require(portfolioExists(snapshot.portfolioId)) { "Unknown portfolio: ${snapshot.portfolioId}" }
         insertValidated(snapshot)
     }
 }
@@ -610,7 +610,7 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
 }
 
 @Database(
-    entities = [PortfolioEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class],
+    entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class],
     version = 5,
     exportSchema = true
 )
