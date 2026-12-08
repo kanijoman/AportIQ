@@ -2,6 +2,7 @@ package com.aportiq.core.data
 
 import com.aportiq.core.domain.MarketPriceBasis
 import com.aportiq.core.domain.MarketPriceObservation
+import com.aportiq.core.domain.MarketSessionOverride
 import java.math.BigDecimal
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -29,7 +30,8 @@ class EodhdMarketPriceProvider(
             acceptHeader = "application/json"
         ).get(url)
     },
-    private val nowEpochMillis: () -> Long = System::currentTimeMillis
+    private val nowEpochMillis: () -> Long = System::currentTimeMillis,
+    private val sessionOverrideLookup: suspend (String, LocalDate) -> MarketSessionOverride? = { _, _ -> null }
 ) : MarketPriceDataProvider {
     override val sourceId: String = "EODHD"
 
