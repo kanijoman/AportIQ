@@ -513,6 +513,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     when (session.submitApprovedProposal(item.proposal.id, item.target, item.request)) {
                         is BrokerOrderSubmission.Accepted -> accepted++
                         is BrokerOrderSubmission.Rejected -> rejected++
+                        is BrokerOrderSubmission.Unknown -> rejected++
                     }
                 }
                 refreshPaperTrading(portfolio.id)
