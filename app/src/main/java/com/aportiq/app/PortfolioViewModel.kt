@@ -38,6 +38,7 @@ import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.LedgerType
 import com.aportiq.core.domain.BrokerOrderRequest
 import com.aportiq.core.domain.BrokerOrderSubmission
+import com.aportiq.core.domain.BrokerCancellationResult
 import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.domain.BrokerOrderSide
 import com.aportiq.core.domain.BrokerOrderType
@@ -160,6 +161,8 @@ data class RegisterListingRequest(
     val timezone: String,
     val calendarId: String
 )
+
+private val OPEN_PAPER_ORDER_STATUSES = setOf("ACCEPTED", "PARTIALLY_FILLED")
 
 class PortfolioViewModel(application: Application) : AndroidViewModel(application) {
     private val portfolioDatabase = PortfolioDatabase.get(application)
@@ -519,6 +522,155 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     paperExecutionSummary = "Ejecución bloqueada: ${failure.message ?: failure.javaClass.simpleName}"
                 )
                 publishScreenError(failure, "No se pudo ejecutar el lote paper")
+            } finally {
+                if (mutableScreenState.value.selectedPortfolio?.id == portfolio.id) {
+                    mutableScreenState.value = mutableScreenState.value.copy(paperExecutionInProgress = false)
+                }
+            }
+        }
+    }
+
+
+    fun processPendingPaperOrders() {
+        val state = mutableScreenState.value
+        val portfolio = state.selectedPortfolio ?: return
+        val accountId = state.operationAccountId ?: return
+        val token = runCatching { credentialStore.read() }.getOrNull()
+        val policy = paperExecutionPolicyStore.read()
+        if (token.isNullOrBlank() || policy == null) {
+            publishScreenError(IllegalStateException("Configura token EODHD y política paper"), "No se pueden procesar órdenes pendientes")
+            return
+        }
+        if (state.paperExecutionInProgress) return
+        mutableScreenState.value = state.copy(
+            paperExecutionInProgress = true,
+            paperExecutionSummary = "Actualizando cotizaciones de órdenes pendientes…"
+        )
+        viewModelScope.launch {
+            try {
+                data class PendingOrderTarget(
+                    val listing: ListingEntity,
+                    val target: PaperQuoteTarget
+                )
+                val openOrders = paperTradingRepository.ordersForPortfolio(portfolio.id).filter {
+                    it.brokerAccountId == accountId && it.status in OPEN_PAPER_ORDER_STATUSES
+                }
+                require(openOrders.isNotEmpty()) { "No hay órdenes pendientes para esta cuenta" }
+                val proposals = paperTradingRepository.proposalsForPortfolio(portfolio.id).associateBy { it.id }
+                val targets = openOrders.map { order ->
+                    val proposal = proposals[order.proposalId]
+                        ?: throw IllegalStateException("La orden no tiene propuesta persistida")
+                    val listing = repository.listingsForInstrument(proposal.instrumentId)
+                        .singleOrNull { it.id == proposal.listingId && it.status == ListingStatus.ACTIVE.name }
+                        ?: throw IllegalStateException("La orden no tiene un listing activo verificable")
+                    val mappings = repository.providerMappingsForListing(listing.id).filter { mapping ->
+                        mapping.providerId == "EODHD" &&
+                            mapping.status == ProviderMappingStatus.VERIFIED.name &&
+                            mapping.verifiedAtEpochMillis != null
+                    }
+                    require(mappings.size == 1) { "Cada orden necesita un mapping EODHD verificado" }
+                    val mapping = mappings.single()
+                    PendingOrderTarget(
+                        listing,
+                        PaperQuoteTarget(
+                            listingId = listing.id,
+                            instrumentId = listing.instrumentId,
+                            mic = listing.mic,
+                            tradingCurrency = listing.tradingCurrency,
+                            providerSymbol = mapping.providerSymbol,
+                            providerExchange = mapping.providerExchange.orEmpty(),
+                            timezone = listing.timezone
+                        )
+                    )
+                }
+                require(targets.map { it.listing.tradingCurrency }.distinct().size == 1) {
+                    "Una sesión paper solo puede procesar una divisa por cuenta"
+                }
+                require(targets.groupBy { it.listing.instrumentId }.values.all { group ->
+                    group.map { it.listing.id }.distinct().size == 1
+                }) { "Hay órdenes del mismo instrumento asociadas a listings distintos" }
+
+                val calendar = EodhdPaperSessionCalendar(
+                    apiToken = token,
+                    sessionOverrideLookup = { mic, date ->
+                        sessionOverrideRepository.findLatest(mic, date)
+                    }
+                )
+                val quoteProvider = EodhdPaperQuoteProvider(
+                    apiToken = token,
+                    maxQuoteAgeMillis = policy.maxQuoteAgeMillis,
+                    sessionWindowLookup = calendar::sessionWindow
+                )
+                targets.distinctBy { it.listing.id }.forEach { item ->
+                    val quote = quoteProvider.fetch(item.target)
+                        ?: throw IllegalStateException("EODHD no ha resuelto bid/ask para ${item.listing.localSymbol}")
+                    require(quote.sessionOpen) { "La sesión de ${item.listing.localSymbol} está cerrada" }
+                    paperQuoteSource.update(quote)
+                }
+                val runtime = PaperTradingRuntime(
+                    portfolioRepository = repository,
+                    paperTradingRepository = paperTradingRepository,
+                    persistence = paperBrokerPersistence,
+                    marketDataSource = paperQuoteSource,
+                    policy = policy,
+                    supportedMarkets = setOf("XNAS", "XNYS")
+                )
+                val currency = targets.first().listing.tradingCurrency
+                val session = runtime.sessionFor(portfolio.id, accountId, currency)
+                val updated = session.processPendingOrders()
+                refreshPaperTrading(portfolio.id)
+                val summary = "Órdenes pendientes actualizadas: ${updated.size} · divisa: $currency"
+                mutableScreenState.value = mutableScreenState.value.copy(paperExecutionSummary = summary)
+                publishMessage(summary)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutableScreenState.value = mutableScreenState.value.copy(
+                    paperExecutionSummary = "Procesamiento bloqueado: ${failure.message ?: failure.javaClass.simpleName}"
+                )
+                publishScreenError(failure, "No se pudieron procesar las órdenes pendientes")
+            } finally {
+                if (mutableScreenState.value.selectedPortfolio?.id == portfolio.id) {
+                    mutableScreenState.value = mutableScreenState.value.copy(paperExecutionInProgress = false)
+                }
+            }
+        }
+    }
+
+    fun cancelPaperOrder(orderId: String) {
+        val state = mutableScreenState.value
+        val portfolio = state.selectedPortfolio ?: return
+        val accountId = state.operationAccountId ?: return
+        if (state.paperExecutionInProgress) return
+        val order = state.paperOrders.singleOrNull {
+            it.id == orderId && it.brokerAccountId == accountId && it.status in OPEN_PAPER_ORDER_STATUSES
+        } ?: return
+        val policy = paperExecutionPolicyStore.read()
+        if (policy == null) {
+            publishScreenError(IllegalStateException("Guarda primero la política paper"), "No se puede cancelar la orden paper")
+            return
+        }
+        mutableScreenState.value = state.copy(paperExecutionInProgress = true)
+        viewModelScope.launch {
+            try {
+                val runtime = PaperTradingRuntime(
+                    portfolioRepository = repository,
+                    paperTradingRepository = paperTradingRepository,
+                    persistence = paperBrokerPersistence,
+                    marketDataSource = paperQuoteSource,
+                    policy = policy,
+                    supportedMarkets = setOf("XNAS", "XNYS")
+                )
+                val session = runtime.sessionFor(portfolio.id, accountId, order.currency)
+                when (session.cancelOrder(order.id)) {
+                    is BrokerCancellationResult.Cancelled -> publishMessage("Orden paper cancelada")
+                    is BrokerCancellationResult.Rejected -> publishMessage("El simulador no pudo cancelar la orden")
+                }
+                refreshPaperTrading(portfolio.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo cancelar la orden paper")
             } finally {
                 if (mutableScreenState.value.selectedPortfolio?.id == portfolio.id) {
                     mutableScreenState.value = mutableScreenState.value.copy(paperExecutionInProgress = false)
