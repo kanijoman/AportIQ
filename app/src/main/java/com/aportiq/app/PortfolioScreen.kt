@@ -135,7 +135,8 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                     onClick = portfolioViewModel::refreshPaperQuote,
                                     enabled = screenState.eodhdTokenConfigured &&
                                         selectedListingId != null &&
-                                        !screenState.paperQuoteInProgress
+                                        !screenState.paperQuoteInProgress &&
+                                        !screenState.paperExecutionInProgress
                                 ) {
                                     Text(if (screenState.paperQuoteInProgress) "Consultando bid/ask…" else "Consultar bid/ask retrasado")
                                 }
