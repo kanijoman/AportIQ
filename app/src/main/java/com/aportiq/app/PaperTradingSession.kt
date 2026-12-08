@@ -20,13 +20,15 @@ class PaperTradingSession(
 ) {
     suspend fun submitApprovedProposal(
         proposalId: String,
-        request: BrokerOrderRequest
+        request: BrokerOrderRequest,
+        currentQuotePayload: String
     ): BrokerOrderSubmission {
         require(request.accountId == accountId) { "Request account does not match this paper session" }
         val submission = repository.submitApprovedProposal(
             proposalId = proposalId,
             broker = broker,
             request = request,
+            currentQuotePayload = currentQuotePayload,
             encodeRequest = PaperBrokerStateCodec::encodeRequestPayload,
             encodeOrder = PaperBrokerStateCodec::encodeOrderPayload,
             nowEpochMillis = nowEpochMillis()
