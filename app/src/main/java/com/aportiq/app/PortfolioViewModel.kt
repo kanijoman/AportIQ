@@ -10,6 +10,7 @@ import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.PortfolioValuationSnapshotProvenance
 import com.aportiq.core.data.EodhdMarketPriceProvider
 import com.aportiq.core.data.EodhdMarketPriceSyncUseCase
 import com.aportiq.core.data.MarketPriceObservationDatabase
@@ -702,6 +703,18 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 history.size + ". La captura diaria es best-effort y no reconstruye fechas pasadas con datos recibidos después."
         }
         return try {
+            val ledgerRows = repository.ledgerEvents(portfolioId)
+            history.forEach { persisted ->
+                val expectedDigest = PortfolioValuationSnapshotProvenance.digest(
+                    portfolioId,
+                    persisted.valuationAtEpochMillis,
+                    ledgerRows,
+                    persisted.performancePayload
+                )
+                require(expectedDigest == persisted.provenanceDigest) {
+                    "El ledger point-in-time cambió desde la captura del snapshot " + persisted.valuationDateUtc
+                }
+            }
             val complete = history.map { it.toCompleteDomain() }
             val latest = complete.last()
             val classifications = latest.performance.positionExposuresBase
