@@ -3,6 +3,7 @@ package com.aportiq.core.domain
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PortfolioPeriodicReportCalculatorTest {
@@ -59,7 +60,7 @@ class PortfolioPeriodicReportCalculatorTest {
             )
         )
 
-        assertEquals(d("0"), report.twr)
+        assertTrue(report.twr.compareTo(d("0")) == 0)
         assertEquals(d("40"), report.netExternalFlowsByCurrency.getValue("EUR"))
         assertEquals(d("0.75"), report.feesByCurrency.getValue("EUR"))
         assertEquals(1, report.operationCounts.getValue(LedgerType.DEPOSIT))
