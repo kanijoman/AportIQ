@@ -2,6 +2,8 @@ package com.aportiq.core.domain
 
 import java.math.BigDecimal
 import java.math.MathContext
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 enum class BenchmarkHorizon { SHORT_TERM, MEDIUM_TERM, LONG_TERM }
 enum class BenchmarkReturnVariant { PRICE_RETURN, TOTAL_RETURN, NET_RETURN }
@@ -47,6 +49,9 @@ data class BenchmarkAllocation(
 
 data class BenchmarkSelectionResult(
     val definition: BenchmarkDefinition,
+    val policyVersion: String,
+    val selectionAtEpochMillis: Long,
+    val compositionFingerprint: String,
     val horizon: BenchmarkHorizon,
     val allocations: List<BenchmarkAllocation>,
     val references: List<BenchmarkReference>
@@ -66,6 +71,10 @@ object BenchmarkSelectionPolicySelector {
      * Selects exactly one reference for each held exposure bucket. Geography,
      * quote currency and classification are explicit inputs; no ticker/name,
      * region, currency or broad-market fallback is inferred.
+     *
+     * The selection timestamp must be the beginning of the comparison period.
+     * Its fingerprint is retained in the benchmark definition version so a
+     * later holdings/policy change cannot silently rewrite a historical baseline.
      */
     fun select(
         policy: BenchmarkSelectionPolicy,
@@ -122,34 +131,38 @@ object BenchmarkSelectionPolicySelector {
         val totalValue = valueByReference.values.fold(BigDecimal.ZERO, BigDecimal::add)
         require(totalValue.signum() > 0) { "Benchmark exposure total must be positive" }
 
-        // Calculate in descending value order so the final residual is assigned
-        // to the largest allocation, avoiding a negative residual from rounding.
         val weighted = valueByReference.entries
             .sortedWith(compareByDescending<Map.Entry<String, BigDecimal>> { it.value }
                 .thenBy { it.key })
-        var assignedWeight = BigDecimal.ZERO
+        val provisionalWeights = weighted.map { it.value.divide(totalValue, MathContext.DECIMAL128) }
+        val provisionalTotal = provisionalWeights.fold(BigDecimal.ZERO, BigDecimal::add)
+        // Put the rounding residual on the largest allocation, not on a tiny
+        // component that could otherwise become zero or negative.
+        val adjustedWeights = provisionalWeights.toMutableList()
+        adjustedWeights[0] = adjustedWeights[0].add(BigDecimal.ONE.subtract(provisionalTotal))
+
         val calculated = weighted.mapIndexed { index, entry ->
-            val weight = if (index == weighted.lastIndex) {
-                BigDecimal.ONE.subtract(assignedWeight)
-            } else {
-                entry.value.divide(totalValue, MathContext.DECIMAL128).also {
-                    assignedWeight = assignedWeight.add(it)
-                }
-            }
+            val weight = adjustedWeights[index]
             require(weight.signum() > 0) { "Benchmark allocation weight must be positive" }
             BenchmarkAllocation(entry.key, entry.value, weight)
         }.sortedBy(BenchmarkAllocation::referenceId)
 
         val referencesById = policy.references.associateBy(BenchmarkReference::id)
         val selectedReferences = calculated.map { referencesById.getValue(it.referenceId) }
+        val fingerprint = fingerprint(
+            policy, exposures, selectedReferences, calculated, valuationAtEpochMillis
+        )
         val definition = BenchmarkDefinition(
             id = policy.id,
-            version = policy.version,
+            version = "${policy.version}@$valuationAtEpochMillis-$fingerprint",
             baseCurrency = policy.baseCurrency,
             components = calculated.map { BenchmarkComponent(it.referenceId, it.weight) }
         )
         return BenchmarkSelectionResult(
             definition = definition,
+            policyVersion = policy.version,
+            selectionAtEpochMillis = valuationAtEpochMillis,
+            compositionFingerprint = fingerprint,
             horizon = policy.horizon,
             allocations = calculated,
             references = selectedReferences
@@ -207,5 +220,60 @@ object BenchmarkSelectionPolicySelector {
             classification.isEffectiveAt(valuationAtEpochMillis)) {
             "Benchmark classification was not both known and effective at valuation time"
         }
+    }
+
+    private fun fingerprint(
+        policy: BenchmarkSelectionPolicy,
+        exposures: List<BenchmarkExposure>,
+        references: List<BenchmarkReference>,
+        allocations: List<BenchmarkAllocation>,
+        selectionAtEpochMillis: Long
+    ): String {
+        val canonical = buildString {
+            fun part(value: String) {
+                append(value.length).append(':').append(value).append(';')
+            }
+            part(policy.id)
+            part(policy.version)
+            part(policy.baseCurrency)
+            part(policy.horizon.name)
+            part(policy.taxonomyVersion)
+            part(selectionAtEpochMillis.toString())
+            exposures.sortedBy(BenchmarkExposure::exposureId).forEach { exposure ->
+                part(exposure.exposureId)
+                part(exposure.instrumentId)
+                part(exposure.assetClass.name)
+                part(exposure.geography)
+                part(exposure.quoteCurrency)
+                part(exposure.marketValueBase.stripTrailingZeros().toPlainString())
+                val classification = exposure.classification
+                part(classification?.instrumentId.orEmpty())
+                part(classification?.assetClass?.name.orEmpty())
+                part(classification?.taxonomyVersion.orEmpty())
+                part(classification?.sourceId.orEmpty())
+                part(classification?.verifiedAtEpochMillis?.toString().orEmpty())
+                part(classification?.verificationMethod?.name.orEmpty())
+                part(classification?.evidenceReference.orEmpty())
+                part(classification?.validFromEpochMillis?.toString().orEmpty())
+                part(classification?.validToEpochMillis?.toString().orEmpty())
+            }
+            references.sortedBy(BenchmarkReference::id).forEach { reference ->
+                part(reference.id)
+                part(reference.seriesId)
+                part(reference.assetClass.name)
+                part(reference.geography)
+                part(reference.currency)
+                part(reference.horizon.name)
+                part(reference.returnVariant.name)
+            }
+            allocations.sortedBy(BenchmarkAllocation::referenceId).forEach { allocation ->
+                part(allocation.referenceId)
+                part(allocation.marketValueBase.stripTrailingZeros().toPlainString())
+                part(allocation.weight.stripTrailingZeros().toPlainString())
+            }
+        }
+        return MessageDigest.getInstance("SHA-256")
+            .digest(canonical.toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { byte -> "%02x".format(byte) }
     }
 }
