@@ -10,6 +10,7 @@ import com.aportiq.core.domain.BrokerOrderStatus
 import com.aportiq.core.domain.BrokerOrderType
 import com.aportiq.core.domain.BrokerTimeInForce
 import java.math.BigDecimal
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
