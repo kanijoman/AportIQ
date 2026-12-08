@@ -25,7 +25,9 @@ class ListingMarketPriceSyncTargetResolverTest {
                     tradingCurrency = "USD",
                     providerId = "provider-a",
                     providerSymbol = "ABC.US",
-                    providerExchange = "XNAS"
+                    providerExchange = "XNAS",
+                    timezone = "UTC",
+                    calendarId = "TEST"
                 ),
                 MarketPriceSyncTarget(
                     listingId = "xetra",
@@ -33,7 +35,9 @@ class ListingMarketPriceSyncTargetResolverTest {
                     tradingCurrency = "EUR",
                     providerId = "provider-a",
                     providerSymbol = "ABC.DE",
-                    providerExchange = "XETR"
+                    providerExchange = "XETR",
+                    timezone = "UTC",
+                    calendarId = "TEST"
                 )
             ),
             targets
