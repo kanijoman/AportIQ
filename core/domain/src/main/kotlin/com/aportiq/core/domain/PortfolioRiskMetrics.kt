@@ -29,10 +29,13 @@ data class PortfolioRiskMetrics(
 )
 
 data class RiskExposureInput(
+    /** Economic instrument identity; multiple listings may contribute to this asset. */
     val assetId: String,
     val assetClassId: String,
     val quoteCurrency: String,
-    val marketValueBase: BigDecimal
+    val marketValueBase: BigDecimal,
+    /** Optional listing identity distinguishes multiple quote currencies for one instrument. */
+    val listingId: String? = null
 )
 
 data class ExposureShare(
@@ -160,13 +163,17 @@ object PortfolioRiskMetricsCalculator {
         exposures.forEach { exposure ->
             require(exposure.assetId.isNotBlank()) { "Asset ID is required" }
             require(exposure.assetClassId.isNotBlank()) { "Verified asset classification is required" }
+            require(exposure.listingId == null || exposure.listingId.isNotBlank()) {
+                "Listing ID cannot be blank when supplied"
+            }
             require(exposure.quoteCurrency.matches(currencyPattern)) {
                 "Quote currency must be an uppercase ISO currency code"
             }
             require(exposure.marketValueBase.signum() >= 0) { "Exposure cannot be negative" }
         }
-        require(exposures.map(RiskExposureInput::assetId).distinct().size == exposures.size) {
-            "Each asset must have exactly one exposure observation"
+        val exposureIdentities = exposures.map { it.assetId to it.listingId }
+        require(exposureIdentities.distinct().size == exposures.size) {
+            "Each asset/listing pair must have exactly one exposure observation"
         }
 
         val total = exposures.fold(BigDecimal.ZERO) { sum, exposure ->
@@ -198,7 +205,7 @@ object PortfolioRiskMetricsCalculator {
                 sum.add(row.weight.multiply(row.weight, mathContext), mathContext)
             }
 
-        val byAsset = shares(exposures.associate { it.assetId to it.marketValueBase })
+        val byAsset = aggregate(RiskExposureInput::assetId)
         val byAssetClass = aggregate(RiskExposureInput::assetClassId)
         val byQuoteCurrency = aggregate(RiskExposureInput::quoteCurrency)
 
