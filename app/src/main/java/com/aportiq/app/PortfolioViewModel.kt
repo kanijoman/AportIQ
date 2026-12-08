@@ -353,7 +353,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     now - quote.bidObservedAtEpochMillis <= policy.maxQuoteAgeMillis &&
                     now - quote.askObservedAtEpochMillis <= policy.maxQuoteAgeMillis
                 ) { "La cotización ha caducado; actualízala antes de aprobar" }
-                val quotePayload = PaperQuoteApprovalCodec.encode(proposal.listingId, quote)
+                val quotePayload = PaperQuoteApprovalCodec.encode(proposal.listingId, quote, policy)
                 paperTradingRepository.approveProposal(
                     proposalId = proposalId,
                     approver = "local-user",
