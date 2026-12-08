@@ -223,6 +223,76 @@ data class PortfolioValuationSnapshotEntity(
     )
 }
 
+@Entity(
+    tableName = "paper_trading_state",
+    foreignKeys = [ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("portfolioId")]
+)
+data class PaperTradingStateEntity(
+    @PrimaryKey val accountId: String,
+    val portfolioId: String,
+    val schemaVersion: Int,
+    val statePayload: String,
+    val updatedAtEpochMillis: Long
+)
+
+@Entity(
+    tableName = "paper_order_proposals",
+    foreignKeys = [ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("portfolioId"), Index("status")]
+)
+data class PaperOrderProposalEntity(
+    @PrimaryKey val id: String,
+    val portfolioId: String,
+    val brokerAccountId: String,
+    val instrumentId: String,
+    val listingId: String,
+    val requestPayload: String,
+    val status: String,
+    val createdAtEpochMillis: Long,
+    val decidedAtEpochMillis: Long? = null,
+    val decidedBy: String? = null,
+    val decisionNote: String? = null
+)
+
+@Entity(
+    tableName = "paper_order_records",
+    foreignKeys = [ForeignKey(entity = PaperOrderProposalEntity::class, parentColumns = ["id"], childColumns = ["proposalId"], onDelete = ForeignKey.RESTRICT)],
+    indices = [Index(value = ["brokerAccountId", "clientOrderId"], unique = true), Index("portfolioId"), Index("proposalId")]
+)
+data class PaperOrderRecordEntity(
+    @PrimaryKey val id: String,
+    val proposalId: String,
+    val portfolioId: String,
+    val brokerAccountId: String,
+    val clientOrderId: String,
+    val orderPayload: String,
+    val status: String,
+    val createdAtEpochMillis: Long,
+    val updatedAtEpochMillis: Long
+)
+
+@Entity(
+    tableName = "paper_execution_records",
+    foreignKeys = [ForeignKey(entity = PaperOrderRecordEntity::class, parentColumns = ["id"], childColumns = ["orderId"], onDelete = ForeignKey.RESTRICT)],
+    indices = [Index("orderId"), Index("portfolioId"), Index(value = ["ledgerEventId"], unique = true)]
+)
+data class PaperExecutionRecordEntity(
+    @PrimaryKey val executionId: String,
+    val orderId: String,
+    val portfolioId: String,
+    val brokerAccountId: String,
+    val instrumentId: String,
+    val listingId: String,
+    val side: String,
+    val quantity: String,
+    val price: String,
+    val fee: String,
+    val currency: String,
+    val executedAtEpochMillis: Long,
+    val ledgerEventId: String
+)
+
 @Dao
 interface PortfolioValuationSnapshotDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -250,6 +320,78 @@ interface PortfolioValuationSnapshotDao {
 
 @Dao
 interface PortfolioDao {
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun savePaperTradingState(state: PaperTradingStateEntity)
+
+    @Query("SELECT * FROM paper_trading_state WHERE accountId = :accountId LIMIT 1")
+    suspend fun getPaperTradingState(accountId: String): PaperTradingStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPaperProposal(proposal: PaperOrderProposalEntity)
+
+    @Query("SELECT * FROM paper_order_proposals WHERE id = :id LIMIT 1")
+    suspend fun getPaperProposal(id: String): PaperOrderProposalEntity?
+
+    @Query("UPDATE paper_order_proposals SET status = :status, decidedAtEpochMillis = :decidedAt, decidedBy = :decidedBy, decisionNote = :note WHERE id = :id AND status = 'PENDING'")
+    suspend fun decidePaperProposal(id: String, status: String, decidedAt: Long, decidedBy: String, note: String?): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPaperOrder(order: PaperOrderRecordEntity)
+
+    @Query("SELECT * FROM paper_order_records WHERE id = :id LIMIT 1")
+    suspend fun getPaperOrder(id: String): PaperOrderRecordEntity?
+
+    @Query("SELECT * FROM paper_order_records WHERE proposalId = :proposalId LIMIT 1")
+    suspend fun getPaperOrderForProposal(proposalId: String): PaperOrderRecordEntity?
+
+    @Query("UPDATE paper_order_records SET orderPayload = :payload, status = :status, updatedAtEpochMillis = :updatedAt WHERE id = :id")
+    suspend fun updatePaperOrder(id: String, payload: String, status: String, updatedAt: Long)
+
+    @Query("SELECT * FROM paper_execution_records WHERE executionId = :executionId LIMIT 1")
+    suspend fun getPaperExecution(executionId: String): PaperExecutionRecordEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertPaperExecution(execution: PaperExecutionRecordEntity)
+
+    @Query("SELECT * FROM paper_execution_records WHERE orderId = :orderId ORDER BY executedAtEpochMillis, executionId")
+    suspend fun getPaperExecutionsForOrder(orderId: String): List<PaperExecutionRecordEntity>
+
+    @Transaction
+    suspend fun appendPaperExecutionAndLedger(
+        execution: PaperExecutionRecordEntity,
+        ledgerEvent: LedgerEventEntity
+    ): Boolean {
+        require(execution.executionId.isNotBlank()) { "Execution ID is required" }
+        require(execution.ledgerEventId == ledgerEvent.id) { "Execution and ledger event IDs must match" }
+        val existing = getPaperExecution(execution.executionId)
+        if (existing != null) {
+            require(existing == execution) { "Execution ID was reused with different economic data" }
+            return false
+        }
+        val order = getPaperOrder(execution.orderId)
+            ?: throw IllegalArgumentException("Unknown paper order")
+        val proposal = getPaperProposal(order.proposalId)
+            ?: throw IllegalArgumentException("Unknown paper order proposal")
+        require(proposal.status == "APPROVED" && !proposal.decidedBy.isNullOrBlank()) {
+            "A human-approved proposal is required before recording a paper fill"
+        }
+        require(order.portfolioId == execution.portfolioId &&
+            order.brokerAccountId == execution.brokerAccountId &&
+            proposal.portfolioId == execution.portfolioId &&
+            proposal.brokerAccountId == execution.brokerAccountId &&
+            proposal.instrumentId == execution.instrumentId &&
+            proposal.listingId == execution.listingId
+        ) { "Execution attribution does not match the approved proposal" }
+        require(ledgerEvent.portfolioId == execution.portfolioId &&
+            ledgerEvent.brokerAccountId == execution.brokerAccountId &&
+            ledgerEvent.instrumentId == execution.instrumentId &&
+            ledgerEvent.listingId == execution.listingId
+        ) { "Ledger attribution does not match the execution" }
+        appendValidatedLedgerEvent(ledgerEvent)
+        insertPaperExecution(execution)
+        return true
+    }
     @Insert suspend fun insertPortfolio(portfolio: PortfolioEntity)
     @Query("SELECT * FROM portfolios ORDER BY id") suspend fun getAllPortfolios(): List<PortfolioEntity>
     @Query("SELECT * FROM portfolios ORDER BY createdAtEpochMillis DESC, id") fun observePortfolios(): Flow<List<PortfolioEntity>>
@@ -621,9 +763,50 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
     }
 }
 
+
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS paper_trading_state (
+            accountId TEXT NOT NULL PRIMARY KEY, portfolioId TEXT NOT NULL,
+            schemaVersion INTEGER NOT NULL, statePayload TEXT NOT NULL,
+            updatedAtEpochMillis INTEGER NOT NULL,
+            FOREIGN KEY(portfolioId) REFERENCES portfolios(id) ON UPDATE NO ACTION ON DELETE CASCADE
+        )""".trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_trading_state_portfolioId ON paper_trading_state(portfolioId)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS paper_order_proposals (
+            id TEXT NOT NULL PRIMARY KEY, portfolioId TEXT NOT NULL, brokerAccountId TEXT NOT NULL,
+            instrumentId TEXT NOT NULL, listingId TEXT NOT NULL, requestPayload TEXT NOT NULL,
+            status TEXT NOT NULL, createdAtEpochMillis INTEGER NOT NULL, decidedAtEpochMillis INTEGER,
+            decidedBy TEXT, decisionNote TEXT,
+            FOREIGN KEY(portfolioId) REFERENCES portfolios(id) ON UPDATE NO ACTION ON DELETE CASCADE
+        )""".trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_order_proposals_portfolioId ON paper_order_proposals(portfolioId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_order_proposals_status ON paper_order_proposals(status)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS paper_order_records (
+            id TEXT NOT NULL PRIMARY KEY, proposalId TEXT NOT NULL, portfolioId TEXT NOT NULL,
+            brokerAccountId TEXT NOT NULL, clientOrderId TEXT NOT NULL, orderPayload TEXT NOT NULL,
+            status TEXT NOT NULL, createdAtEpochMillis INTEGER NOT NULL, updatedAtEpochMillis INTEGER NOT NULL,
+            FOREIGN KEY(proposalId) REFERENCES paper_order_proposals(id) ON UPDATE NO ACTION ON DELETE RESTRICT
+        )""".trimIndent())
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_paper_order_records_brokerAccountId_clientOrderId ON paper_order_records(brokerAccountId, clientOrderId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_order_records_portfolioId ON paper_order_records(portfolioId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_order_records_proposalId ON paper_order_records(proposalId)")
+        db.execSQL("""CREATE TABLE IF NOT EXISTS paper_execution_records (
+            executionId TEXT NOT NULL PRIMARY KEY, orderId TEXT NOT NULL, portfolioId TEXT NOT NULL,
+            brokerAccountId TEXT NOT NULL, instrumentId TEXT NOT NULL, listingId TEXT NOT NULL,
+            side TEXT NOT NULL, quantity TEXT NOT NULL, price TEXT NOT NULL, fee TEXT NOT NULL,
+            currency TEXT NOT NULL, executedAtEpochMillis INTEGER NOT NULL, ledgerEventId TEXT NOT NULL,
+            FOREIGN KEY(orderId) REFERENCES paper_order_records(id) ON UPDATE NO ACTION ON DELETE RESTRICT
+        )""".trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_execution_records_orderId ON paper_execution_records(orderId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_execution_records_portfolioId ON paper_execution_records(portfolioId)")
+        db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_paper_execution_records_ledgerEventId ON paper_execution_records(ledgerEventId)")
+    }
+}
+
 @Database(
-    entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class],
-    version = 5,
+    entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class, PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class, PaperExecutionRecordEntity::class],
+    version = 6,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
@@ -635,7 +818,7 @@ abstract class PortfolioDatabase : RoomDatabase() {
 
         fun get(context: Context): PortfolioDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PortfolioDatabase::class.java, "aportiq.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
                 .also { INSTANCE = it }
         }
