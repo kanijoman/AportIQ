@@ -87,7 +87,11 @@ class PaperBrokerStateCodecTest {
                     BigDecimal("4.5"), BigDecimal("3.25"),
                     bidObservedAtEpochMillis = 110L,
                     askObservedAtEpochMillis = 115L,
-                    source = "EODHD_US_DELAYED"
+                    source = "EODHD_US_DELAYED",
+                    bidPrice = BigDecimal("99.95"),
+                    askPrice = BigDecimal("100.05"),
+                    bidAvailableQuantity = BigDecimal("10"),
+                    askAvailableQuantity = BigDecimal("12")
                 )
             ),
             orderSequence = 4L,
@@ -148,6 +152,8 @@ class PaperBrokerStateCodecTest {
         assertEquals(110L, decoded.quoteLiquidity.single().bidObservedAtEpochMillis)
         assertEquals(110L, decoded.quoteLiquidity.single().askObservedAtEpochMillis)
         assertEquals("UNSPECIFIED", decoded.quoteLiquidity.single().source)
+        assertEquals(null, decoded.quoteLiquidity.single().bidPrice)
+        assertEquals(null, decoded.quoteLiquidity.single().askAvailableQuantity)
         assertEquals(emptyMap<String, Long>(), decoded.latestBidQuoteTimestamps)
         assertEquals(emptyMap<String, Long>(), decoded.latestAskQuoteTimestamps)
     }
