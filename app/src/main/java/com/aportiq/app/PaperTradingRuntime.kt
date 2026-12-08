@@ -36,6 +36,9 @@ object PaperTradingAccountSeedFactory {
         require(snapshot.positions.values.all { it.currency == currency }) {
             "Paper account positions must use the selected trading currency"
         }
+        require(snapshot.positions.values.all { !it.listingId.isNullOrBlank() }) {
+            "Paper account positions must reference an explicit listing"
+        }
         require(snapshot.positions.values.groupBy { it.instrumentId }.values.all { it.size == 1 }) {
             "Paper trading cannot combine multiple listings of the same instrument in one account"
         }
