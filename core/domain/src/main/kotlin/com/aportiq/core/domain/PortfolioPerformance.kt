@@ -416,3 +416,45 @@ object PortfolioPerformanceCalculator {
         require(currency.matches(Regex("[A-Z]{3}"))) { "Invalid currency: $currency" }
     }
 }
+
+
+/**
+ * An authoritative exception to an exchange's normal session calendar.
+ * The operator bulletin is required because a government decree alone does
+ * not establish the exchange's operational session hours.
+ */
+enum class MarketSessionOverrideType { FULL_CLOSURE, EARLY_CLOSE, SUSPENSION }
+
+data class MarketSessionOverride(
+    val id: String,
+    val exchangeCode: String,
+    val sessionDate: java.time.LocalDate,
+    val type: MarketSessionOverrideType,
+    /** Local exchange time of the final session close; null means no reliable final close. */
+    val finalCloseTimeLocal: java.time.LocalTime?,
+    val operatorBulletinUrl: String,
+    val governmentDecreeUrl: String? = null,
+    val announcedAtEpochMillis: Long,
+    val recordedAtEpochMillis: Long
+) {
+    init {
+        require(id.isNotBlank()) { "Market session override ID is required" }
+        require(exchangeCode.matches(Regex("[A-Z0-9]{2,8}"))) { "Invalid exchange code" }
+        require(operatorBulletinUrl.startsWith("https://")) {
+            "An official HTTPS market-operator bulletin is required"
+        }
+        require(governmentDecreeUrl == null || governmentDecreeUrl.startsWith("https://")) {
+            "Government decree URL must use HTTPS"
+        }
+        require(announcedAtEpochMillis >= 0L && recordedAtEpochMillis >= announcedAtEpochMillis) {
+            "Market session override timestamps are invalid"
+        }
+        when (type) {
+            MarketSessionOverrideType.FULL_CLOSURE ->
+                require(finalCloseTimeLocal == null) { "A full closure cannot have a final close time" }
+            MarketSessionOverrideType.EARLY_CLOSE ->
+                require(finalCloseTimeLocal != null) { "An early close requires its official close time" }
+            MarketSessionOverrideType.SUSPENSION -> Unit
+        }
+    }
+}
