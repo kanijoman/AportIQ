@@ -390,7 +390,11 @@ object BacktestExecutionEngine {
             openPositions = positions.values.sortedWith(
                 compareBy<BacktestPosition> { it.instrumentId }.thenBy { it.listingId }
             ),
-            realizedPnlBase = realizedPnl
+            realizedPnlBase = realizedPnl,
+            positionValuations = valuations,
+            unrealizedPnlBase = unrealizedPnl,
+            endingEquityBase = endingEquity,
+            totalPnlBase = totalPnl
         )
     }
 }

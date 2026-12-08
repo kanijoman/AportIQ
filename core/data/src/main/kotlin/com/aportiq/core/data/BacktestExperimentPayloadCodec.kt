@@ -57,7 +57,7 @@ object BacktestExperimentPayloadCodec {
         result.openPositions.sortedWith(compareBy({ it.instrumentId }, { it.listingId })).forEach { position ->
             append(record("position", listOf(
                 position.instrumentId, position.listingId, decimal(position.quantity),
-                decimal(position.costBasisBase)
+                decimal(position.costBasisBase), position.currency
             )))
         }
         result.positionValuations.sortedWith(compareBy({ it.instrumentId }, { it.listingId })).forEach { valuation ->
@@ -71,7 +71,7 @@ object BacktestExperimentPayloadCodec {
     private fun record(tag: String, fields: List<String>): String = buildString {
         append(field(tag))
         fields.forEach { append(field(it)) }
-        append('\\n')
+        append('\n')
     }
 
     private fun field(value: String): String = "${value.toByteArray(Charsets.UTF_8).size}:$value"
