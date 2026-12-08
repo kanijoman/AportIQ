@@ -1,5 +1,6 @@
 package com.aportiq.app
 
+import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import com.aportiq.core.domain.PaperExecutionPolicy
@@ -10,8 +11,10 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [35])
 class PaperExecutionPolicyStoreTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val preferences = context.getSharedPreferences("paper-policy-test", Context.MODE_PRIVATE)
