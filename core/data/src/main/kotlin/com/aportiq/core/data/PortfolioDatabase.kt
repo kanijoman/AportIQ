@@ -256,6 +256,7 @@ interface PortfolioValuationSnapshotDao {
 @Dao
 interface PortfolioDao {
     @Insert suspend fun insertPortfolio(portfolio: PortfolioEntity)
+    @Query("SELECT * FROM portfolios ORDER BY id") suspend fun getAllPortfolios(): List<PortfolioEntity>
     @Query("SELECT * FROM portfolios ORDER BY createdAtEpochMillis DESC, id") fun observePortfolios(): Flow<List<PortfolioEntity>>
     @Query("SELECT * FROM portfolios WHERE id = :id LIMIT 1") suspend fun getPortfolio(id: String): PortfolioEntity?
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertBrokerAccount(account: BrokerAccountEntity)
