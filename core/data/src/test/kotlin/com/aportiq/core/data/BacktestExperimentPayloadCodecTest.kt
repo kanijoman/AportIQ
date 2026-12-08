@@ -3,6 +3,8 @@ package com.aportiq.core.data
 import com.aportiq.core.domain.BacktestCostModel
 import com.aportiq.core.domain.BacktestCorporateActionEffect
 import com.aportiq.core.domain.BacktestCorporateActionType
+import com.aportiq.core.domain.BacktestCorporateActionEffect
+import com.aportiq.core.domain.BacktestCorporateActionType
 import com.aportiq.core.domain.BacktestFxRate
 import com.aportiq.core.domain.BacktestFill
 import com.aportiq.core.domain.BacktestPosition
@@ -51,6 +53,36 @@ class BacktestExperimentPayloadCodecTest {
         assertEquals(true, encoded.contains("position"))
         assertEquals(true, encoded.contains("12.5"))
         assertEquals(true, encoded.contains("302.5"))
+    }
+
+
+    @Test fun resultEncodingPersistsCorporateActionEffects() {
+        val result = BacktestRunResult(
+            runId = "run-actions",
+            datasetFingerprint = "sha256:actions",
+            fills = emptyList(),
+            unfilledIntentIds = emptyList(),
+            endingCash = BigDecimal("104"),
+            totalCostsBase = BigDecimal.ZERO,
+            openPositions = emptyList(),
+            realizedPnlBase = BigDecimal.ZERO,
+            corporateActionEffects = listOf(
+                BacktestCorporateActionEffect(
+                    actionId = "dividend-1",
+                    actionType = BacktestCorporateActionType.CASH_DIVIDEND,
+                    instrumentId = "asset",
+                    listingId = "listing",
+                    currency = "EUR",
+                    effectiveAtEpochMillis = 3000L,
+                    affectedQuantity = BigDecimal("4"),
+                    cashAmountBase = BigDecimal("4")
+                )
+            )
+        )
+        val encoded = BacktestExperimentPayloadCodec.encodeResult(result)
+        assertEquals(true, encoded.startsWith("aportiq-backtest-result-v4\\n"))
+        assertEquals(true, encoded.contains("corporate-action"))
+        assertEquals(true, encoded.contains("dividend-1"))
     }
 
     private fun request(cash: String, intents: List<BacktestTradeIntent>, fx: List<BacktestFxRate>) =

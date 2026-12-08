@@ -268,8 +268,6 @@ object BacktestExecutionEngine {
         var realizedPnl = BigDecimal.ZERO
         val positions = linkedMapOf<Pair<String, String>, BacktestPosition>()
         val fills = mutableListOf<BacktestFill>()
-        val unfilled = mutableListOf<String>()
-        val consumedLiquidity = mutableMapOf<Triple<String, Long, String>, BigDecimal>()
 
         data class ScheduledIntent(val intent: BacktestTradeIntent, val bar: BacktestPriceBar)
         val unfilled = mutableListOf<String>()
