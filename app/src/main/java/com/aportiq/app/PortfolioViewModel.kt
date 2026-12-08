@@ -355,7 +355,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     fromEpochMillis = (now - 30L * 24L * 60L * 60L * 1_000L).coerceAtLeast(0L),
                     toEpochMillis = now
                 )
-                marketPriceSyncStatusStore.recordSuccess(now, result.observationCount)
+                marketPriceSyncStatusStore.recordSuccess(
+                    now,
+                    result.observationCount,
+                    providerReturnedEmpty = result.status == com.aportiq.core.data.MarketPriceSyncStatus.EMPTY
+                )
                 mutableScreenState.value = mutableScreenState.value.copy(
                     marketDataStatus = marketPriceSyncStatusStore.read().toDisplayText()
                 )
