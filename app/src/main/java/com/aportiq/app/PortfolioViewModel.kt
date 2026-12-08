@@ -2,6 +2,9 @@ package com.aportiq.app
 
 import android.app.Application
 import android.content.Intent
+import android.content.ClipData
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aportiq.core.data.BrokerAccountEntity
@@ -777,14 +780,25 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun sharePeriodicReportCsv() {
         val csv = mutableScreenState.value.periodicReportCsv ?: return
+        val context = getApplication<Application>()
+        val exportDirectory = File(context.cacheDir, "reports").apply { mkdirs() }
+        val exportFile = File(exportDirectory, "aportiq-report-${System.currentTimeMillis()}.csv")
+        exportFile.writeText(csv, Charsets.UTF_8)
+        val uri = FileProvider.getUriForFile(
+            context,
+            context.packageName + ".fileprovider",
+            exportFile
+        )
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/csv"
             putExtra(Intent.EXTRA_SUBJECT, "Informe periódico AportIQ")
-            putExtra(Intent.EXTRA_TEXT, csv)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(context.contentResolver, "Informe AportIQ", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        getApplication<Application>().startActivity(
-            Intent.createChooser(intent, "Compartir informe AportIQ").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(
+            Intent.createChooser(intent, "Compartir informe AportIQ")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     }
 
