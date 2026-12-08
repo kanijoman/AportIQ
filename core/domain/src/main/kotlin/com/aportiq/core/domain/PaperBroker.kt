@@ -669,11 +669,14 @@ class PaperBroker(
             latestAsk == null || quote.askObservedAtEpochMillis > latestAsk
         val quoteIdentityChanged = quoteLiquidity.keys.any { it.instrumentId == instrumentId } &&
             key !in quoteLiquidity
-        if (quoteAdvanced || quoteIdentityChanged) {
+        if (quoteAdvanced) {
             latestQuoteTimestamps[instrumentId] = maxOf(latest ?: 0L, quote.observedAtEpochMillis)
             latestBidQuoteTimestamps[instrumentId] = maxOf(latestBid ?: 0L, quote.bidObservedAtEpochMillis)
             latestAskQuoteTimestamps[instrumentId] = maxOf(latestAsk ?: 0L, quote.askObservedAtEpochMillis)
             quoteLiquidity.keys.removeAll { it.instrumentId == instrumentId }
+        } else if (quoteIdentityChanged) {
+            // Preserve consumed liquidity for the previous same-timestamp quote
+            // in case the provider later corrects back to that exact snapshot.
         }
         val key = quoteKey(quote)
         if (key !in quoteLiquidity) quoteLiquidity[key] = PaperLiquidity(quote)
