@@ -199,6 +199,44 @@ class PaperBrokerTest {
     }
 
     @Test
+    fun newerAskWithUnchangedOldestTimestampResetsSharedQuoteLiquidity() = runBlocking {
+        val firstQuote = quote(askLiquidity = "5").copy(
+            observedAtEpochMillis = 900L,
+            bidObservedAtEpochMillis = 900L,
+            askObservedAtEpochMillis = 950L
+        )
+        val (paper, source) = broker(firstQuote)
+        val first = paper.submitOrder(order(quantity = "2")) as BrokerOrderSubmission.Accepted
+        assertEquals(0, first.order.filledQuantity.compareTo(d("2")))
+
+        source.quote = quote(askLiquidity = "5").copy(
+            observedAtEpochMillis = 900L,
+            bidObservedAtEpochMillis = 900L,
+            askObservedAtEpochMillis = 1_000L
+        )
+        val second = paper.submitOrder(order(id = "client-2", quantity = "4")) as BrokerOrderSubmission.Accepted
+        assertEquals(0, second.order.filledQuantity.compareTo(d("4")))
+    }
+
+    @Test
+    fun rejectsOutOfOrderAskEvenWhenOldestSideTimestampAdvanced() = runBlocking {
+        val firstQuote = quote().copy(
+            observedAtEpochMillis = 900L,
+            bidObservedAtEpochMillis = 900L,
+            askObservedAtEpochMillis = 1_000L
+        )
+        val (paper, source) = broker(firstQuote)
+        assertTrue(paper.submitOrder(order()) is BrokerOrderSubmission.Accepted)
+
+        source.quote = quote().copy(
+            observedAtEpochMillis = 950L,
+            bidObservedAtEpochMillis = 950L,
+            askObservedAtEpochMillis = 950L
+        )
+        assertTrue(paper.submitOrder(order(id = "client-2")) is BrokerOrderSubmission.Rejected)
+    }
+
+    @Test
     fun staleMissingOrClosedMarketQuoteRejectsOrderFailClosed() = runBlocking {
         val (stale) = broker(quote(observedAt = 100L))
         assertTrue(stale.submitOrder(order()) is BrokerOrderSubmission.Rejected)
