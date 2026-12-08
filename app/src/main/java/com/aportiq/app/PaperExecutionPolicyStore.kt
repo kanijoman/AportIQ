@@ -44,8 +44,8 @@ class PaperExecutionPolicyStore(
     }
 
     private fun validate(policy: PaperExecutionPolicy) {
-        require(policy.maxQuoteAgeMillis in 1_000L..60L * 60L * 1_000L) {
-            "Maximum quote age must be between one second and one hour"
+        require(policy.maxQuoteAgeMillis in 1_000L..20L * 60L * 1_000L) {
+            "Maximum quote age must be between one second and twenty minutes for delayed US quotes"
         }
         require(policy.slippageBps.signum() >= 0 && policy.slippageBps < BigDecimal("10000")) {
             "Slippage must be non-negative and below 10000 bps"
