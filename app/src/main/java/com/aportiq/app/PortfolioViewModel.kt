@@ -223,6 +223,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectPortfolio(portfolio: PortfolioEntity?) {
+        if (mutableScreenState.value.paperExecutionInProgress) return
         lastPaperQuoteListingId = null
         paperQuoteSource.clearAll()
         mutableScreenState.value = mutableScreenState.value.selectingPortfolio(portfolio)
@@ -558,6 +559,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectAccountFilter(accountId: String?) {
+        if (mutableScreenState.value.paperExecutionInProgress) return
         mutableScreenState.value = mutableScreenState.value.selectingAccount(accountId)
         mutableScreenState.value.selectedPortfolio?.let { portfolio ->
             viewModelScope.launch {
@@ -594,6 +596,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectInstrument(instrumentId: String?) {
+        if (mutableScreenState.value.paperExecutionInProgress) return
         lastPaperQuoteListingId?.let { previous ->
             mutableScreenState.value.listings.singleOrNull { it.id == previous }?.let { paperQuoteSource.clear(it.instrumentId) }
         }
@@ -662,6 +665,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun selectListing(listingId: String?) {
         val state = mutableScreenState.value
+        if (state.paperExecutionInProgress) return
         if (listingId != null && state.listings.none { it.id == listingId && it.status == ListingStatus.ACTIVE.name }) return
         lastPaperQuoteListingId?.let { previous ->
             state.listings.singleOrNull { it.id == previous }?.let { paperQuoteSource.clear(it.instrumentId) }
@@ -681,6 +685,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
      */
     fun refreshPaperQuote() {
         val state = mutableScreenState.value
+        if (state.paperExecutionInProgress) return
         val listing = state.listings.singleOrNull { it.id == state.selectedListingId }
         if (listing == null) {
             publishScreenError(IllegalStateException("Selecciona un listing activo"), "Selecciona un listing activo")
