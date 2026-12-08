@@ -218,6 +218,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectPortfolio(portfolio: PortfolioEntity?) {
+        paperMarketDataSource.clearAll()
         mutableScreenState.value = mutableScreenState.value.selectingPortfolio(portfolio)
         if (portfolio == null) return
         viewModelScope.launch {
@@ -384,6 +385,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun selectInstrument(instrumentId: String?) {
+        mutableScreenState.value.selectedInstrumentId?.let(paperMarketDataSource::clear)
         mutableScreenState.value = mutableScreenState.value.selectingInstrument(instrumentId)
         if (instrumentId == null) return
         viewModelScope.launch {
@@ -449,6 +451,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     fun selectListing(listingId: String?) {
         val state = mutableScreenState.value
         if (listingId != null && state.listings.none { it.id == listingId && it.status == ListingStatus.ACTIVE.name }) return
+        state.selectedInstrumentId?.let(paperMarketDataSource::clear)
         mutableScreenState.value = state.copy(
             selectedListingId = listingId,
             paperQuoteSummary = if (listingId == null) "Selecciona un listing para consultar su bid/ask." else "Cotización paper todavía no consultada.",
@@ -472,6 +475,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             publishScreenError(IllegalStateException("Configura el token EODHD"), "Configura el token EODHD")
             return
         }
+        paperMarketDataSource.clear(listing.instrumentId)
         mutableScreenState.value = state.copy(
             paperQuoteInProgress = true,
             paperQuoteSummary = "Consultando bid/ask retrasado de EODHD…"
@@ -512,7 +516,10 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 val summary = quote?.let {
                     "EODHD delayed · bid ${it.bidPrice} (${it.bidAvailableQuantity}) · ask ${it.askPrice} (${it.askAvailableQuantity}) · ${it.currency} · ${Instant.ofEpochMilli(it.observedAtEpochMillis)} · ${if (it.sessionOpen) "sesión abierta" else "sesión cerrada"}"
                 } ?: "EODHD no ha resuelto una cotización bid/ask para este listing."
-                if (mutableScreenState.value.selectedListingId == listing.id) {
+                if (mutableScreenState.value.selectedListingId == listing.id &&
+                    mutableScreenState.value.selectedInstrumentId == listing.instrumentId
+                ) {
+                    if (quote != null) paperMarketDataSource.update(listing.id, quote)
                     mutableScreenState.value = mutableScreenState.value.copy(paperQuoteSummary = summary)
                 }
                 publishMessage(if (quote == null) "No hay bid/ask verificable para el listing seleccionado" else "Cotización paper retrasada actualizada")
