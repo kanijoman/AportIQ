@@ -1,0 +1,46 @@
+package com.aportiq.app
+
+import com.aportiq.core.domain.PaperMarketQuote
+import org.json.JSONObject
+
+/**
+ * Canonical, versioned approval payload for the exact quote shown to the user.
+ * Decimal values are strings to preserve BigDecimal precision and scale.
+ */
+object PaperQuoteApprovalCodec {
+    const val SCHEMA_VERSION = 1
+
+    fun encode(listingId: String, quote: PaperMarketQuote): String {
+        require(listingId.isNotBlank()) { "Quote approval requires a listing ID" }
+        require(quote.source == "EODHD_US_DELAYED") {
+            "Only a verified EODHD US delayed quote can approve this paper proposal"
+        }
+        require(quote.instrumentId.isNotBlank() && quote.marketId in setOf("XNAS", "XNYS") &&
+            quote.currency == "USD" && quote.sessionOpen
+        ) { "Quote approval requires an open, supported US listing" }
+        require(quote.bidPrice.signum() > 0 && quote.askPrice >= quote.bidPrice &&
+            quote.bidAvailableQuantity.signum() > 0 && quote.askAvailableQuantity.signum() > 0
+        ) { "Quote approval requires valid bid/ask prices and displayed sizes" }
+        require(quote.observedAtEpochMillis == minOf(
+            quote.bidObservedAtEpochMillis,
+            quote.askObservedAtEpochMillis
+        )) { "Quote observation timestamp must be the oldest side timestamp" }
+
+        return JSONObject()
+            .put("schemaVersion", SCHEMA_VERSION)
+            .put("source", quote.source)
+            .put("listingId", listingId)
+            .put("instrumentId", quote.instrumentId)
+            .put("marketId", quote.marketId)
+            .put("currency", quote.currency)
+            .put("bidPrice", quote.bidPrice.toPlainString())
+            .put("askPrice", quote.askPrice.toPlainString())
+            .put("bidAvailableQuantity", quote.bidAvailableQuantity.toPlainString())
+            .put("askAvailableQuantity", quote.askAvailableQuantity.toPlainString())
+            .put("bidObservedAtEpochMillis", quote.bidObservedAtEpochMillis)
+            .put("askObservedAtEpochMillis", quote.askObservedAtEpochMillis)
+            .put("observedAtEpochMillis", quote.observedAtEpochMillis)
+            .put("sessionClosesAtEpochMillis", quote.sessionClosesAtEpochMillis)
+            .toString()
+    }
+}
