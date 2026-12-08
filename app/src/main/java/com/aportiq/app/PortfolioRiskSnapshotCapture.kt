@@ -139,7 +139,7 @@ class PortfolioRiskSnapshotCapture(
         val source = "$portfolioId\n$ledger\n$performancePayload"
         return MessageDigest.getInstance("SHA-256")
             .digest(source.toByteArray(Charsets.UTF_8))
-            .joinToString("") { byte -> "%02x".format(byte) }
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
     }
 }
 
