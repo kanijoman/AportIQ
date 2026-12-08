@@ -193,7 +193,7 @@ class EodhdMarketPriceWorker(
                 outcome = EodhdMarketPriceSyncOutcome.PERMANENT_FAILURE,
                 errorType = "InvalidClock"
             )
-            return Result.failure(workDataOf("error_type" to "InvalidClock"))
+            return Result.success(workDataOf("status" to "permanent_failure", "error_type" to "InvalidClock"))
         }
 
         val token = try {
@@ -206,12 +206,12 @@ class EodhdMarketPriceWorker(
                 EodhdMarketPriceSyncOutcome.PERMANENT_FAILURE,
                 failure.javaClass.simpleName
             )
-            return Result.failure(workDataOf("error_type" to failure.javaClass.simpleName))
+            return Result.success(workDataOf("status" to "permanent_failure", "error_type" to failure.javaClass.simpleName))
         }
 
         if (token == null) {
             syncStatusStore.recordAttempt(now, EodhdMarketPriceSyncOutcome.NOT_CONFIGURED)
-            return Result.failure(workDataOf("error_type" to "MissingCredential"))
+            return Result.success(workDataOf("status" to "not_configured"))
         }
 
         activeToken = token
@@ -242,7 +242,7 @@ class EodhdMarketPriceWorker(
                 errorType
             )
             if (retryable) Result.retry()
-            else Result.failure(workDataOf("error_type" to errorType))
+            else Result.success(workDataOf("status" to "permanent_failure", "error_type" to errorType))
         } finally {
             activeToken = null
         }
