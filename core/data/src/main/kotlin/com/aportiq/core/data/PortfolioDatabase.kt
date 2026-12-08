@@ -19,6 +19,10 @@ import com.aportiq.core.domain.AccountAttribution
 import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.LedgerType
 import com.aportiq.core.domain.InstrumentReferenceValidator
+import com.aportiq.core.domain.AssetClass
+import com.aportiq.core.domain.ClassificationVerificationMethod
+import com.aportiq.core.domain.VerifiedAssetClassification
+import com.aportiq.core.domain.VerifiedAssetClassificationValidator
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.Flow
 
@@ -52,6 +56,56 @@ data class InstrumentEntity(
     val currency: String,
     val assetType: String
 )
+
+@Entity(
+    tableName = "instrument_asset_classifications",
+    foreignKeys = [
+        ForeignKey(entity = InstrumentEntity::class, parentColumns = ["id"], childColumns = ["instrumentId"], onDelete = ForeignKey.RESTRICT)
+    ],
+    indices = [
+        Index("instrumentId"),
+        Index(value = ["instrumentId", "verifiedAtEpochMillis", "validFromEpochMillis"])
+    ]
+)
+data class AssetClassificationEntity(
+    @PrimaryKey val id: String,
+    val instrumentId: String,
+    val assetClass: String,
+    val taxonomyVersion: String,
+    val sourceId: String,
+    val verifiedAtEpochMillis: Long,
+    val verificationMethod: String,
+    val evidenceReference: String?,
+    val validFromEpochMillis: Long,
+    val validToEpochMillis: Long?
+) {
+    fun toDomain() = VerifiedAssetClassification(
+        instrumentId = instrumentId,
+        assetClass = AssetClass.valueOf(assetClass),
+        taxonomyVersion = taxonomyVersion,
+        sourceId = sourceId,
+        verifiedAtEpochMillis = verifiedAtEpochMillis,
+        verificationMethod = ClassificationVerificationMethod.valueOf(verificationMethod),
+        evidenceReference = evidenceReference,
+        validFromEpochMillis = validFromEpochMillis,
+        validToEpochMillis = validToEpochMillis
+    )
+
+    companion object {
+        fun fromDomain(id: String, value: VerifiedAssetClassification) = AssetClassificationEntity(
+            id = id,
+            instrumentId = value.instrumentId,
+            assetClass = value.assetClass.name,
+            taxonomyVersion = value.taxonomyVersion,
+            sourceId = value.sourceId,
+            verifiedAtEpochMillis = value.verifiedAtEpochMillis,
+            verificationMethod = value.verificationMethod.name,
+            evidenceReference = value.evidenceReference,
+            validFromEpochMillis = value.validFromEpochMillis,
+            validToEpochMillis = value.validToEpochMillis
+        )
+    }
+}
 
 @Entity(
     tableName = "listings",
@@ -163,6 +217,28 @@ interface PortfolioDao {
     @Query("SELECT * FROM instruments WHERE symbol = :symbol AND currency = :currency LIMIT 1") suspend fun findInstrument(symbol: String, currency: String): InstrumentEntity?
     @Query("SELECT * FROM instruments WHERE id = :id LIMIT 1") suspend fun getInstrument(id: String): InstrumentEntity?
     @Query("SELECT * FROM instruments ORDER BY name, id") suspend fun getInstruments(): List<InstrumentEntity>
+    @Insert suspend fun insertAssetClassification(classification: AssetClassificationEntity)
+    @Query("SELECT * FROM instrument_asset_classifications WHERE instrumentId = :instrumentId ORDER BY verifiedAtEpochMillis DESC, validFromEpochMillis DESC, id")
+    suspend fun getAssetClassificationsForInstrument(instrumentId: String): List<AssetClassificationEntity>
+    @Transaction
+    suspend fun insertVerifiedAssetClassification(classification: AssetClassificationEntity) {
+        require(getInstrument(classification.instrumentId) != null) {
+            "Unknown instrument: ${classification.instrumentId}"
+        }
+        val candidate = classification.toDomain()
+        VerifiedAssetClassificationValidator.validate(candidate)
+        val existing = getAssetClassificationsForInstrument(classification.instrumentId).map { it.toDomain() }
+        val sameKnowledgeOverlaps = existing.filter { previous ->
+            previous.verifiedAtEpochMillis == candidate.verifiedAtEpochMillis &&
+                previous.validFromEpochMillis < (candidate.validToEpochMillis ?: Long.MAX_VALUE) &&
+                candidate.validFromEpochMillis < (previous.validToEpochMillis ?: Long.MAX_VALUE)
+        }
+        require(sameKnowledgeOverlaps.none { it.assetClass != candidate.assetClass }) {
+            "Conflicting asset classifications overlap at the same knowledge timestamp"
+        }
+        require(existing.none { it == candidate }) { "Identical asset classification already exists" }
+        insertAssetClassification(classification)
+    }
     @Insert suspend fun insertListing(listing: ListingEntity)
     @Query("SELECT * FROM listings WHERE id = :id LIMIT 1") suspend fun getListing(id: String): ListingEntity?
     @Query("SELECT * FROM listings WHERE instrumentId = :instrumentId ORDER BY mic, localSymbol, tradingCurrency, id")
@@ -435,9 +511,31 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS instrument_asset_classifications (
+                id TEXT NOT NULL PRIMARY KEY,
+                instrumentId TEXT NOT NULL,
+                assetClass TEXT NOT NULL,
+                taxonomyVersion TEXT NOT NULL,
+                sourceId TEXT NOT NULL,
+                verifiedAtEpochMillis INTEGER NOT NULL,
+                verificationMethod TEXT NOT NULL,
+                evidenceReference TEXT,
+                validFromEpochMillis INTEGER NOT NULL,
+                validToEpochMillis INTEGER,
+                FOREIGN KEY(instrumentId) REFERENCES instruments(id) ON UPDATE NO ACTION ON DELETE RESTRICT
+            )
+        """.trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_instrument_asset_classifications_instrumentId ON instrument_asset_classifications(instrumentId)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_instrument_asset_classifications_instrumentId_verifiedAtEpochMillis_validFromEpochMillis ON instrument_asset_classifications(instrumentId, verifiedAtEpochMillis, validFromEpochMillis)")
+    }
+}
+
 @Database(
-    entities = [PortfolioEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class],
-    version = 3,
+    entities = [PortfolioEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class],
+    version = 4,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
@@ -448,7 +546,7 @@ abstract class PortfolioDatabase : RoomDatabase() {
 
         fun get(context: Context): PortfolioDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PortfolioDatabase::class.java, "aportiq.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
                 .also { INSTANCE = it }
         }
