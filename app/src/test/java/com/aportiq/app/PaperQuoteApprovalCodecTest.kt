@@ -60,6 +60,7 @@ class PaperQuoteApprovalCodecTest {
         val approved = PaperQuoteApprovalCodec.encode(target, quote(), policy)
         assertNotEquals(approved, PaperQuoteApprovalCodec.encode(target, quote().copy(bidPrice = BigDecimal("199.96")), policy))
         assertNotEquals(approved, PaperQuoteApprovalCodec.encode(target.copy(listingId = "listing-other"), quote(), policy))
+        assertNotEquals(approved, PaperQuoteApprovalCodec.encode(target.copy(providerSymbol = "AAPL.US2"), quote(), policy))
         assertNotEquals(approved, PaperQuoteApprovalCodec.encode(target, quote().copy(askObservedAtEpochMillis = 1_300L), policy))
         assertNotEquals(
             approved,
