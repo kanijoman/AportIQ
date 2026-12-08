@@ -56,7 +56,7 @@ class PortfolioRiskSnapshotCapture(
         // Include locally retained historical FX so past trades/flows can be translated
         // at their own timestamps; the calculator still enforces the freshness window
         // independently at each transaction and at the current valuation instant.
-        val fx = fxObservations.observationsAsOf(valuationAt, valuationAt)
+        val fx = fxObservations.observationsReceivedBy(valuationAt)
 
         portfolios.getAllPortfolios().forEach { portfolio ->
             if (snapshots.getForDate(portfolio.id, dateUtc) != null) {
