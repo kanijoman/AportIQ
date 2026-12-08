@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.aportiq.core.domain.ExecutionAuditEvent
 import com.aportiq.core.domain.ExecutionAuditEventType
 import com.aportiq.core.domain.ExecutionAuditOutcome
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
