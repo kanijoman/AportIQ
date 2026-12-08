@@ -51,7 +51,7 @@ class EodhdPaperQuoteProvider(
         require(maxQuoteAgeMillis > 0L) { "Maximum quote age must be positive" }
     }
 
-    suspend fun fetch(target: PaperQuoteTarget): PaperMarketQuote {
+    suspend fun fetch(target: PaperQuoteTarget): PaperMarketQuote? {
         require(target.listingId.isNotBlank() && target.instrumentId.isNotBlank()) {
             "Listing and instrument identity are required"
         }
@@ -96,7 +96,7 @@ class EodhdPaperQuoteProvider(
         return try {
             val root = JSONObject(body)
             val data = root.optJSONObject("data") ?: throw IllegalArgumentException("Quote response has no data object")
-            val quote = data.optJSONObject(target.providerSymbol) ?: throw UnresolvedPaperQuote()
+            val quote = data.optJSONObject(target.providerSymbol) ?: return null
             require(quote.getString("symbol") == target.providerSymbol) { "Quote symbol does not match the requested mapping" }
             require(quote.getString("exchange") == target.mic) { "Quote MIC does not match the selected listing" }
             require(quote.getString("currency") == target.tradingCurrency) { "Quote currency does not match the selected listing" }
@@ -137,11 +137,6 @@ class EodhdPaperQuoteProvider(
                 sessionOpen = now >= session.opensAtEpochMillis && now < session.closesAtEpochMillis,
                 sessionClosesAtEpochMillis = session.closesAtEpochMillis
             )
-        } catch (_: UnresolvedPaperQuote) {
-            throw MarketPriceProviderException(
-                "EODHD did not resolve ${target.providerSymbol} for a delayed bid/ask quote",
-                retryable = false
-            )
         } catch (failure: MarketPriceProviderException) {
             throw failure
         } catch (failure: Exception) {
@@ -154,8 +149,6 @@ class EodhdPaperQuoteProvider(
 
     private fun permanent(message: String, cause: Throwable? = null) =
         MarketPriceProviderException(message, retryable = false, cause = cause)
-
-    private class UnresolvedPaperQuote : RuntimeException()
 
     private fun JSONObject.decimal(key: String): BigDecimal {
         val value = get(key)
