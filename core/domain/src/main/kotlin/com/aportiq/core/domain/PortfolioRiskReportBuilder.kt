@@ -178,8 +178,17 @@ object PortfolioRiskReportBuilder {
         }
 
         val metrics = PortfolioRiskMetricsCalculator.calculate(
-            valuations = snapshots.map {
-                RiskValuationPoint(it.valuationAtEpochMillis, it.totalEquityBase)
+            valuations = snapshots.mapIndexed { index, snapshot ->
+                val flowSincePrevious = if (index == 0) {
+                    BigDecimal.ZERO
+                } else {
+                    snapshot.externalFlowsBase.subtract(snapshots[index - 1].externalFlowsBase)
+                }
+                RiskValuationPoint(
+                    observedAtEpochMillis = snapshot.valuationAtEpochMillis,
+                    equityBase = snapshot.totalEquityBase,
+                    externalFlowSincePrevious = flowSincePrevious
+                )
             },
             periodsPerYear = periodsPerYear
         )
