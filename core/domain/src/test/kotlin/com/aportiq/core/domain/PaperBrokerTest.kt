@@ -41,7 +41,8 @@ class PaperBrokerTest {
     private fun broker(
         quote: PaperMarketQuote? = quote(),
         cash: String = "10000",
-        positions: List<PaperPositionSeed> = emptyList()
+        positions: List<PaperPositionSeed> = emptyList(),
+        restoredState: PaperBrokerStateSnapshot? = null
     ): Pair<PaperBroker, MutableQuotes> {
         val source = MutableQuotes(quote)
         val paper = PaperBroker(
@@ -62,7 +63,8 @@ class PaperBrokerTest {
                 proportionalFeeRate = d("0.001")
             ),
             now = { 1_000L },
-            supportedMarkets = setOf("XETR")
+            supportedMarkets = setOf("XETR"),
+            restoredState = restoredState
         )
         return paper to source
     }
