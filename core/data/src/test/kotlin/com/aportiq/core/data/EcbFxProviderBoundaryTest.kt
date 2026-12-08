@@ -12,7 +12,7 @@ class EcbFxProviderBoundaryTest {
 
     private class RecordingTransport(private val response: String) : EcbFxTransport {
         var calls = 0
-        override fun get(url: String): String {
+        override suspend fun get(url: String): String {
             calls++
             return response
         }
