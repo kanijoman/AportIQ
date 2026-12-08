@@ -169,6 +169,11 @@ class PaperTradingSession(
                 "Persisted paper order ${persisted.id} is missing from the restored simulator snapshot"
             }
         }
-        persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
+        // Do not create a durable simulator snapshot for a session that
+        // has never accepted an order. Until the first order, the ledger
+        // remains the source of truth and can safely seed a fresh process.
+        if (simulatorOrders.isNotEmpty() || persistedOrders.isNotEmpty()) {
+            persistence.persist(portfolioId, accountId, broker, nowEpochMillis())
+        }
     }
 }
