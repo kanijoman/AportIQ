@@ -199,4 +199,29 @@ class PortfolioRiskReportBuilderTest {
         }
     }
 
+
+    @Test
+    fun rejectsMarketObservationReceivedBeforeItsMarketTimestamp() {
+        val invalidMarketObservation = MarketPriceObservation(
+            instrumentId = "instrument-1",
+            currency = "USD",
+            price = d("100"),
+            observedAtEpochMillis = 10L,
+            source = "EODHD",
+            receivedAtEpochMillis = 9L,
+            listingId = "listing-1"
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100").copy(marketDataUsed = listOf(invalidMarketObservation)),
+                    snapshot(86_400_000L, "110"),
+                    snapshot(172_800_000L, "99", positionExposure = "80", cashExposure = "19")
+                ),
+                classifications = mapOf("instrument-1" to classification()),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
 }
