@@ -82,7 +82,7 @@ class PaperTradingRuntimeIntegrationTest {
                 fee = "0",
                 cashAmount = "10000",
                 occurredAtEpochMillis = now - 10_000L,
-                accountId = accountId,
+                brokerAccountId = accountId,
                 accountAttribution = "ACCOUNT"
             )
         )
@@ -157,7 +157,7 @@ class PaperTradingRuntimeIntegrationTest {
         val requestPayload = PaperBrokerStateCodec.encodeRequestPayload(request)
         paperRepository.proposeOrder(
             portfolioId = portfolioId,
-            brokerAccountId = accountId,
+            accountId = accountId,
             instrumentId = request.instrumentId,
             listingId = target.listingId,
             requestPayload = requestPayload,
