@@ -268,7 +268,8 @@ class PaperBroker(
         require(state.quoteLiquidity.map {
             listOf(
                 it.instrumentId, it.marketId, it.currency, it.observedAtEpochMillis,
-                it.bidObservedAtEpochMillis, it.askObservedAtEpochMillis, it.source
+                it.bidObservedAtEpochMillis, it.askObservedAtEpochMillis, it.source,
+                it.bidPrice, it.askPrice, it.bidAvailableQuantity, it.askAvailableQuantity
             )
         }.distinct().size == state.quoteLiquidity.size)
         require(state.quoteLiquidity.all { it.bidRemaining.signum() >= 0 && it.askRemaining.signum() >= 0 })
