@@ -248,4 +248,28 @@ class PortfolioRiskReportBuilderTest {
         }
     }
 
+
+    @Test
+    fun rejectsStaleFxForCurrentForeignExposureEvenIfThatObservationWasUsedHistorically() {
+        val staleFx = FxObservation(
+            baseCurrency = "USD",
+            quoteCurrency = "EUR",
+            rate = d("0.9"),
+            observedAtEpochMillis = 0L,
+            source = "fx-usd-historical",
+            receivedAtEpochMillis = 0L
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioRiskReportBuilder.calculate(
+                snapshots = listOf(
+                    snapshot(0L, "100"),
+                    snapshot(86_400_000L, "110").copy(fxDataUsed = listOf(staleFx)),
+                    snapshot(172_800_000L, "99", positionExposure = "80", cashExposure = "19")
+                ),
+                classifications = mapOf("instrument-1" to classification()),
+                knowledgeAtEpochMillis = 172_800_000L
+            )
+        }
+    }
+
 }
