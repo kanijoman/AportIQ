@@ -2,6 +2,7 @@ package com.aportiq.app
 
 import com.aportiq.core.domain.PaperMarketQuote
 import com.aportiq.core.domain.PaperExecutionPolicy
+import com.aportiq.core.data.PaperQuoteTarget
 import org.json.JSONObject
 
 /**
@@ -11,8 +12,14 @@ import org.json.JSONObject
 object PaperQuoteApprovalCodec {
     const val SCHEMA_VERSION = 1
 
-    fun encode(listingId: String, quote: PaperMarketQuote, policy: PaperExecutionPolicy): String {
-        require(listingId.isNotBlank()) { "Quote approval requires a listing ID" }
+    fun encode(target: PaperQuoteTarget, quote: PaperMarketQuote, policy: PaperExecutionPolicy) : String {
+        require(target.listingId.isNotBlank()) { "Quote approval requires a listing ID" }
+        require(target.providerExchange == "US" && target.mic in setOf("XNAS", "XNYS") &&
+            target.timezone == "America/New_York"
+        ) { "Quote approval requires a supported US listing mapping" }
+        require(quote.instrumentId == target.instrumentId && quote.marketId == target.mic &&
+            quote.currency == target.tradingCurrency
+        ) { "Quote does not match the listing mapping" }
         require(quote.source == "EODHD_US_DELAYED") {
             "Only a verified EODHD US delayed quote can approve this paper proposal"
         }
@@ -30,8 +37,11 @@ object PaperQuoteApprovalCodec {
         return JSONObject()
             .put("schemaVersion", SCHEMA_VERSION)
             .put("source", quote.source)
-            .put("listingId", listingId)
+            .put("listingId", target.listingId)
             .put("instrumentId", quote.instrumentId)
+            .put("providerSymbol", target.providerSymbol)
+            .put("providerExchange", target.providerExchange)
+            .put("timezone", target.timezone)
             .put("marketId", quote.marketId)
             .put("currency", quote.currency)
             .put("bidPrice", quote.bidPrice.toPlainString())
