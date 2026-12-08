@@ -74,12 +74,14 @@ class UrlConnectionEcbFxTransportTest {
                     readRequestHeaders(socket)
                     socket.soTimeout = 1_500
                     requestEntered.countDown()
-                    val firstClientByte = try {
-                        socket.getInputStream().read()
+                    val clientClosed = try {
+                        socket.getInputStream().read() == -1
                     } catch (_: java.net.SocketTimeoutException) {
-                        0
+                        false
+                    } catch (_: java.net.SocketException) {
+                        true
                     }
-                    if (firstClientByte == -1) clientDisconnected.countDown()
+                    if (clientClosed) clientDisconnected.countDown()
                     check(releaseResponse.await(5, TimeUnit.SECONDS))
                     writeResponse(socket, 200, csv)
                 }
