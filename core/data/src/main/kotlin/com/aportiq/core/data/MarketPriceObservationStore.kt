@@ -300,6 +300,7 @@ val MARKET_PRICE_MIGRATION_2_3 = object : Migration(2, 3) {
 )
 abstract class MarketPriceObservationDatabase : RoomDatabase() {
     abstract fun marketPriceObservationDao(): MarketPriceObservationDao
+    abstract fun marketSessionOverrideDao(): MarketSessionOverrideDao
 
     companion object {
         @Volatile private var INSTANCE: MarketPriceObservationDatabase? = null
