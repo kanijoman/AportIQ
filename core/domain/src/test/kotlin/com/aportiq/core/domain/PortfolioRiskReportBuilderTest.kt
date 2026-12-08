@@ -31,7 +31,9 @@ class PortfolioRiskReportBuilderTest {
         marketDataUsed = listOf(
             MarketPriceObservation("instrument-1", "USD", d("100"), at, "EODHD", listingId = "listing-1")
         ),
-        fxDataUsed = emptyList(),
+        fxDataUsed = listOf(
+            FxObservation("USD", "EUR", d("0.9"), at, "fx-usd", receivedAtEpochMillis = at)
+        ),
         positionExposuresBase = listOf(
             PositionExposureValue("instrument-1", "listing-1", "USD", resolvedPositionExposure)
         ),
