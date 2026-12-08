@@ -80,6 +80,23 @@ class PaperTradingAccountSeedFactoryTest {
     }
 
     @Test
+    fun rejectsLegacyPositionsWithoutAnExplicitListing() {
+        assertThrows(IllegalArgumentException::class.java) {
+            PaperTradingAccountSeedFactory.create(
+                accountId = "broker-a",
+                displayName = "Broker A",
+                currency = "USD",
+                snapshot = PortfolioSnapshot(
+                    cashByCurrency = mapOf("USD" to BigDecimal("100")),
+                    positions = mapOf(
+                        "instrument-aapl" to Position("instrument-aapl", BigDecimal("1"), BigDecimal("100"), "USD", null)
+                    )
+                )
+            )
+        }
+    }
+
+    @Test
     fun rejectsMultipleListingsOfOneInstrumentBecauseBrokerIsInstrumentScoped() {
         assertThrows(IllegalArgumentException::class.java) {
             PaperTradingAccountSeedFactory.create(
