@@ -118,8 +118,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     private var ledgerRefreshToken = 0L
 
     init {
+        val syncStatus = runCatching { EodhdMarketPriceSyncStatusStore(application).read().toDisplayText() }
+            .getOrDefault("No se pudo leer el estado de sincronización EODHD.")
         mutableScreenState.value = mutableScreenState.value.copy(
-            eodhdTokenConfigured = runCatching { !credentialStore.read().isNullOrBlank() }.getOrDefault(false)
+            eodhdTokenConfigured = runCatching { !credentialStore.read().isNullOrBlank() }.getOrDefault(false),
+            marketDataStatus = syncStatus
         )
         viewModelScope.launch {
             repository.observePortfolios().collect { portfolios ->
