@@ -138,4 +138,54 @@ class PortfolioPeriodicReportCalculatorTest {
             PortfolioPeriodicReportCalculator.calculate(input().copy(benchmarkComparison = comparison))
         }
     }
+    @Test
+    fun globalCollectionKeepsPortfoliosAndBaseCurrenciesSeparate() {
+        val first = input(events = listOf(event("first-deposit", LedgerType.DEPOSIT, "100")))
+        val second = first.copy(
+            portfolioId = "portfolio-2",
+            portfolioName = "USD reserve",
+            baseCurrency = "USD",
+            ledgerEvents = listOf(event("second-deposit", LedgerType.DEPOSIT, "200", "USD"))
+        )
+        val collection = PortfolioPeriodicReportCollectionCalculator.calculate(listOf(second, first))
+
+        assertEquals(listOf("portfolio-1", "portfolio-2"), collection.reports.map { it.portfolioId })
+        assertEquals(d("100"), collection.reports[0].netExternalFlowsByCurrency.getValue("EUR"))
+        assertEquals(d("200"), collection.reports[1].netExternalFlowsByCurrency.getValue("USD"))
+        assertEquals(d("100"), collection.reports[0].openingEquity)
+        assertEquals(d("100"), collection.reports[1].openingEquity)
+    }
+
+    @Test
+    fun globalCollectionRejectsDuplicatePortfolioAndMixedReportingPeriods() {
+        val first = input()
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioPeriodicReportCollectionCalculator.calculate(listOf(first, first))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            PortfolioPeriodicReportCollectionCalculator.calculate(
+                listOf(first, first.copy(portfolioId = "portfolio-2", periodEndEpochMillis = 2_000L))
+            )
+        }
+    }
+
+    @Test
+    fun csvExportKeepsPortfolioIdentityAndEscapesNamesWithoutCrossCurrencyTotals() {
+        val first = input().copy(portfolioName = "Ahorro, \"largo plazo\"")
+        val second = first.copy(
+            portfolioId = "portfolio-2",
+            portfolioName = "Reserva",
+            baseCurrency = "USD",
+            ledgerEvents = listOf(event("usd-deposit", LedgerType.DEPOSIT, "20", "USD"))
+        )
+        val collection = PortfolioPeriodicReportCollectionCalculator.calculate(listOf(first, second))
+        val csv = PortfolioPeriodicReportCsvExporter.export(collection)
+
+        assertEquals(true, csv.contains("\"Ahorro, \"\"largo plazo\"\"\",EUR"))
+        assertEquals(true, csv.contains("portfolio-1"))
+        assertEquals(true, csv.contains("portfolio-2"))
+        assertEquals(true, csv.contains("cash_flow,net_external_flow,USD,20"))
+        assertEquals(false, csv.contains("global_total"))
+    }
+
 }
