@@ -263,10 +263,14 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                                 Button(
                                                     onClick = { portfolioViewModel.approvePaperProposal(proposal.id) },
                                                     enabled = screenState.paperPolicyConfigured &&
+                                                        !screenState.paperExecutionInProgress &&
                                                         screenState.paperQuoteListingId == proposal.listingId &&
                                                         operationAccountId == proposal.brokerAccountId
                                                 ) { Text("Aprobar") }
-                                                OutlinedButton(onClick = { portfolioViewModel.rejectPaperProposal(proposal.id) }) { Text("Rechazar") }
+                                                OutlinedButton(
+                                                    onClick = { portfolioViewModel.rejectPaperProposal(proposal.id) },
+                                                    enabled = !screenState.paperExecutionInProgress
+                                                ) { Text("Rechazar") }
                                             }
                                         } else {
                                             Text("Decisión: ${proposal.decidedBy ?: "—"} · ${proposal.decidedAtEpochMillis ?: "—"}")
