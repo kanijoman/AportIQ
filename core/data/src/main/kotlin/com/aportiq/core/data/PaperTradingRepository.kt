@@ -131,18 +131,29 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
      * ambiguous broker implementations and resolves client-order idempotency
      * before attempting a new submission.
      */
-    suspend fun submitApprovedProposal(
-        proposalId: String,
-        broker: BrokerPort,
-        request: BrokerOrderRequest,
-        encodeOrder: (BrokerOrder) -> String,
-        nowEpochMillis: Long
-    ): BrokerOrderSubmission {
+    suspend fun validateApprovedRequest(proposalId: String, encodedRequest: String) {
+        require(encodedRequest.isNotBlank()) { "Encoded order request is required" }
         val proposal = dao.getPaperProposal(proposalId)
             ?: throw IllegalArgumentException("Unknown proposal")
         require(proposal.status == "APPROVED" && !proposal.decidedBy.isNullOrBlank()) {
             "Human approval is required before submission"
         }
+        require(proposal.requestPayload == encodedRequest) {
+            "Submitted order differs from the exact request approved by the user"
+        }
+    }
+
+    suspend fun submitApprovedProposal(
+        proposalId: String,
+        broker: BrokerPort,
+        request: BrokerOrderRequest,
+        encodeRequest: (BrokerOrderRequest) -> String,
+        encodeOrder: (BrokerOrder) -> String,
+        nowEpochMillis: Long
+    ): BrokerOrderSubmission {
+        val proposal = dao.getPaperProposal(proposalId)
+            ?: throw IllegalArgumentException("Unknown proposal")
+        validateApprovedRequest(proposalId, encodeRequest(request))
         require(request.accountId == proposal.brokerAccountId &&
             request.instrumentId == proposal.instrumentId
         ) { "Order request does not match the approved proposal" }
