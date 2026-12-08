@@ -43,7 +43,8 @@ PR #184 añade un codec JSON lossless (decimales como texto), helpers de guardad
 - Cobertura habilitada inicialmente: solo listings XNAS/XNYS en USD, mapeados a EODHD `US`. No se extrapola cobertura a Europa, metales, FX ni otros MIC.
 - Los datos son retrasados, no un feed de ejecución ni una garantía de precio disponible. La liquidez simulada se limita al tamaño bid/ask reportado por el proveedor.
 - La sesión de mercado debe proceder de una ventana autoritativa inyectada por el calendario. Si no está disponible, el adaptador falla cerrado; no deduce horarios ni festivos de la hora del teléfono.
-- El proveedor solo entrega la cotización. La conexión de este adaptador al ciclo de vida Android, el runtime por cartera/cuenta y la ejecución desde la cola siguen pendientes; la presencia de este adapter no significa que la pantalla pueda ejecutar órdenes.
+- La pantalla ya permite consultar y mostrar el bid/ask retrasado del listing seleccionado, pero solo con un mapping EODHD verificado y vigente. La consulta es informativa y no envía órdenes.
+- El proveedor solo entrega la cotización. La conexión de este adaptador al runtime por cartera/cuenta y la ejecución desde la cola siguen pendientes; la presencia de este adapter no significa que la pantalla pueda ejecutar órdenes.
 - Fuente: [EODHD Live v2 for US Stocks: Extended Quotes](https://eodhd.com/financial-apis/live-v2-for-us-stocks-extended-quotes-2025).
 
 **Límites actuales de la aplicación:** la pantalla todavía no instancia ni restaura automáticamente la sesión. No se inventan spreads ni volumen ejecutable a partir de cierres EOD. IP-20 sigue abierta hasta cablear el ciclo de vida, completar el proveedor/calendario para los mercados admitidos, probar el replay y validar el recorrido completo en Android.
