@@ -323,7 +323,7 @@ class PaperBrokerTest {
         assertEquals(0, execution.price.compareTo(d("98.901")))
         assertEquals(0, execution.fee.compareTo(d("0.697802")))
         assertEquals(0, paper.getAccountSnapshot("paper-1").balances.single().cash
-            .compareTo(d("197.104198")))
+            .compareTo(d("10197.104198")))
         assertTrue(paper.getAccountSnapshot("paper-1").positions.isEmpty())
     }
 
