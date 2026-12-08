@@ -779,6 +779,66 @@ class PreTradeRiskEvaluatorTest {
         assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
     }
 
+    @Test
+    fun manualTradeIntentIsAFirstClassIntentAndDoesNotRequireFabricatedStrategySignal() {
+        val manual = ManualTradeIntent(
+            intentId = "manual-intent-1",
+            portfolioId = "portfolio-1",
+            instrumentId = "instrument-1",
+            side = ProposedOrderSide.BUY,
+            createdAtEpochMillis = 9_500L,
+            validUntilEpochMillis = 20_000L,
+            referencePrice = bd("100"),
+            currency = "EUR",
+            priceObservedAtEpochMillis = 9_400L,
+            rationale = "User explicitly requested this paper order"
+        )
+        val snapshot = riskSnapshot.copy(profile = profile.copy(strategyId = null))
+        val result = PreTradeRiskEvaluator.evaluate(
+            PreTradeEvaluationRequest(
+                manualIntent = manual,
+                riskSnapshot = snapshot,
+                proposal = proposal(),
+                portfolioState = state(),
+                evaluatedAtEpochMillis = now,
+                marketQuality = MarketQualitySnapshot("exchange-feed", 9_900L, bd("10"), bd("100000"), false),
+                instrumentClassification = verifiedClassification
+            )
+        )
+        assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
+        assertTrue(result.reasons.isEmpty())
+    }
+
+    @Test
+    fun manualIntentCannotUseStrategySpecificProfileOrExpiredIntent() {
+        val manual = ManualTradeIntent(
+            intentId = "manual-intent-1",
+            portfolioId = "portfolio-1",
+            instrumentId = "instrument-1",
+            side = ProposedOrderSide.BUY,
+            createdAtEpochMillis = 9_500L,
+            validUntilEpochMillis = now,
+            referencePrice = bd("100"),
+            currency = "EUR",
+            priceObservedAtEpochMillis = 9_400L,
+            rationale = "Manual paper order"
+        )
+        val result = PreTradeRiskEvaluator.evaluate(
+            PreTradeEvaluationRequest(
+                manualIntent = manual,
+                riskSnapshot = riskSnapshot,
+                proposal = proposal(),
+                portfolioState = state(),
+                evaluatedAtEpochMillis = now,
+                marketQuality = MarketQualitySnapshot("exchange-feed", 9_900L, bd("10"), bd("100000"), false),
+                instrumentClassification = verifiedClassification
+            )
+        )
+        assertEquals(PreTradeDecisionStatus.REJECTED, result.status)
+        assertTrue(result.reasons.contains(PreTradeRejectionReason.MANUAL_INTENT_EXPIRED))
+        assertTrue(result.reasons.contains(PreTradeRejectionReason.MANUAL_INTENT_STRATEGY_SCOPE_MISMATCH))
+    }
+
     private fun assertRejected(
         request: PreTradeEvaluationRequest,
         expectedReason: PreTradeRejectionReason
