@@ -142,7 +142,10 @@ class EodhdPaperQuoteProvider(
                 askAvailableQuantity = askSize,
                 observedAtEpochMillis = minOf(bidTime, askTime),
                 sessionOpen = now >= session.opensAtEpochMillis && now < session.closesAtEpochMillis,
-                sessionClosesAtEpochMillis = session.closesAtEpochMillis
+                sessionClosesAtEpochMillis = session.closesAtEpochMillis,
+                bidObservedAtEpochMillis = bidTime,
+                askObservedAtEpochMillis = askTime,
+                source = "EODHD_US_DELAYED"
             )
         } catch (failure: MarketPriceProviderException) {
             throw failure
