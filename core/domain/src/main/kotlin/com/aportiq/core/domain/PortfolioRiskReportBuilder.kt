@@ -155,13 +155,13 @@ object PortfolioRiskReportBuilder {
                 require(classification.assetClass != AssetClass.CASH) {
                     "Cash must be represented by an explicit cash exposure, not an instrument classification"
                 }
-                val assetId = position.listingId?.let { "listing:$it" } ?: "instrument:${position.instrumentId}"
                 add(
                     RiskExposureInput(
-                        assetId = assetId,
+                        assetId = "instrument:${position.instrumentId}",
                         assetClassId = classification.assetClass.name,
                         quoteCurrency = position.quoteCurrency,
-                        marketValueBase = position.marketValueBase
+                        marketValueBase = position.marketValueBase,
+                        listingId = position.listingId
                     )
                 )
             }
