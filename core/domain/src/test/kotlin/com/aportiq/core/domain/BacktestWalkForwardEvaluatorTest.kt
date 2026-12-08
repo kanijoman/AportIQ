@@ -23,7 +23,9 @@ class BacktestWalkForwardEvaluatorTest {
         manifest,
         listOf(
             BacktestPriceBar("asset", "listing", "EUR", 65L, 65L, d("100"), d("100")),
-            BacktestPriceBar("asset", "listing", "EUR", 75L, 75L, d("100"), d("100"))
+            BacktestPriceBar("asset", "listing", "EUR", 69L, 69L, d("110"), d("100")),
+            BacktestPriceBar("asset", "listing", "EUR", 75L, 75L, d("100"), d("100")),
+            BacktestPriceBar("asset", "listing", "EUR", 79L, 79L, d("100"), d("100"))
         ),
         universeMembership = listOf(BacktestUniverseMembership("membership", "asset", "listing", 0L, 80L, 0L))
     )
@@ -58,10 +60,17 @@ class BacktestWalkForwardEvaluatorTest {
             listOf(foldInput(0, 69L), foldInput(1, 79L, "0.02"))
         )
         assertEquals(2, result.folds.size)
-        assertEquals(0, result.folds[0].benchmarkComparison.portfolioTwr.compareTo(d("0")))
+        assertEquals(0, result.folds[0].benchmarkComparison.portfolioTwr.compareTo(d("0.01")))
         assertEquals(0, result.folds[0].benchmarkComparison.benchmarkReturn.compareTo(d("0.05")))
-        assertEquals(0, result.folds[0].benchmarkComparison.excessReturn.compareTo(d("-0.05")))
+        assertEquals(0, result.folds[0].benchmarkComparison.excessReturn.compareTo(d("-0.04")))
         assertEquals(0, result.folds[1].benchmarkComparison.benchmarkReturn.compareTo(d("0.02")))
+        assertEquals(0, result.summary.meanPortfolioTwr.compareTo(d("0.005")))
+        assertEquals(0, result.summary.medianPortfolioTwr.compareTo(d("0.005")))
+        assertEquals(0, result.summary.meanBenchmarkReturn.compareTo(d("0.035")))
+        assertEquals(0, result.summary.meanExcessReturn.compareTo(d("-0.03")))
+        assertEquals(true, result.summary.testWindowsContiguous)
+        assertEquals(0, result.summary.gapCount)
+        assertEquals(20L, result.summary.totalOosDurationMillis)
         assertEquals(false, result.survivorshipBiasRisk)
     }
 
@@ -109,6 +118,31 @@ class BacktestWalkForwardEvaluatorTest {
                 listOf(foldInput(0, 69L), foldInput(1, 79L))
             )
         }
+    }
+
+
+    @Test
+    fun summarizesOutOfSampleFoldsWithoutLinkingAcrossTimeGaps() {
+        val gapDataset = dataset.copy(
+            manifest = manifest.copy(universeCoverageEndExclusiveEpochMillis = 85L),
+            bars = listOf(
+                BacktestPriceBar("asset", "listing", "EUR", 65L, 65L, d("100"), d("100")),
+                BacktestPriceBar("asset", "listing", "EUR", 80L, 80L, d("100"), d("100"))
+            ),
+            universeMembership = listOf(BacktestUniverseMembership("membership", "asset", "listing", 0L, 85L, 0L))
+        )
+        val gapRequest = request.copy(endAtEpochMillis = 84L)
+        val gapConfig = config.copy(stepDurationMillis = 15L)
+        val gapInputs = listOf(
+            foldInput(0, 69L),
+            foldInput(1, 84L).copy(testIntents = listOf(intent("fold-1", 76L)))
+        )
+        val result = BacktestWalkForwardEvaluator.evaluate(
+            gapDataset, gapRequest, gapConfig, definition, gapInputs
+        )
+        assertEquals(false, result.summary.testWindowsContiguous)
+        assertEquals(1, result.summary.gapCount)
+        assertEquals(20L, result.summary.totalOosDurationMillis)
     }
 
     @Test
