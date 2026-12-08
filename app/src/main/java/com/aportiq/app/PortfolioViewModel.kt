@@ -663,11 +663,12 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         val order = state.paperOrders.singleOrNull {
             it.id == orderId && it.brokerAccountId == accountId && it.status in OPEN_PAPER_ORDER_STATUSES
         } ?: return
-        val policy = paperExecutionPolicyStore.read()
-        if (policy == null) {
-            publishScreenError(IllegalStateException("Guarda primero la política paper"), "No se puede cancelar la orden paper")
-            return
-        }
+        val policy = paperExecutionPolicyStore.read() ?: PaperExecutionPolicy(
+            maxQuoteAgeMillis = 20L * 60L * 1_000L,
+            slippageBps = BigDecimal.ZERO,
+            fixedFee = BigDecimal.ZERO,
+            proportionalFeeRate = BigDecimal.ZERO
+        )
         mutableScreenState.value = state.copy(paperExecutionInProgress = true)
         viewModelScope.launch {
             try {
