@@ -1,6 +1,7 @@
 package com.aportiq.app
 
 import com.aportiq.core.data.PaperTradingRepository
+import com.aportiq.core.data.PaperQuoteTarget
 import com.aportiq.core.domain.BrokerOrderRequest
 import com.aportiq.core.domain.BrokerOrderSubmission
 import com.aportiq.core.domain.BrokerCancellationResult
@@ -24,18 +25,19 @@ class PaperTradingSession(
 ) {
     suspend fun submitApprovedProposal(
         proposalId: String,
-        listingId: String,
+        target: PaperQuoteTarget,
         request: BrokerOrderRequest
     ): BrokerOrderSubmission {
         require(request.accountId == accountId) { "Request account does not match this paper session" }
+        require(target.instrumentId == request.instrumentId) { "Quote target does not match the order instrument" }
         val quote = marketDataSource.quoteFor(request.instrumentId)
             ?: throw IllegalStateException("No current quote is available for the approved proposal")
-        val currentQuotePayload = PaperQuoteApprovalCodec.encode(listingId, quote, policy)
+        val currentQuotePayload = PaperQuoteApprovalCodec.encode(target, quote, policy)
         val submission = repository.submitApprovedProposal(
             proposalId = proposalId,
             broker = broker,
             request = request,
-            listingId = listingId,
+            listingId = target.listingId,
             currentQuotePayload = currentQuotePayload,
             encodeRequest = PaperBrokerStateCodec::encodeRequestPayload,
             encodeOrder = PaperBrokerStateCodec::encodeOrderPayload,
