@@ -884,6 +884,14 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     fun recordOperation(request: RecordPortfolioOperationRequest) {
         viewModelScope.launch {
             try {
+                val affectedPaperAccounts = if (request.eventType == "TRANSFER") {
+                    listOfNotNull(request.transferSourceAccountId, request.transferTargetAccountId)
+                } else if (request.eventType == "BUY" || request.eventType == "SELL" ||
+                    request.cashFlowAttribution == "ACCOUNT"
+                ) {
+                    listOfNotNull(request.operationAccountId)
+                } else emptyList()
+                ensureNoPaperStateForManualMutation(request.portfolio.id, affectedPaperAccounts)
                 operationUseCase.execute(request)
                 mutableCommandState.value = mutableCommandState.value.copy(
                     message = if (request.eventType == "TRANSFER") "Transferencia registrada" else "Operación registrada",
@@ -908,9 +916,21 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private suspend fun ensureNoPaperStateForManualMutation(portfolioId: String, accountIds: List<String>) {
+        accountIds.distinct().forEach { accountId ->
+            require(paperTradingRepository.restoreBrokerState(portfolioId, accountId) == null) {
+                "La cuenta ya tiene estado paper persistido. Para evitar descuadrar simulador y ledger, registra nuevas operaciones desde el circuito paper o utiliza otra cuenta."
+            }
+        }
+    }
+
     fun correctTransfer(portfolioId: String, transferId: String) {
         viewModelScope.launch {
             try {
+                val accounts = repository.brokerAccounts(portfolioId)
+                require(accounts.all { paperTradingRepository.restoreBrokerState(portfolioId, it.id) == null }) {
+                    "No se puede corregir manualmente una transferencia de una cartera con estado paper persistido."
+                }
                 repository.correctTransfer(portfolioId, transferId)
                 mutableCommandState.value = mutableCommandState.value.copy(
                     message = "Corrección de transferencia registrada",
