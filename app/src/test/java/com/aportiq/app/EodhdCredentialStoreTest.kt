@@ -76,6 +76,7 @@ class EodhdCredentialStoreTest {
         var deleteCalls = 0
 
         override fun getOrCreate(): SecretKey = key
+        override fun getExisting(): SecretKey = key
         override fun delete() { deleteCalls++ }
     }
 }
