@@ -95,6 +95,23 @@ class FxObservationRepositoryTest {
         assertTrue(stale.isEmpty())
     }
 
+    @Test fun historicalCaptureQueryRetainsEarlierRevisionsForTransactionTimestampSelection() = runBlocking {
+        repository.save(listOf(
+            observation("0.90", 100, 110),
+            observation("0.91", 100, 130),
+            observation("0.92", 150, 151)
+        ))
+
+        val allKnownAtCapture = repository.observationsReceivedBy(140L)
+
+        assertEquals(2, allKnownAtCapture.size)
+        assertEquals(
+            0,
+            allKnownAtCapture.single { it.receivedAtEpochMillis <= 120L }.rate.compareTo(BigDecimal("0.90"))
+        )
+        assertTrue(allKnownAtCapture.none { it.receivedAtEpochMillis > 140L })
+    }
+
     @Test fun invalidObservationsAreRejectedBeforeAnyWrite() = runBlocking {
         try {
             repository.save(listOf(observation("0", 100)))
