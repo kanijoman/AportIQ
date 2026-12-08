@@ -234,3 +234,27 @@ Es una extracción de lógica existente sin cambio de comportamiento. No se pres
 
 ### Cierre IP-59
 Los dos lotes R1 (mappers/normalización) y R2 (invariantes de pareja de transferencia) están integrados y validados. Se mantienen las pruebas existentes de migración, rollback, colisiones de IDs y conciliación multimoneda/legacy. No se ha cambiado esquema ni semántica contable. Los gaps cross-layer y E2E permanecen en IP-63/IP-64 y no se confunden con este refactor de persistencia. IP-59 queda completada dentro del alcance de refactor acordado.
+
+
+## Cierre del bloque de housekeeping — 8 dic 2026
+
+La prioridad se reorienta de forma explícita: no se realizarán más lotes generales de DRY/SOLID ni auditorías genéricas de tests por ahora. La deuda restante se conserva en issues específicas y no bloquea la entrega de funcionalidades.
+
+### Refactors
+- IP-58 (#119): completada; Instrument/Listing, persistencia, valoración y contratos listing-scoped ya integrados.
+- IP-59 (#120): completada; mappers/normalización y validador compartido de parejas de transferencia integrados.
+- IP-60 (#121): completada; casos de uso, ViewModel/StateFlow y extracción de pantalla/componentes integrados.
+- IP-61 (#122): completada para los proveedores existentes. PR #163 extrajo el transporte HTTP común y PR #167 añadió cancelación efectiva; el handler desconecta la conexión activa y el test local verifica el cierre del socket antes de recibir respuesta. CI PR #167 #713 y post-merge #714 verdes.
+- No queda un refactor DRY/SOLID general pendiente que justifique un PR independiente.
+
+### Testing residual aceptado
+- IP-62 (#152) e IP-65 (#155): cerradas.
+- IP-63 (#153): permanece abierta para completar escenarios cross-layer prioritarios, pero ya hay evidencia para BUY/SELL listing-aware, efectivo, transferencias/correcciones y rechazos sin efectos parciales.
+- IP-64 (#154): permanece abierta para el nivel Activity/proceso/device. Room persistente y recuperación ya se prueban bajo Robolectric.
+- IP-53 (#80): se mantiene como inventario de deuda, no como puerta de desarrollo. Compose UI Testing continúa en cuarentena; no se reabrirá el ciclo de parches del helper ni se exigirá nightly/emulador para funcionalidades ajenas.
+- CI fast debe seguir verde para los cambios deterministas del lote. La suite no se presenta como garantía total.
+
+### Regla de trabajo a partir de ahora
+- Priorizar lotes funcionales amplios y verticales (dominio, persistencia, UI, documentación y pruebas relevantes en el mismo lote).
+- TDD RED → GREEN para comportamiento nuevo o corregido; refactors puros solo cuando acompañen una necesidad funcional o eliminen un riesgo concreto.
+- No abrir PRs de housekeeping por limpieza estética, cobertura sin riesgo identificado o reactivación de Compose UI.
