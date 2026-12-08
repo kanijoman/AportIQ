@@ -136,7 +136,7 @@ La segunda dimensión utiliza la taxonomía canónica versionada `aportiq-1` (`E
 
 La propuesta debe incluir una `VerifiedAssetClassification` emitida a partir de una referencia de instrumentos verificada, con clase, versión de taxonomía, identificador de fuente y fecha de verificación. El snapshot aporta la exposición proyectada después de la propuesta, agregada por todas las clases de la taxonomía y expresada en moneda base mediante valoración/FX coherentes. Se exige el desglose completo: omitir una clase impide descartar concentración oculta y produce REJECTED. Se comprueba el límite de cada clase, no solo el de la clase del instrumento propuesto; una cartera que ya exceda cualquier límite no puede añadir otra operación. Política, clasificación o desglose ausentes y datos inválidos producen REJECTED (fail-closed).
 
-El campo histórico `InstrumentEntity.assetType` es texto libre y no se considera prueba de clasificación canónica. No se realiza backfill ni migración automática: no hay base para convertir esos valores históricos sin verificación. La integración del catálogo verificado que alimente esta entrada sigue siendo una dependencia antes de habilitar operativa real. Esta guarda de dominio no crea órdenes ni sustituye aprobación humana.
+El campo histórico `InstrumentEntity.assetType` es texto libre y no se considera prueba de clasificación canónica. PR #174 añade persistencia Room versionada y selección bitemporal de `VerifiedAssetClassification`, con separación entre `verifiedAtEpochMillis` (cuándo se conoció) y `validFrom/validTo` (cuándo es efectiva). La UI permite confirmar explícitamente una clase por instrumento; esa confirmación se registra como `USER_CONFIRMED` y no se presenta como una referencia oficial independiente. Los métodos `OFFICIAL_DOCUMENT` y `PROVIDER_CROSS_CHECK` exigen una referencia HTTPS. No se realiza backfill de `assetType`: los instrumentos históricos siguen sin clasificación hasta que alguien la confirme o se aporte evidencia verificable. Esta guarda de dominio no crea órdenes ni sustituye aprobación humana.
 
 El test de contrato cubre mapa ausente, exposición excesiva, clave mal formada y exposición dentro del límite. La evidencia de integración queda condicionada al CI del PR correspondiente.
 
@@ -180,3 +180,12 @@ Las exposiciones se reciben ya convertidas a moneda base y se agregan por identi
 ### Límites e interpretación
 
 La capa no calcula precios, posiciones, FX ni historial; tampoco infiere clasificaciones a partir del ticker. El llamador debe proporcionar valoraciones completas y exposiciones coherentes, todas en moneda base. La capa de dominio no persiste el histórico: la aplicación consumidora debe aportar una serie histórica consistente. La volatilidad usa Double para la desviación y raíz cuadrada; las agregaciones monetarias y pesos usan BigDecimal. Estas métricas describen la muestra histórica, no predicen pérdidas futuras ni calculan VaR/CVaR, beta o correlaciones.
+
+
+### IP-25 — clasificación persistida para reporting
+
+La clasificación se guarda en `instrument_asset_classifications`, vinculada por FK al instrumento y con versión de taxonomía, fuente, método de verificación, referencia probatoria opcional/obligatoria según método, fecha de conocimiento y ventana de validez. La migración 3→4 crea la tabla sin modificar el ledger ni inferir categorías para instrumentos existentes.
+
+La consulta bitemporal solo devuelve clasificaciones conocidas en el instante solicitado y efectivas en la fecha que se está valorando. Si existen afirmaciones incompatibles con el mismo instante de conocimiento y ventanas efectivas solapadas, la escritura se rechaza; si la consulta aún encuentra ambigüedad, también falla de forma cerrada. La reclasificación posterior no altera lo que AportIQ sabía antes de su fecha de verificación.
+
+La pantalla permite al usuario seleccionar una clase canónica y confirmarla explícitamente. Esta confirmación es una anotación manual auditable, no una clasificación automática del proveedor. Los datos no confirmados no se asignan a `OTHER`, ni se deducen de `assetType`. La conexión con la serie histórica de valoraciones y el informe de riesgo end-to-end continúa pendiente.
