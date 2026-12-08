@@ -681,6 +681,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 when (session.cancelOrder(order.id)) {
                     is BrokerCancellationResult.Cancelled -> publishMessage("Orden paper cancelada")
                     is BrokerCancellationResult.Rejected -> publishMessage("El simulador no pudo cancelar la orden")
+                    is BrokerCancellationResult.Unknown -> publishMessage("El simulador no reconoce la orden; revisa el estado persistido")
                 }
                 refreshPaperTrading(portfolio.id)
             } catch (cancelled: CancellationException) {
