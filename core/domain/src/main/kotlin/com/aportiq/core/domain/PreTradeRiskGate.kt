@@ -34,7 +34,7 @@ object PreTradeRiskGate {
             evaluate(requestProvider())
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: RuntimeException) {
+        } catch (_: Exception) {
             PreTradeRiskGateResult(
                 allowed = false,
                 decision = null,
