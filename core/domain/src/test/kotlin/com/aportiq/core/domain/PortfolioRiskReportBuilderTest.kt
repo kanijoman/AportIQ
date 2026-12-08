@@ -267,7 +267,8 @@ class PortfolioRiskReportBuilderTest {
                     snapshot(172_800_000L, "99", positionExposure = "80", cashExposure = "19")
                 ),
                 classifications = mapOf("instrument-1" to classification()),
-                knowledgeAtEpochMillis = 172_800_000L
+                knowledgeAtEpochMillis = 172_800_000L,
+                maxDataAgeMillis = 1L
             )
         }
     }
