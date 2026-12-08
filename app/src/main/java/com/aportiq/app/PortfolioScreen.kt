@@ -180,7 +180,8 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                         paperProportionalFeeRate
                                     )
                                 },
-                                enabled = paperMaxQuoteAgeMinutes.isNotBlank() &&
+                                enabled = !screenState.paperExecutionInProgress &&
+                                    paperMaxQuoteAgeMinutes.isNotBlank() &&
                                     paperSlippageBps.isNotBlank() &&
                                     paperFixedFee.isNotBlank() &&
                                     paperProportionalFeeRate.isNotBlank()
