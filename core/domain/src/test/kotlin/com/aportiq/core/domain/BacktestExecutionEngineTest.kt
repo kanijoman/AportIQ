@@ -54,6 +54,21 @@ class BacktestExecutionEngineTest {
     }
 
     @Test
+    fun capsFillsAtSharedBarLiquidityAndReportsTheUnfilledRemainder() {
+        val limitedDataset = dataset.copy(bars = listOf(dataset.bars.single().copy(availableQuantity = d("1"))))
+        val noCostRequest = request.copy(
+            costs = BacktestCostModel(d("0"), d("0"), d("0"), d("0")),
+            intents = listOf(
+                request.intents.single().copy(intentId = "intent-a", quantity = d("0.75")),
+                request.intents.single().copy(intentId = "intent-b", quantity = d("0.75"))
+            )
+        )
+        val result = BacktestExecutionEngine.run(limitedDataset, noCostRequest)
+        assertEquals(listOf(d("0.75"), d("0.25")), result.fills.map { it.quantity })
+        assertEquals(listOf("intent-b"), result.unfilledIntentIds)
+    }
+
+    @Test
     fun producesTheSameResultForTheSameFrozenDatasetAndRunRequest() {
         assertEquals(BacktestExecutionEngine.run(dataset, request), BacktestExecutionEngine.run(dataset, request))
     }

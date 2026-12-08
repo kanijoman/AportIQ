@@ -174,6 +174,7 @@ object BacktestExecutionEngine {
         var totalCosts = BigDecimal.ZERO
         val fills = mutableListOf<BacktestFill>()
         val unfilled = mutableListOf<String>()
+        val consumedLiquidity = mutableMapOf<Triple<String, Long, String>, BigDecimal>()
 
         request.intents.sortedWith(compareBy<BacktestTradeIntent> { it.generatedAtEpochMillis }
             .thenBy { it.intentId }).forEach { intent ->
@@ -186,10 +187,19 @@ object BacktestExecutionEngine {
                 }
                 .minByOrNull(BacktestPriceBar::openAtEpochMillis)
 
-            if (bar == null || bar.availableQuantity < intent.quantity) {
+            if (bar == null) {
                 unfilled += intent.intentId
                 return@forEach
             }
+            val liquidityKey = Triple(bar.listingId, bar.openAtEpochMillis, bar.instrumentId)
+            val remainingLiquidity = bar.availableQuantity.subtract(consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO)
+            val fillQuantity = intent.quantity.min(remainingLiquidity)
+            if (fillQuantity.signum() <= 0) {
+                unfilled += intent.intentId
+                return@forEach
+            }
+            if (fillQuantity < intent.quantity) unfilled += intent.intentId
+            consumedLiquidity[liquidityKey] = (consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO).add(fillQuantity)
 
             val fx = if (bar.currency == request.baseCurrency) {
                 BigDecimal.ONE
@@ -215,12 +225,12 @@ object BacktestExecutionEngine {
             }
             require(priceFactor.signum() > 0) { "Execution costs make the fill price non-positive" }
             val executionPrice = bar.openPrice.multiply(priceFactor, mc)
-            val grossValueBase = executionPrice.multiply(intent.quantity, mc).multiply(fx, mc)
+            val grossValueBase = executionPrice.multiply(fillQuantity, mc).multiply(fx, mc)
             val commission = request.costs.fixedCommission.add(
                 grossValueBase.multiply(request.costs.proportionalCommissionRate, mc), mc
             )
             val executionCost = executionPrice.subtract(bar.openPrice).abs()
-                .multiply(intent.quantity, mc).multiply(fx, mc)
+                .multiply(fillQuantity, mc).multiply(fx, mc)
             val fillCosts = commission.add(executionCost, mc)
 
             cash = if (intent.side == BacktestSide.BUY) {
@@ -237,7 +247,7 @@ object BacktestExecutionEngine {
                 listingId = intent.listingId,
                 side = intent.side,
                 filledAtEpochMillis = bar.openAtEpochMillis,
-                quantity = intent.quantity,
+                quantity = fillQuantity,
                 executionPrice = executionPrice,
                 fxRate = fx,
                 grossValueBase = grossValueBase,
