@@ -30,8 +30,20 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/RiskProfile.kt`, `
   - el objetivo de beneficio se evalúa neto de costes estimados (`profitTargetNetOfCosts = true` obligatorio).
 - `RiskProfileResolver.resolve`: perfil de la estrategia si existe; si no, el de cartera (`strategyId = null`). Sin candidato o con más de uno → rechazo; un override de estrategia no válido bloquea en vez de caer al de cartera.
 - `RiskProfileSnapshot`: perfil + guardas + instante + políticas opcionales (`exposureGuardrails`, `marketQualityGuardrails`, `assetClassExposureGuardrails`). Inmutable; viaja dentro de `PreTradeDecision` para auditar qué política se aplicó. Convención: cambiar un perfil crea una versión nueva, nunca reescribe la usada en decisiones anteriores.
+- Política global (`core/domain/src/main/kotlin/com/aportiq/core/domain/AportIqRiskPolicy.kt`, `aportiq-risk-policy-1`): constantes versionadas en código que el perfil solo puede endurecer (DECISIONS, #290); `AportIqRiskPolicy.snapshot` adjunta todas las políticas al perfil.
+
+  | Límite | Valor |
+  |---|---|
+  | Riesgo por operación / nominal de orden / exposición por instrumento / exposición de cartera | 2 % / 25 % / 30 % / 100 % del patrimonio |
+  | Pérdida diaria / drawdown | 5 % / 30 % |
+  | Antigüedad máxima de datos | 4 días (valoración EOD con fin de semana y un festivo; la cotización paper tiene su propio límite de 20 min) |
+  | Desviación de precio | 100 pb |
+  | Órdenes | 10 por día |
+  | Exposición por divisa de cotización | 80 % |
+  | Calidad de mercado (fuente EODHD) | spread ≤ 50 pb; valor medio diario negociado ≥ 1.000.000 en moneda base |
+  | Exposición por clase de activo | 100 % común (límites por clase pendientes, #16) |
 - Límites efectivos: el evaluador usa los valores del perfil (ya validados ≤ global); para frescura y desviación de precio aplica explícitamente el mínimo perfil/global.
-- Estado: perfiles y guardas existen solo en dominio. No hay persistencia Room, pantalla ni configuración que resuelva el perfil activo de una cartera (#16).
+- Estado: los perfiles existen solo en dominio; su persistencia y formulario llegan con #286.
 
 ## Evaluación preoperación
 Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PreTradeRiskEvaluator.kt` (contrato y decisión) y `core/domain/src/main/kotlin/com/aportiq/core/domain/PreTradeRiskRules.kt` (guardas, un objeto por concern: señal, entradas, calidad de mercado, precio, exposición y límites, aplicados en ese orden). Pura y determinista; acumula **todos** los motivos (`PreTradeRejectionReason`), en un orden estable que fija un test de caracterización, y devuelve `APPROVED` solo si no hay ninguno.
