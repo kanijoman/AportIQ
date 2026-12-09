@@ -1,0 +1,58 @@
+package com.aportiq.core.data
+
+import com.aportiq.core.domain.BacktestDataset
+import com.aportiq.core.domain.BacktestWalkForwardEvaluationResult
+
+/**
+ * Persists walk-forward results only when the exact immutable dataset version
+ * has already been published. Evaluation evidence is append-only and tied to
+ * the dataset fingerprint and strategy/configuration versions.
+ */
+class BacktestWalkForwardEvaluationStore(
+    private val datasetDao: BacktestDatasetDao,
+    private val evaluationDao: BacktestWalkForwardEvaluationDao
+) {
+    suspend fun appendImmutable(
+        dataset: BacktestDataset,
+        evaluationId: String,
+        evaluation: BacktestWalkForwardEvaluationResult,
+        strategyId: String,
+        strategyVersion: String,
+        configurationFingerprint: String,
+        createdAtEpochMillis: Long
+    ): Boolean {
+        require(evaluationId.isNotBlank())
+        require(strategyId.isNotBlank() && strategyVersion.isNotBlank())
+        require(configurationFingerprint.isNotBlank() && createdAtEpochMillis >= 0L)
+        val manifest = dataset.manifest
+        val persistedDataset = requireNotNull(datasetDao.get(manifest.datasetId, manifest.version)) {
+            "Walk-forward evaluation requires a previously persisted immutable dataset"
+        }
+        require(persistedDataset.contentFingerprint == manifest.contentFingerprint) {
+            "Persisted dataset fingerprint does not match the evaluation dataset"
+        }
+        require(evaluation.universeBasis == manifest.universeBasis &&
+            evaluation.universeBasis.name == "POINT_IN_TIME_MEMBERSHIP" &&
+            !evaluation.survivorshipBiasRisk) {
+            "Persisted walk-forward evidence requires a verified point-in-time universe"
+        }
+        require(evaluation.folds.isNotEmpty() && evaluation.folds.all {
+            it.runResult.datasetFingerprint == manifest.contentFingerprint
+        }) {
+            "Every fold result must reference the exact persisted dataset fingerprint"
+        }
+        return evaluationDao.appendImmutable(
+            BacktestWalkForwardEvaluationEntity(
+                evaluationId = evaluationId,
+                datasetId = manifest.datasetId,
+                datasetVersion = manifest.version,
+                datasetFingerprint = manifest.contentFingerprint,
+                strategyId = strategyId,
+                strategyVersion = strategyVersion,
+                configurationFingerprint = configurationFingerprint,
+                evaluationPayload = BacktestWalkForwardEvaluationPayloadCodec.encode(evaluation),
+                createdAtEpochMillis = createdAtEpochMillis
+            )
+        )
+    }
+}
