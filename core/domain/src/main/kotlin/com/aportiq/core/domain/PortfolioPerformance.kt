@@ -19,7 +19,9 @@ data class MarketPriceObservation(
     /** When this observation became available to AportIQ; defaults for legacy callers. */
     val receivedAtEpochMillis: Long = observedAtEpochMillis,
     /** Explicit market listing; null is reserved for legacy observations. */
-    val listingId: String? = null
+    val listingId: String? = null,
+    /** Units traded in the session (EOD bars); null when the provider gave none. */
+    val volume: BigDecimal? = null
 )
 
 /**

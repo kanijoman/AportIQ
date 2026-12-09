@@ -38,7 +38,9 @@ data class MarketPriceObservationEntity(
     val observedAtEpochMillis: Long,
     val source: String,
     val basis: String,
-    val receivedAtEpochMillis: Long
+    val receivedAtEpochMillis: Long,
+    /** Units traded in the session as a plain decimal; null for prices stored before #291 or without volume. */
+    val volume: String? = null
 ) {
     fun toDomain() = MarketPriceObservation(
         instrumentId = instrumentId,
@@ -48,7 +50,8 @@ data class MarketPriceObservationEntity(
         observedAtEpochMillis = observedAtEpochMillis,
         source = source,
         basis = MarketPriceBasis.valueOf(basis),
-        receivedAtEpochMillis = receivedAtEpochMillis
+        receivedAtEpochMillis = receivedAtEpochMillis,
+        volume = volume?.toBigDecimal()
     )
 
     companion object {
@@ -60,7 +63,8 @@ data class MarketPriceObservationEntity(
             observedAtEpochMillis = observation.observedAtEpochMillis,
             source = observation.source,
             basis = observation.basis.name,
-            receivedAtEpochMillis = observation.receivedAtEpochMillis
+            receivedAtEpochMillis = observation.receivedAtEpochMillis,
+            volume = observation.volume?.toPlainString()
         )
     }
 }
@@ -145,9 +149,7 @@ interface MarketPriceObservationDao {
                 observation.source,
                 observation.basis
             )
-            if (latestRevision != null && BigDecimal(latestRevision.price).compareTo(BigDecimal(observation.price)) == 0) {
-                return@forEach
-            }
+            if (latestRevision != null && latestRevision.sameMarketValues(observation)) return@forEach
             if (latestRevision != null) {
                 require(observation.receivedAtEpochMillis > latestRevision.receivedAtEpochMillis) {
                     "Market price revision receipt timestamp must increase"
@@ -171,6 +173,24 @@ interface MarketPriceObservationDao {
         }
         return insertedCount
     }
+
+    /** Every revision of one listing observed in [fromObservedAtEpochMillis, asOf] and received by asOf. */
+    @Query("""
+        SELECT * FROM market_price_observations
+        WHERE source = :source AND instrumentId = :instrumentId AND listingId = :listingId AND currency = :currency
+          AND observedAtEpochMillis >= :fromObservedAtEpochMillis
+          AND observedAtEpochMillis <= :asOfEpochMillis
+          AND receivedAtEpochMillis <= :asOfEpochMillis
+        ORDER BY observedAtEpochMillis, receivedAtEpochMillis
+    """)
+    suspend fun getHistory(
+        source: String,
+        instrumentId: String,
+        listingId: String,
+        currency: String,
+        fromObservedAtEpochMillis: Long,
+        asOfEpochMillis: Long
+    ): List<MarketPriceObservationEntity>
 
     /**
      * Returns the newest eligible market observation per instrument/currency/
@@ -313,6 +333,11 @@ class MarketSessionOverrideRepository(private val dao: MarketSessionOverrideDao)
 }
 
 
+/** The close and the volume, compared as decimals: an identical replay is a no-op, any change is a revision. */
+private fun MarketPriceObservationEntity.sameMarketValues(other: MarketPriceObservationEntity): Boolean =
+    BigDecimal(price).compareTo(BigDecimal(other.price)) == 0 &&
+        volume?.let(::BigDecimal)?.stripTrailingZeros() == other.volume?.let(::BigDecimal)?.stripTrailingZeros()
+
 val MARKET_PRICE_MIGRATION_2_3 = object : Migration(2, 3) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("""
@@ -335,9 +360,20 @@ val MARKET_PRICE_MIGRATION_2_3 = object : Migration(2, 3) {
     }
 }
 
+/** #291: EOD sessions keep their traded volume; existing rows have none (NULL). */
+val MARKET_PRICE_MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE market_price_observations ADD COLUMN volume TEXT")
+    }
+}
+
+/** The single list of migrations, shared by the app and the tests. */
+val MARKET_PRICE_DATABASE_MIGRATIONS: Array<Migration> =
+    arrayOf(MARKET_PRICE_MIGRATION_1_2, MARKET_PRICE_MIGRATION_2_3, MARKET_PRICE_MIGRATION_3_4)
+
 @Database(
     entities = [MarketPriceObservationEntity::class, MarketSessionOverrideEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class MarketPriceObservationDatabase : RoomDatabase() {
@@ -352,7 +388,7 @@ abstract class MarketPriceObservationDatabase : RoomDatabase() {
                 context.applicationContext,
                 MarketPriceObservationDatabase::class.java,
                 "aportiq-market-prices.db"
-            ).addMigrations(MARKET_PRICE_MIGRATION_1_2, MARKET_PRICE_MIGRATION_2_3).build().also { INSTANCE = it }
+            ).addMigrations(*MARKET_PRICE_DATABASE_MIGRATIONS).build().also { INSTANCE = it }
         }
     }
 }
@@ -398,12 +434,29 @@ class MarketPriceObservationRepository(private val dao: MarketPriceObservationDa
         return dao.getAsOf(source, asOfEpochMillis, oldestAllowed).map { it.toDomain() }
     }
 
+    suspend fun historyAsOf(
+        source: String,
+        instrumentId: String,
+        listingId: String,
+        currency: String,
+        fromObservedAtEpochMillis: Long,
+        asOfEpochMillis: Long
+    ): List<MarketPriceObservation> {
+        require(source.isNotBlank() && instrumentId.isNotBlank() && listingId.isNotBlank()) {
+            "Source, instrument and listing are required"
+        }
+        require(fromObservedAtEpochMillis in 0L..asOfEpochMillis) { "History window is invalid" }
+        return dao.getHistory(source, instrumentId, listingId, currency, fromObservedAtEpochMillis, asOfEpochMillis)
+            .map { it.toDomain() }
+    }
+
     private fun validate(observation: MarketPriceObservation) {
         require(observation.instrumentId.isNotBlank()) { "Instrument ID is required" }
         val listingId = observation.listingId
         require(listingId == null || listingId.isNotBlank()) { "Listing ID cannot be blank" }
         require(observation.currency.matches(Regex("[A-Z]{3}"))) { "Invalid market price currency" }
         require(observation.price.signum() > 0) { "Market price must be positive" }
+        require(observation.volume.let { it == null || it.signum() >= 0 }) { "Traded volume cannot be negative" }
         require(observation.source.isNotBlank()) { "Market price source is required" }
         require(observation.observedAtEpochMillis >= 0L) { "Market price observation timestamp is invalid" }
         require(observation.receivedAtEpochMillis >= observation.observedAtEpochMillis) {
