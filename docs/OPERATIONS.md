@@ -62,7 +62,7 @@ Cómo se prepara el entorno, se compila, se publica y se protege AportIQ (app An
 ## Secretos y datos privados
 
 - Token EODHD: se introduce en la app y se guarda cifrado con AES-GCM; la clave vive en Android Keystore (`aportiq_eodhd_api_token_v1`) y en `SharedPreferences` privadas solo quedan IV y ciphertext (`app/src/main/java/com/aportiq/app/EodhdCredentialStore.kt`). Si no se puede descifrar, se borra y hay que volver a introducirlo.
-- El token viaja en la query string de EODHD y puede acabar en mensajes de excepción (bug #216).
+- El token viaja en la query string de EODHD; las excepciones nunca lo incluyen (se redacta `api_token=***` y no se propaga la causa original; ver DATA_SOURCES).
 - No hay credenciales de broker: la app no conecta con ningún broker real.
 - Nunca en Git, issues, fixtures ni logs: tokens, extractos, posiciones, saldos ni datos identificables. Datos de prueba sintéticos.
 - El arnés de la PoC lee `EODHD_API_TOKEN` y `TWELVE_DATA_API_KEY` del entorno; sus salidas se escriben fuera del repositorio.

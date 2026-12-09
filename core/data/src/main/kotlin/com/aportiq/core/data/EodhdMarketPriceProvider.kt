@@ -161,7 +161,7 @@ class EodhdMarketPriceProvider(
             throw MarketPriceProviderException(
                 "EODHD $operation request failed",
                 retryable = true,
-                cause = failure
+                cause = SecretRedaction.sanitizedCause(failure)
             )
         }
 

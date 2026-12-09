@@ -57,7 +57,7 @@ internal class UrlConnectionTextHttpClient(
                     continuation.resumeWithException(
                         HttpTextTransportException(
                             message = "Unable to complete HTTP GET",
-                            cause = error,
+                            cause = SecretRedaction.sanitizedCause(error),
                             retryable = true
                         )
                     )

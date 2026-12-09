@@ -24,6 +24,7 @@ Qué proveedores de mercado y FX usa AportIQ, cómo se integran, sincronizan y v
 - **ECB** (SDMX EXR) como FX de referencia diario EUR, con **Frankfurter** como fallback. Solo para valoración y reporting; nunca es un tipo de ejecución: el FX de una operación real es el que aplica el broker.
 - Universo cubierto hoy: listings con mapping EODHD verificado introducido por el usuario; divisas FX sincronizadas: USD y GBP frente a EUR.
 - Sin SDK de proveedor: HTTP + JSON/CSV con `UrlConnectionTextHttpClient` (`core/data/src/main/kotlin/com/aportiq/core/data/UrlConnectionTextHttpClient.kt`) para poder sustituir adaptadores.
+- El token EODHD viaja en la query string (lo exige la API); ninguna excepción lo arrastra: el cliente HTTP y los adaptadores EODHD sustituyen la causa original por una copia con el tipo y el mensaje redactado (`api_token=***`), sin cadena de causas (`core/data/src/main/kotlin/com/aportiq/core/data/SecretRedaction.kt`).
 - Nunca se envían a un proveedor datos de cartera ni órdenes.
 
 ## Contratos del código
@@ -111,6 +112,5 @@ Qué proveedores de mercado y FX usa AportIQ, cómo se integran, sincronizan y v
 
 - FX: `observedAt` a las 00:00 UTC en lugar de la hora de publicación, y la conversión de operaciones exige `receivedAt <= eventTime` sin backfill, de modo que una operación en divisa anterior a la primera sincronización bloquea su valoración (#208).
 - Overrides de sesión buscados por código EODHD (`US`) en el camino EOD y por MIC (`XNYS`) en el paper: una excepción solo afecta a uno de ellos (#204).
-- El token EODHD viaja en la query string y puede filtrarse en mensajes de excepción (#216).
 - Un precio duplicado bloquea toda la valoración (#215). Transportes FX y calendario EODHD duplicados (#242).
 - Historia (contrato propuesto antes de la integración): [historia de DATA_SOURCES](evaluaciones/2026-12-09_historia-data-sources.md).

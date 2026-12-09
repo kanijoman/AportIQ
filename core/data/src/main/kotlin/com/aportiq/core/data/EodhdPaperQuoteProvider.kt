@@ -87,10 +87,10 @@ class EodhdPaperQuoteProvider(
             throw MarketPriceProviderException(
                 "EODHD delayed quote request failed",
                 retryable = failure.retryable,
-                cause = failure
+                cause = SecretRedaction.sanitizedCause(failure)
             )
         } catch (failure: Exception) {
-            throw MarketPriceProviderException("EODHD delayed quote request failed", retryable = true, cause = failure)
+            throw MarketPriceProviderException("EODHD delayed quote request failed", retryable = true, cause = SecretRedaction.sanitizedCause(failure))
         }
 
         return try {

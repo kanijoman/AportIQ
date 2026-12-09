@@ -102,13 +102,13 @@ class EodhdPaperSessionCalendar(
                 throw MarketPriceProviderException(
                     "EODHD paper session calendar request failed",
                     retryable = failure.retryable,
-                    cause = failure
+                    cause = SecretRedaction.sanitizedCause(failure)
                 )
             } catch (failure: Exception) {
                 throw MarketPriceProviderException(
                     "EODHD paper session calendar request failed",
                     retryable = true,
-                    cause = failure
+                    cause = SecretRedaction.sanitizedCause(failure)
                 )
             }
             val parsed = try {
