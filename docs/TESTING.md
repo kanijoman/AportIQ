@@ -58,7 +58,7 @@ Entorno (JDK 21 para Gradle, SDK 36, `local.properties`): [OPERATIONS.md](OPERAT
 ## Mapa de tests
 | Módulo | Ficheros | Tests | Notas |
 |---|---|---|---|
-| `core/domain` | 36 | 363 | JUnit puro: ledger, rentabilidades, FX, riesgo, paper broker, backtesting, contratos |
+| `core/domain` | 36 | 369 | JUnit puro: ledger, rentabilidades, FX, riesgo, paper broker, backtesting, contratos |
 | `core/data` | 42 | 242 | 31 con Robolectric: Room (transacciones, FK, migraciones), repositorios, proveedores EODHD/BCE/Frankfurter, transporte HTTP |
 | `app` | 17 | 66 | 10 con Robolectric: workers, codecs, runtime paper, capturas de riesgo; textos de resumen (JUnit puro); `MainActivityUiFlowTest` en cuarentena con `@Ignore` (#230) |
 | `core/data/src/androidTest` | 2 | 2 | reapertura de BD y migración v1 en dispositivo; no se ejecutan en CI |
