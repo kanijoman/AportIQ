@@ -14,6 +14,7 @@ import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.RiskProfileRepository
 import com.aportiq.core.data.PaperTradingRepository
 import com.aportiq.core.data.PaperOrderProposalEntity
 import com.aportiq.core.data.PaperOrderRecordEntity
@@ -103,6 +104,8 @@ data class PortfolioScreenState(
     val paperQuoteSummary: String = "Cotización paper todavía no consultada.",
     val paperExecutionPolicySummary: String = "Política paper no configurada.",
     val paperQuoteInProgress: Boolean = false,
+    val riskProfileForm: RiskProfileFormInput? = null,
+    val riskProfileSummary: String = "Selecciona una cartera para configurar su perfil de riesgo.",
     val message: String? = null
 ) {
     fun selectingPortfolio(portfolio: PortfolioEntity?): PortfolioScreenState = copy(
@@ -123,7 +126,9 @@ data class PortfolioScreenState(
         paperOrders = emptyList(),
         paperExecutions = emptyList(),
         paperQuoteSummary = "Cotización paper todavía no consultada.",
-        paperQuoteInProgress = false
+        paperQuoteInProgress = false,
+        riskProfileForm = null,
+        riskProfileSummary = "Cargando perfil de riesgo…"
     )
 
     fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
@@ -153,6 +158,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     private val portfolioDatabase = PortfolioDatabase.get(application)
     private val repository = PortfolioRepository(portfolioDatabase.portfolioDao())
     private val paperTradingRepository = PaperTradingRepository(portfolioDatabase.portfolioDao())
+    private val riskProfileRepository = RiskProfileRepository(portfolioDatabase.riskProfileDao())
     private val snapshotDao = portfolioDatabase.portfolioValuationSnapshotDao()
     private val marketPriceDatabase = MarketPriceObservationDatabase.get(application)
     private val marketPriceRepository = MarketPriceObservationRepository(marketPriceDatabase.marketPriceObservationDao())
@@ -236,6 +242,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 refreshLedger(portfolio.id)
                 refreshPaperTrading(portfolio.id)
+                refreshRiskProfile(portfolio.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -433,6 +440,33 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 paperProposals = proposals,
                 paperOrders = orders,
                 paperExecutions = executions
+            )
+        }
+    }
+
+    /** Stores the form as the next immutable version of the portfolio risk profile (#286). */
+    fun saveRiskProfile(input: RiskProfileFormInput) {
+        val portfolio = mutableScreenState.value.selectedPortfolio ?: return
+        viewModelScope.launch {
+            try {
+                val profile = RiskProfileForm.toProfile(portfolio.id, portfolio.baseCurrency, input)
+                val saved = riskProfileRepository.save(profile, System.currentTimeMillis())
+                refreshRiskProfile(portfolio.id)
+                publishMessage("Perfil de riesgo guardado como versión ${saved.version}.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo guardar el perfil de riesgo")
+            }
+        }
+    }
+
+    private suspend fun refreshRiskProfile(portfolioId: String) {
+        val current = riskProfileRepository.currentPortfolioProfile(portfolioId)
+        if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) {
+            mutableScreenState.value = mutableScreenState.value.copy(
+                riskProfileForm = RiskProfileForm.initial(current),
+                riskProfileSummary = RiskProfileForm.summary(current)
             )
         }
     }

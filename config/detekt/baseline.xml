@@ -31,11 +31,6 @@
     <ID>CyclomaticComplexMethod:PortfolioViewModel.kt:PortfolioViewModel$private suspend fun refreshLedger</ID>
     <ID>CyclomaticComplexMethod:RiskProfile.kt:RiskProfileValidator$fun validate</ID>
     <ID>CyclomaticComplexMethod:StrategySignal.kt:StrategySignalValidator$fun validate</ID>
-    <ID>FunctionNaming:PortfolioScreen.kt:@Composable fun PortfolioScreen</ID>
-    <ID>FunctionNaming:PortfolioScreen.kt:@Composable private fun AccountSelectionChips</ID>
-    <ID>FunctionNaming:PortfolioScreen.kt:@Composable private fun PortfolioHeader</ID>
-    <ID>FunctionNaming:PortfolioScreen.kt:@Composable private fun PortfolioLedgerSummarySection</ID>
-    <ID>FunctionNaming:PortfolioScreen.kt:@Composable private fun PortfolioListSection</ID>
     <ID>LargeClass:PaperBroker.kt:PaperBroker : BrokerPort</ID>
     <ID>LargeClass:PortfolioPerformanceCalculatorTest.kt:PortfolioPerformanceCalculatorTest</ID>
     <ID>LargeClass:PortfolioRepositoryTest.kt:PortfolioRepositoryTest</ID>

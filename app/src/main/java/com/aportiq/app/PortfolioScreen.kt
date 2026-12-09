@@ -124,6 +124,13 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                             Text(screenState.marketDataStatus, style = MaterialTheme.typography.bodySmall)
 
                             HorizontalDivider()
+                            RiskProfileSection(
+                                screenState.riskProfileForm,
+                                screenState.riskProfileSummary,
+                                portfolioViewModel::saveRiskProfile
+                            )
+
+                            HorizontalDivider()
                             Text("Paper trading · propuestas supervisadas", style = MaterialTheme.typography.titleMedium)
                             Text("Simulación local sin conexión a broker real. Aprobar una propuesta envía su payload exacto al PaperBroker local.")
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
