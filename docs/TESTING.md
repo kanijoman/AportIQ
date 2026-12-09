@@ -75,7 +75,7 @@ Contratos compartidos: `BrokerPortContractTest` (fake de broker reutilizable por
 
 ## Cobertura y huecos
 Kover agrega la cobertura de líneas de los tests unitarios (debug en Android, JVM en dominio; excluye `@Composable`). Medida el 09/12/2026: **84,8 %** global (domain 89,0 %, data 87,6 %, app 35,6 %). El CI exige **≥ 82 %** en `main` (`koverVerifyUnit`); el umbral solo sube. Local: `.\gradlew.bat koverLogUnit` (o `koverHtmlReportUnit`). Huecos conocidos, cada uno con issue:
-- `PortfolioViewModel` (1347 líneas) sin tests (#234); UI Compose en cuarentena (#230).
+- `PortfolioViewModel` (1348 líneas) sin tests (#234); UI Compose en cuarentena (#230).
 - Esquemas Room v4–v8 de `PortfolioDatabase` sin exportar; `MigrationTestHelper` no usable para esas versiones (#229).
 - Sin builders compartidos (#231); sin tests de propiedades (#253).
 - Validación manual en dispositivo pendiente (#232); journeys E2E (#154) e integración entre capas (#153).

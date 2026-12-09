@@ -34,7 +34,7 @@ class BacktestExperimentRunnerTest {
 
     @After fun tearDown() = db.close()
 
-    /** #203: the runner re-sealed the dataset and then verified it against its own seal, so tampering went unnoticed. */
+    /** #203: the runner re-sealed the dataset and verified it against its own seal, so tampering went unnoticed. */
     @Test fun datasetAlteredAfterSealingIsRejectedAndNothingIsPersisted() {
         val sealed = BacktestDatasetIntegrity.seal(dataset())
         val tampered = sealed.copy(bars = sealed.bars.map { it.copy(openPrice = BigDecimal("11.00")) })
@@ -57,7 +57,8 @@ class BacktestExperimentRunnerTest {
         val result = run(sealed)
 
         assertEquals(sealed.manifest.contentFingerprint, result.datasetFingerprint)
-        assertEquals(sealed.manifest.contentFingerprint, db.backtestDatasetDao().get("daily-us", "v1")?.contentFingerprint)
+        val published = db.backtestDatasetDao().get("daily-us", "v1")
+        assertEquals(sealed.manifest.contentFingerprint, published?.contentFingerprint)
         val experiment = db.backtestExperimentDao().getById("run-1")
         assertEquals(sealed.manifest.contentFingerprint, experiment?.datasetFingerprint)
     }
@@ -67,7 +68,9 @@ class BacktestExperimentRunnerTest {
     )
 
     private fun dataset() = BacktestDataset(
-        BacktestDatasetManifest("daily-us", "v1", "provider", "universe-v1", 300L, BacktestPriceBasis.RAW_OPEN, "placeholder"),
+        BacktestDatasetManifest(
+            "daily-us", "v1", "provider", "universe-v1", 300L, BacktestPriceBasis.RAW_OPEN, "placeholder"
+        ),
         bars = listOf(
             BacktestPriceBar("i1", "l1", "USD", 100L, 100L, BigDecimal("10.00"), BigDecimal("100")),
             BacktestPriceBar("i1", "l1", "USD", 200L, 200L, BigDecimal("10.50"), BigDecimal("100"))

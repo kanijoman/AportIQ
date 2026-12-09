@@ -117,7 +117,7 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 
 ## Límites conocidos
 
-- `PortfolioViewModel.kt` (1347 líneas), `PortfolioDatabase.kt` (989) y `PortfolioScreen.kt` concentran demasiadas responsabilidades, con reglas de negocio dentro de DAO (#234, #235, #238).
+- `PortfolioViewModel.kt` (1348 líneas), `PortfolioDatabase.kt` (989) y `PortfolioScreen.kt` concentran demasiadas responsabilidades, con reglas de negocio dentro de DAO (#234, #235, #238).
 - UI y repositorios aún intercambian entidades Room en lugar de tipos de dominio (#240).
 - Esquemas Room v4–v8 de `PortfolioDatabase` sin exportar (#229).
 - Paper y real no tienen un modo de cuenta explícito que los aísle en datos e informes (#202).

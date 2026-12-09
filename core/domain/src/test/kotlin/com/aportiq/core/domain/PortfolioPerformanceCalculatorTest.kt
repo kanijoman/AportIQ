@@ -230,10 +230,13 @@ class PortfolioPerformanceCalculatorTest {
         }
     }
 
+    private fun oneAbcHeld() =
+        listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit"), event(LedgerType.BUY, "-10", 2, "buy", "ABC", "1", "10"))
+
     /** #215: a RAW and an adjusted price of the same session made the whole valuation fail as a "duplicate". */
     @Test
     fun rawAndAdjustedPricesOfTheSameSessionValueWithTheRawOneRegression() {
-        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit"), event(LedgerType.BUY, "-10", 2, "buy", "ABC", "1", "10"))
+        val events = oneAbcHeld()
         val raw = MarketPriceObservation("ABC", "EUR", d("12"), 9, "feed")
         val adjusted = raw.copy(price = d("11.5"), basis = MarketPriceBasis.SPLIT_ADJUSTED)
 
@@ -242,26 +245,28 @@ class PortfolioPerformanceCalculatorTest {
 
     @Test
     fun latestRevisionReceivedByTheValuationTimeWinsForTheSameSession() {
-        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit"), event(LedgerType.BUY, "-10", 2, "buy", "ABC", "1", "10"))
+        val events = oneAbcHeld()
         val first = MarketPriceObservation("ABC", "EUR", d("12"), 8, "feed", receivedAtEpochMillis = 8)
         val corrected = first.copy(price = d("12.5"), receivedAtEpochMillis = 9)
         val tooLate = first.copy(price = d("99"), receivedAtEpochMillis = 11)
 
-        assertEquals(0, calculate(events, prices = listOf(first, corrected, tooLate), at = 10).marketValueBase.compareTo(d("12.5")))
+        val snapshot = calculate(events, prices = listOf(first, corrected, tooLate), at = 10)
+        assertEquals(0, snapshot.marketValueBase.compareTo(d("12.5")))
     }
 
     @Test
     fun newerAdjustedPriceDoesNotHideTheLatestRawPrice() {
-        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit"), event(LedgerType.BUY, "-10", 2, "buy", "ABC", "1", "10"))
+        val events = oneAbcHeld()
         val raw = MarketPriceObservation("ABC", "EUR", d("12"), 9, "feed")
-        val newerAdjusted = raw.copy(price = d("11"), observedAtEpochMillis = 10, basis = MarketPriceBasis.TOTAL_RETURN_ADJUSTED)
+        val newerAdjusted =
+            raw.copy(price = d("11"), observedAtEpochMillis = 10, basis = MarketPriceBasis.TOTAL_RETURN_ADJUSTED)
 
         assertEquals(0, calculate(events, prices = listOf(raw, newerAdjusted)).marketValueBase.compareTo(d("12")))
     }
 
     @Test
     fun conflictingRawPricesWithIdenticalTimestampsStillFailClosed() {
-        val events = listOf(event(LedgerType.DEPOSIT, "100", 1, "deposit"), event(LedgerType.BUY, "-10", 2, "buy", "ABC", "1", "10"))
+        val events = oneAbcHeld()
         val a = MarketPriceObservation("ABC", "EUR", d("12"), 9, "feed-a")
         val b = a.copy(price = d("13"), source = "feed-b")
         assertThrows(IllegalArgumentException::class.java) { calculate(events, prices = listOf(a, b)) }

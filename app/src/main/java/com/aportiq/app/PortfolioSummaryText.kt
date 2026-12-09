@@ -17,10 +17,12 @@ internal object PortfolioSummaryText {
     }
 
     fun periodicCollection(reportSummaries: List<String>): String =
-        "Informe global · ${reportSummaries.size} carteras · periodo común UTC\n\n" + reportSummaries.joinToString("\n\n")
+        "Informe global · ${reportSummaries.size} carteras · periodo común UTC\n\n" +
+            reportSummaries.joinToString("\n\n")
 }
 
 /** Like [runCatching], but a cancelled coroutine stays cancelled instead of becoming a captured failure. */
+@Suppress("TooGenericExceptionCaught") // capturing any other failure is the point, as in runCatching
 internal inline fun <T> runCatchingCancellable(block: () -> T): Result<T> = try {
     Result.success(block())
 } catch (cancelled: CancellationException) {

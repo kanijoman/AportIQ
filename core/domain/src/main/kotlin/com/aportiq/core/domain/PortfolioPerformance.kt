@@ -326,7 +326,9 @@ object PortfolioPerformanceCalculator {
                         it.observedAtEpochMillis <= valuationAtEpochMillis &&
                         it.receivedAtEpochMillis <= valuationAtEpochMillis
                 }
-                .maxWithOrNull(compareBy<MarketPriceObservation> { it.observedAtEpochMillis }.thenBy { it.receivedAtEpochMillis })
+                .maxWithOrNull(
+                    compareBy<MarketPriceObservation> { it.observedAtEpochMillis }.thenBy { it.receivedAtEpochMillis }
+                )
                 ?: throw LedgerException("Missing RAW market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} at valuation time")
             if (valuationAtEpochMillis - price.observedAtEpochMillis > maxDataAgeMillis) {
                 throw LedgerException("Market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} is stale")
@@ -419,9 +421,12 @@ object PortfolioPerformanceCalculator {
         }
         // Revisions and other bases of a session are legitimate; prices identical in every key are a conflict.
         val keys = observations.map {
-            listOf(it.instrumentId, it.listingId, it.currency, it.observedAtEpochMillis, it.receivedAtEpochMillis, it.basis)
+            listOf(it.instrumentId, it.listingId, it.currency, it.observedAtEpochMillis, it.receivedAtEpochMillis)
+                .plus(it.basis)
         }
-        require(keys.size == keys.toSet().size) { "Conflicting market prices for the same instrument, session, revision and basis" }
+        require(keys.size == keys.toSet().size) {
+            "Conflicting market prices for the same instrument, session, revision and basis"
+        }
     }
 
     private fun validateFxObservations(observations: List<FxObservation>) {

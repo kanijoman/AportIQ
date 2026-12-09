@@ -1093,8 +1093,9 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 val collection = PortfolioPeriodicReportCollectionCalculator.calculate(inputs)
                 val csv = PortfolioPeriodicReportCsvExporter.export(collection)
+                val summaries = collection.reports.map { formatPeriodicReportSummary(it) }
                 mutableScreenState.value = mutableScreenState.value.copy(
-                    periodicReportSummary = PortfolioSummaryText.periodicCollection(collection.reports.map { formatPeriodicReportSummary(it) }),
+                    periodicReportSummary = PortfolioSummaryText.periodicCollection(summaries),
                     periodicReportCsv = csv
                 )
             } catch (cancelled: CancellationException) {
@@ -1165,7 +1166,9 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             )
         }
         val risk = if (complete.size >= 3) {
-            runCatchingCancellable { calculateRiskReport(portfolio.id, System.currentTimeMillis(), history) }.getOrNull()
+            runCatchingCancellable {
+                calculateRiskReport(portfolio.id, System.currentTimeMillis(), history)
+            }.getOrNull()
         } else null
         val events = ledgerRows.map { row ->
             LedgerEvent(

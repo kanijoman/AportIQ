@@ -19,11 +19,16 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class EodhdTokenRedactionTest {
     private val token = "secret-token-123"
-    private val leakingGet: suspend (String) -> String = { url -> throw IOException("Server returned HTTP response code: 401 for URL: $url") }
-    private val leakingTransport: suspend (String) -> String = { url ->
-        throw HttpTextTransportException("HTTP 401", cause = IOException("for URL: $url"), statusCode = 401, retryable = false)
+    private val leakingGet: suspend (String) -> String = { url ->
+        throw IOException("Server returned HTTP response code: 401 for URL: $url")
     }
-    private val paperTarget = PaperQuoteTarget("listing-aapl", "instrument-aapl", "XNAS", "USD", "AAPL.US", "US", "America/New_York")
+    private val leakingTransport: suspend (String) -> String = { url ->
+        throw HttpTextTransportException(
+            "HTTP 401", cause = IOException("for URL: $url"), statusCode = 401, retryable = false
+        )
+    }
+    private val paperTarget =
+        PaperQuoteTarget("listing-aapl", "instrument-aapl", "XNAS", "USD", "AAPL.US", "US", "America/New_York")
 
     @Test fun marketPriceProviderNeverExposesTheTokenRegression() = runBlocking {
         for (get in listOf(leakingGet, leakingTransport)) {
@@ -46,13 +51,15 @@ class EodhdTokenRedactionTest {
 
     @Test fun paperSessionCalendarNeverExposesTheTokenRegression() = runBlocking {
         for (get in listOf(leakingGet, leakingTransport)) {
-            val calendar = EodhdPaperSessionCalendar(apiToken = token, httpGet = get, sessionOverrideLookup = { _, _ -> null })
-            assertNoToken(runCatching { calendar.sessionWindow(paperTarget, LocalDate.parse("2026-12-08")) }.exceptionOrNull())
+            val calendar = EodhdPaperSessionCalendar(token, httpGet = get, sessionOverrideLookup = { _, _ -> null })
+            val date = LocalDate.parse("2026-12-08")
+            assertNoToken(runCatching { calendar.sessionWindow(paperTarget, date) }.exceptionOrNull())
         }
     }
 
     @Test fun sanitizedCauseKeepsTheErrorTypeAndRedactsSecretsInItsMessage() {
-        val original = IOException("for URL: https://eodhd.com/api/eod/X?api_token=$token&fmt=json", IOException("api_token=$token"))
+        val url = "https://eodhd.com/api/eod/X?api_token=$token&fmt=json"
+        val original = IOException("for URL: $url", IOException("api_token=$token"))
         val sanitized = SecretRedaction.sanitizedCause(original)
         assertTrue(sanitized.message.orEmpty().contains("IOException"))
         assertTrue(sanitized.message.orEmpty().contains("api_token=***&fmt=json"))
@@ -68,7 +75,11 @@ class EodhdTokenRedactionTest {
     }
 
     private fun marketRequest() = MarketPriceSyncRequest(
-        targets = setOf(MarketPriceSyncTarget("listing-lse", "instrument-vod", "GBP", "EODHD", "VOD.LSE", "LSE", "Europe/London", "XLON", "XLON")),
+        targets = setOf(
+            MarketPriceSyncTarget(
+                "listing-lse", "instrument-vod", "GBP", "EODHD", "VOD.LSE", "LSE", "Europe/London", "XLON", "XLON"
+            )
+        ),
         fromEpochMillis = Instant.parse("2026-12-01T00:00:00Z").toEpochMilli(),
         toEpochMillis = Instant.parse("2026-12-06T23:59:59Z").toEpochMilli()
     )

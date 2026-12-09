@@ -10,7 +10,9 @@ class MarketSessionOverrideTest {
     private fun override(code: String) = MarketSessionOverride(
         id = "o1", exchangeCode = code, sessionDate = LocalDate.parse("2026-12-04"),
         type = MarketSessionOverrideType.FULL_CLOSURE, finalCloseTimeLocal = null,
-        operatorBulletinUrl = "https://operator.example/bulletin", announcedAtEpochMillis = 1L, recordedAtEpochMillis = 2L
+        operatorBulletinUrl = "https://operator.example/bulletin",
+        announcedAtEpochMillis = 1L,
+        recordedAtEpochMillis = 2L
     )
 
     @Test fun acceptsAMarketIdentifierCode() {

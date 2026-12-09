@@ -9,7 +9,7 @@ import java.io.IOException
  * without the cause chain.
  */
 internal object SecretRedaction {
-    private val secretParameter = Regex("(?i)\\b(api_token|api_key|apikey|access_key|token)=[^&\\s\"'<>]+")
+    private val secretParameter = Regex("""(?i)\b(api_token|api_key|apikey|access_key|token)=[^&\s"'<>]+""")
 
     fun redact(text: String): String = secretParameter.replace(text) { "${it.groupValues[1]}=***" }
 
