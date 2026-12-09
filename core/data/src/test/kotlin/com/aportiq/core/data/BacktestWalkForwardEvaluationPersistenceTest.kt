@@ -81,6 +81,27 @@ class BacktestWalkForwardEvaluationPersistenceTest {
         assertTrue(failure.message.orEmpty().contains("fingerprint"))
     }
 
+    @Test fun rejectsFoldRunThatDoesNotDeclareAPointInTimeUniverseWithoutSurvivorshipRisk() = runBlocking {
+        val dataset = publish(pointInTimeDataset())
+        val staticRun = evaluation(dataset.manifest.contentFingerprint, runUniverseBasis = BacktestUniverseBasis.STATIC_UNVERIFIED)
+        val riskyRun = evaluation(dataset.manifest.contentFingerprint, runSurvivorshipBiasRisk = true)
+        for (evaluation in listOf(staticRun, riskyRun)) {
+            val failure = assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { store.appendImmutable(dataset, "wf-1", evaluation, "momentum", "1", "config-v1", 5L) }
+            }
+            assertTrue(failure.message.orEmpty().contains("point-in-time"))
+        }
+    }
+
+    @Test fun rejectsFoldWindowsOutsideTheDatasetUniverseCoverage() = runBlocking {
+        val dataset = publish(pointInTimeDataset())
+        val beyondCoverage = evaluation(dataset.manifest.contentFingerprint, testWindow = BacktestTimeWindow(160, 300))
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { store.appendImmutable(dataset, "wf-1", beyondCoverage, "momentum", "1", "config-v1", 5L) }
+        }
+        assertTrue(failure.message.orEmpty().contains("coverage"))
+    }
+
     private suspend fun publish(dataset: BacktestDataset): BacktestDataset {
         val sealed = BacktestDatasetIntegrity.seal(dataset)
         db.backtestDatasetDao().appendImmutable(BacktestDatasetEntity(
@@ -111,19 +132,24 @@ class BacktestWalkForwardEvaluationPersistenceTest {
         universeMembership = listOf(BacktestUniverseMembership("m1", "i1", "l1", 0L, null, 0L))
     )
 
-    private fun evaluation(datasetFingerprint: String): BacktestWalkForwardEvaluationResult {
-        val fold = BacktestWalkForwardFold(
-            0, BacktestTimeWindow(0, 100), BacktestTimeWindow(110, 150), BacktestTimeWindow(160, 200)
-        )
+    private fun evaluation(
+        datasetFingerprint: String,
+        runUniverseBasis: BacktestUniverseBasis = BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP,
+        runSurvivorshipBiasRisk: Boolean = false,
+        testWindow: BacktestTimeWindow = BacktestTimeWindow(160, 200)
+    ): BacktestWalkForwardEvaluationResult {
+        val fold = BacktestWalkForwardFold(0, BacktestTimeWindow(0, 100), BacktestTimeWindow(110, 150), testWindow)
         val run = BacktestRunResult(
             runId = "experiment-fold-0", datasetFingerprint = datasetFingerprint,
             fills = emptyList(), unfilledIntentIds = emptyList(),
             endingCash = BigDecimal("112"), totalCostsBase = BigDecimal.ZERO,
             openPositions = emptyList(), realizedPnlBase = BigDecimal.ZERO,
-            endingEquityBase = BigDecimal("112")
+            endingEquityBase = BigDecimal("112"),
+            universeBasis = runUniverseBasis,
+            survivorshipBiasRisk = runSurvivorshipBiasRisk
         )
         val comparison = BenchmarkComparisonResult(
-            160, 199, BigDecimal("0.12"), BigDecimal("0.08"), BigDecimal("0.04"),
+            testWindow.startInclusive, testWindow.endExclusive - 1L, BigDecimal("0.12"), BigDecimal("0.08"), BigDecimal("0.04"),
             "global", "benchmark-v2", "USD"
         )
         return BacktestWalkForwardEvaluationResult(

@@ -48,6 +48,20 @@ class BacktestWalkForwardEvaluationStore(
             }) {
             "Every fold result must reference the exact persisted dataset fingerprint"
         }
+        require(evaluation.folds.all {
+            it.runResult.universeBasis == manifest.universeBasis && !it.runResult.survivorshipBiasRisk
+        }) {
+            "Every fold run must declare the dataset's point-in-time universe without survivorship risk"
+        }
+        val coverageStart = requireNotNull(manifest.universeCoverageStartAtEpochMillis)
+        val coverageEnd = requireNotNull(manifest.universeCoverageEndExclusiveEpochMillis)
+        require(evaluation.folds.all { result ->
+            listOf(result.fold.training, result.fold.validation, result.fold.test).all {
+                it.startInclusive >= coverageStart && it.endExclusive <= coverageEnd
+            }
+        }) {
+            "Train, validation and test windows must lie within the dataset universe coverage"
+        }
         return evaluationDao.appendImmutable(
             BacktestWalkForwardEvaluationEntity(
                 evaluationId = evaluationId,
