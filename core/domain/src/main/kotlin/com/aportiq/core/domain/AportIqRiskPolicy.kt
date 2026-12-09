@@ -32,6 +32,12 @@ object AportIqRiskPolicy {
      */
     val manualOrderAdverseMovePct = BigDecimal("0.10")
 
+    /**
+     * How long an APPROVED pre-trade decision authorizes the human approval of its exact payload (#294). Evaluation and
+     * approval happen in one action, so this only bounds a stale decision; after it, the proposal is evaluated again.
+     */
+    const val DECISION_VALIDITY_MILLIS = 5 * 60_000L
+
     val quoteCurrencyExposure = ExposureGuardrails(maxQuoteCurrencyExposurePct = BigDecimal("0.80"))
 
     val marketQuality = MarketQualityGuardrails(

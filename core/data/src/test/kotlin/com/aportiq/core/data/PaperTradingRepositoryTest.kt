@@ -9,7 +9,12 @@ import com.aportiq.core.domain.BrokerOrderSide
 import com.aportiq.core.domain.BrokerOrderStatus
 import com.aportiq.core.domain.BrokerOrderType
 import com.aportiq.core.domain.BrokerTimeInForce
+import com.aportiq.core.domain.AportIqRiskPolicy
 import com.aportiq.core.domain.ExecutionAuditEventType
+import com.aportiq.core.domain.PreTradeDecisionRecord
+import com.aportiq.core.domain.PreTradeDecisionStatus
+import com.aportiq.core.domain.PreTradeRejectionReason
+import com.aportiq.core.domain.ProposalOrigin
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -26,6 +31,7 @@ class PaperTradingRepositoryTest {
     private lateinit var portfolioId: String
     private lateinit var accountId: String
     private lateinit var paper: PaperTradingRepository
+    private lateinit var decisions: PreTradeDecisionRepository
     private val now = 10_000L
 
     @Before fun setUp() = runBlocking {
@@ -46,14 +52,60 @@ class PaperTradingRepositoryTest {
             "fund-paper", portfolioId, null, "DEPOSIT", "EUR", "0", "0", "0", "1000", 1,
             brokerAccountId = accountId, accountAttribution = "ACCOUNT"
         ))
-        paper = PaperTradingRepository(db.portfolioDao())
+        decisions = PreTradeDecisionRepository(db.preTradeDecisionDao())
+        paper = PaperTradingRepository(db.portfolioDao(), db.preTradeDecisionDao())
     }
 
     @After fun tearDown() { db.close() }
 
-    private suspend fun proposal() = paper.proposeOrder(
+    /** A pending proposal that already passed the pre-trade gate, as the use case leaves it before approval. */
+    private suspend fun proposal() = proposalWithoutDecision().also { recordDecision() }
+
+    private suspend fun proposalWithoutDecision() = paper.proposeOrder(
         portfolioId, accountId, "instrument-1", "listing-1", "request-v1", now, "proposal-1"
     )
+
+    private suspend fun recordDecision(
+        payload: String = "request-v1",
+        status: PreTradeDecisionStatus = PreTradeDecisionStatus.APPROVED,
+        at: Long = now
+    ) = decisions.record(
+        PreTradeDecisionRecord(
+            proposalId = "proposal-1", proposalPayloadDigest = PreTradeDecisionRecord.payloadDigest(payload),
+            origin = ProposalOrigin.MANUAL, status = status,
+            reasons = if (status == PreTradeDecisionStatus.APPROVED) emptyList()
+            else listOf(PreTradeRejectionReason.KILL_SWITCH_ACTIVE),
+            profileId = "portfolio-$portfolioId", profileVersion = 1, policyVersion = AportIqRiskPolicy.VERSION,
+            evaluatedAtEpochMillis = at
+        )
+    )
+
+    private suspend fun assertApprovalRefused(at: Long = now + 1) {
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { paper.approveProposal("proposal-1", "operator-1", at, "reviewed") }
+        }
+        assertTrue(failure.message, failure.message!!.contains("pre-trade decision"))
+        assertEquals("PENDING", db.portfolioDao().getPaperProposal("proposal-1")?.status)
+    }
+
+    /** #294 (R1 of the audit): a human approval used to go straight to the broker with no risk decision at all. */
+    @Test fun approvalWithoutAPreTradeDecisionIsRefusedRegression() = runBlocking {
+        proposalWithoutDecision()
+        assertApprovalRefused()
+    }
+
+    @Test fun approvalNeedsTheLatestDecisionToApproveThisExactPayloadRecently() = runBlocking {
+        proposalWithoutDecision()
+        recordDecision(payload = "request-v2")
+        assertApprovalRefused()
+        recordDecision()
+        assertApprovalRefused(at = now + AportIqRiskPolicy.DECISION_VALIDITY_MILLIS + 1)
+        recordDecision(status = PreTradeDecisionStatus.REJECTED)
+        assertApprovalRefused()
+
+        recordDecision()
+        assertEquals("APPROVED", paper.approveProposal("proposal-1", "operator-1", now + 1, "reviewed").status)
+    }
 
     private fun order() = BrokerOrder(
         brokerOrderId = "paper-order-1", clientOrderId = "client-1", accountId = accountId,
@@ -108,7 +160,8 @@ class PaperTradingRepositoryTest {
 
     @Test fun brokerStateSurvivesRepositoryRecreationAndCannotCrossPortfolio() = runBlocking {
         paper.saveBrokerState(portfolioId, accountId, 1, "opaque-state-v1", now)
-        val restored = PaperTradingRepository(db.portfolioDao()).restoreBrokerState(portfolioId, accountId)
+        val restored = PaperTradingRepository(db.portfolioDao(), db.preTradeDecisionDao())
+            .restoreBrokerState(portfolioId, accountId)
         assertEquals("opaque-state-v1", restored?.statePayload)
         assertEquals(1, restored?.schemaVersion)
         try {

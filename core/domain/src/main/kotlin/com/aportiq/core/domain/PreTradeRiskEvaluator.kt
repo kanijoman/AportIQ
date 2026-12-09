@@ -66,7 +66,9 @@ enum class PreTradeRejectionReason {
     INVALID_ASSET_CLASS_CLASSIFICATION,
     INVALID_ASSET_CLASS_EXPOSURE_DATA,
     /** Set by the caller, not the evaluator: no daily snapshot before the current day to measure losses (#292). */
-    RISK_HISTORY_MISSING
+    RISK_HISTORY_MISSING,
+    /** Set by the caller: no single active risk profile applies to the proposal (#294). */
+    RISK_PROFILE_MISSING
 }
 
 /** Hard global percentage limit for projected exposure grouped by listing quote currency. */

@@ -8,6 +8,7 @@ import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PaperTradingRepository
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.PreTradeDecisionRepository
 import com.aportiq.core.data.InstrumentEntity
 import com.aportiq.core.domain.BrokerOrderRequest
 import com.aportiq.core.domain.BrokerOrderSide
@@ -17,6 +18,9 @@ import com.aportiq.core.domain.BrokerTimeInForce
 import com.aportiq.core.domain.PaperBroker
 import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.domain.PaperMarketQuote
+import com.aportiq.core.domain.PreTradeDecisionRecord
+import com.aportiq.core.domain.PreTradeDecisionStatus
+import com.aportiq.core.domain.ProposalOrigin
 import java.math.BigDecimal
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -86,7 +90,7 @@ class PaperTradingRuntimeIntegrationTest {
                 accountAttribution = "ACCOUNT"
             )
         )
-        paperRepository = PaperTradingRepository(database.portfolioDao())
+        paperRepository = PaperTradingRepository(database.portfolioDao(), database.preTradeDecisionDao())
         marketData = MutablePaperMarketDataSource().apply {
             update(listingId, quote())
         }
@@ -142,6 +146,16 @@ class PaperTradingRuntimeIntegrationTest {
             requestPayload = PaperBrokerStateCodec.encodeRequestPayload(request),
             nowEpochMillis = now,
             proposalId = "proposal-$clientOrderId"
+        )
+        // The pre-trade gate (#294) already approved this exact payload.
+        PreTradeDecisionRepository(database.preTradeDecisionDao()).record(
+            PreTradeDecisionRecord(
+                proposalId = proposal.id,
+                proposalPayloadDigest = PreTradeDecisionRecord.payloadDigest(proposal.requestPayload),
+                origin = ProposalOrigin.MANUAL, status = PreTradeDecisionStatus.APPROVED, reasons = emptyList(),
+                profileId = "portfolio-$portfolioId", profileVersion = 1, policyVersion = "test",
+                evaluatedAtEpochMillis = now
+            )
         )
         paperRepository.approveProposal(
             proposalId = proposal.id,

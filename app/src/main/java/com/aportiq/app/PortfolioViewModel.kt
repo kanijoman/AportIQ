@@ -159,7 +159,8 @@ data class RegisterListingRequest(
 class PortfolioViewModel(application: Application) : AndroidViewModel(application) {
     private val portfolioDatabase = PortfolioDatabase.get(application)
     private val repository = PortfolioRepository(portfolioDatabase.portfolioDao())
-    private val paperTradingRepository = PaperTradingRepository(portfolioDatabase.portfolioDao())
+    private val paperTradingRepository =
+        PaperTradingRepository(portfolioDatabase.portfolioDao(), portfolioDatabase.preTradeDecisionDao())
     private val riskProfileRepository = RiskProfileRepository(portfolioDatabase.riskProfileDao())
     private val killSwitchRepository = KillSwitchRepository(portfolioDatabase.killSwitchDao())
     private val snapshotDao = portfolioDatabase.portfolioValuationSnapshotDao()

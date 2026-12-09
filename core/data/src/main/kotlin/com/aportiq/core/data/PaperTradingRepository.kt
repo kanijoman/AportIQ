@@ -8,14 +8,19 @@ import com.aportiq.core.domain.BrokerOrder
 import com.aportiq.core.domain.ExecutionAuditEvent
 import com.aportiq.core.domain.ExecutionAuditEventType
 import com.aportiq.core.domain.ExecutionAuditOutcome
+import com.aportiq.core.domain.PreTradeDecisionRecord
 import java.util.UUID
 
 /**
  * Durable boundary around paper-only orders. Submission itself remains in the
  * caller's explicitly injected BrokerPort; only a paper-capable implementation
- * may be used. Approval is persisted before any order can be recorded.
+ * may be used. Approval is persisted before any order can be recorded, and only
+ * when the latest pre-trade decision approves that exact payload (#294).
  */
-class PaperTradingRepository(private val dao: PortfolioDao) {
+class PaperTradingRepository(
+    private val dao: PortfolioDao,
+    private val decisions: PreTradeDecisionDao
+) {
     private val auditRepository = ExecutionAuditRepository(dao)
     suspend fun saveBrokerState(
         portfolioId: String,
@@ -83,6 +88,11 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         note: String? = null
     ): PaperOrderProposalEntity {
         require(approver.isNotBlank() && nowEpochMillis >= 0L) { "A named approver and valid timestamp are required" }
+        val pending = dao.getPaperProposal(proposalId) ?: throw IllegalArgumentException("Unknown proposal")
+        val digest = PreTradeDecisionRecord.payloadDigest(pending.requestPayload)
+        require(decisions.latestFor(proposalId)?.toDomain()?.authorizes(proposalId, digest, nowEpochMillis) == true) {
+            "The latest pre-trade decision does not approve this exact proposal payload"
+        }
         require(dao.decidePaperProposal(proposalId, "APPROVED", nowEpochMillis, approver.trim(), note) == 1) {
             "Proposal does not exist or has already been decided"
         }

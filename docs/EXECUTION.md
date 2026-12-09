@@ -29,7 +29,7 @@ Cómo se proponen, aprueban y ejecutan órdenes hoy (solo paper) y cuál es el s
 Código en `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`, `app/src/main/java/com/aportiq/app/PaperTradingSession.kt` y `core/data/src/main/kotlin/com/aportiq/core/data/PaperTradingRepository.kt`.
 
 - **Propuesta**: MARKET o LIMIT sobre el listing seleccionado, en su moneda de negociación, siempre GTC, con `clientOrderId` UUID. Se guarda como `PENDING` con el payload exacto de la orden; no envía nada.
-- **Aprobación**: exige propuesta `PENDING` y una cotización en caché del listing exacto. Marca `APPROVED` (aprobador fijo `local-user`) y envía en el mismo paso. Rechazar marca `REJECTED` y nunca ejecuta.
+- **Aprobación**: exige propuesta `PENDING`, una cotización en caché del listing exacto y que la **última decisión preoperación** de esa propuesta sea `APPROVED`, sobre el SHA-256 de su payload exacto y de hace como mucho 5 minutos (`PaperTradingRepository.approveProposal`, #294); sin ella no se aprueba ni se envía. Marca `APPROVED` (aprobador fijo `local-user`) y envía en el mismo paso. Rechazar marca `REJECTED` y nunca ejecuta.
 - **Envío** (`submitApprovedProposalToBroker`): exige `APPROVED`, payload idéntico al aprobado, cuenta/instrumento/listing/moneda coherentes y un broker con `paperTrading=true` y `liveTrading=false`. Consulta antes por `clientOrderId` y reutiliza la orden si ya existe.
 - **Persistencia**: si el broker acepta, se guarda primero el snapshot del simulador y después la orden y sus fills; cada fill se escribe junto con su evento de ledger (`paper-fill-<executionId>`, `PaperExecutionLedgerMapper`) en una misma transacción Room.
 - Si el simulador rechaza, la propuesta queda `APPROVED` y puede reintentarse mientras no tenga orden persistida.
