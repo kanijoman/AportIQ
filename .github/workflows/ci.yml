@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:     # a manual run also measures and checks the coverage, as on main
+
+# A newer push to a pull request cancels the run of the previous commit; a run of main is never cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # The check the ruleset of main requires. A documentation-only pull request skips Gradle and still reports, running the checks that
+  # read the documentation (scripts/red_proof.py --scope decides).
+  android:
+    name: Android (tests + detekt + lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      WITH_COVERAGE: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0        # git diff base...HEAD needs the history of the branch
+
+      - name: Is the pull request documentation only?
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python3 scripts/red_proof.py --scope --base "origin/${{ github.base_ref }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Script tests and documentation consistency
+        run: |
+          python3 -m unittest discover -s scripts/tests
+          python3 scripts/docs_consistency.py
+
+      - name: Provider PoC harness
+        if: steps.scope.outputs.docs_only != 'true'
+        run: |
+          python3 -m py_compile tools/data-provider-poc/poc.py
+          python3 -m unittest discover -s tools/data-provider-poc/tests
+
+      - uses: actions/setup-java@v6
+        if: steps.scope.outputs.docs_only != 'true'
+        with:
+          distribution: temurin
+          java-version: "21"    # Robolectric with SDK 36 needs Java 21; the bytecode target stays 17
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.scope.outputs.docs_only != 'true'
+        with:
+          cache-provider: basic
+      - uses: android-actions/setup-android@v4
+        if: steps.scope.outputs.docs_only != 'true'
+        with:
+          packages: platform-tools
+      - name: Install Android SDK
+        if: steps.scope.outputs.docs_only != 'true'
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: detekt, unit tests, lint and debug build
+        if: steps.scope.outputs.docs_only != 'true'
+        run: >-
+          ./gradlew --continue detekt
+          :core:domain:test :core:data:testDebugUnitTest :app:testDebugUnitTest
+          :app:lintDebug :core:data:lintDebug :app:assembleDebug
+
+      - name: Coverage (main and manual runs)
+        if: steps.scope.outputs.docs_only != 'true' && env.WITH_COVERAGE == 'true'
+        run: |
+          ./gradlew koverXmlReportUnit koverVerifyUnit
+          echo "## Cobertura" >> "$GITHUB_STEP_SUMMARY"
+          ./gradlew -q koverLogUnit >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test, lint and detekt reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-${{ github.run_number }}
+          path: |
+            **/build/reports/
+            **/build/test-results/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload Room schemas
+        if: steps.scope.outputs.docs_only != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: room-schemas-${{ github.run_number }}
+          path: core/data/schemas/
+          if-no-files-found: error
+          retention-days: 30
+
+  # Informative (never required): the new tests of the pull request must fail on main (CLAUDE.md, «TDD»).
+  red-proof:
+    name: Prueba de rojo (informativa)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Is the pull request documentation only?
+        id: scope
+        run: python3 scripts/red_proof.py --scope --base "origin/${{ github.base_ref }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v6
+        if: steps.scope.outputs.docs_only != 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+        if: steps.scope.outputs.docs_only != 'true'
+        with:
+          cache-provider: basic
+      - uses: android-actions/setup-android@v4
+        if: steps.scope.outputs.docs_only != 'true'
+        with:
+          packages: platform-tools
+      - name: Install Android SDK
+        if: steps.scope.outputs.docs_only != 'true'
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Red proof against the base
+        run: python3 scripts/red_proof.py --base "origin/${{ github.base_ref }}"
+
+  # Informative: files over the size thresholds and how the pull request moves them (CLAUDE.md, «Calidad»).
+  size-report:
+    name: Tamaño de ficheros (informativo)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/size_report.py --base "origin/${{ github.base_ref }}"

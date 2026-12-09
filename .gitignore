@@ -7,16 +7,36 @@
 *.p12
 *.pfx
 *.keystore
+*.jks
 secrets/
+local.properties
 
-# Local financial data (never commit account statements or balances)
+# Local financial data (never commit account statements, balances or positions: CLAUDE.md, rule 9).
+# CSV stays ignored except synthetic test fixtures and the public universe list of the provider PoC.
 private-data/
 portfolio-exports/
 statements/
 *.csv
+!**/src/test/resources/**/*.csv
+!tools/data-provider-poc/universe.csv
 *.parquet
 *.sqlite
 *.db
+
+# Gradle / Android / Kotlin
+.gradle/
+build/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# IDEs
+.idea/
+*.iml
+.vscode/
 
 # Python
 __pycache__/
@@ -24,9 +44,6 @@ __pycache__/
 .venv/
 venv/
 
-# Frontend
-node_modules/
-dist/
-coverage/
+# OS
 .DS_Store
 Thumbs.db

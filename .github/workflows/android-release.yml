@@ -17,7 +17,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      VERSION_CODE: ${{ github.run_number }}
       VERSION_NAME: 0.1.${{ github.run_number }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -27,7 +26,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"    # Robolectric with SDK 36 needs Java 21; the bytecode target stays 17
       - uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
@@ -36,6 +35,8 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Version code from the UTC build time (unique across nightly and release)
+        run: echo "VERSION_CODE=$(date -u +%y%j%H%M)" >> "$GITHUB_ENV"
       - name: Prepare optional release signing key
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -47,7 +48,7 @@ jobs:
             echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           fi
       - name: Run tests and build release Android App Bundle
-        run: ./gradlew test :app:assembleDebug :app:bundleRelease
+        run: ./gradlew :core:domain:test :core:data:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:bundleRelease
       - name: Upload release Android App Bundle
         uses: actions/upload-artifact@v7
         with:
@@ -59,6 +60,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: room-schema
+          name: room-schemas-${{ github.run_number }}
           path: core/data/schemas/
           if-no-files-found: warn
