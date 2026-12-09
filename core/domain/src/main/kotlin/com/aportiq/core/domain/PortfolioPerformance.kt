@@ -191,6 +191,23 @@ object PortfolioPerformanceCalculator {
         val rateType: FxRateType
     )
 
+    /** Units of [toCurrency] per unit of [fromCurrency], selected exactly as a valuation would (#288). */
+    fun valuationRate(
+        fromCurrency: String,
+        toCurrency: String,
+        atEpochMillis: Long,
+        maxDataAgeMillis: Long,
+        fxObservations: List<FxObservation>,
+        fxSelectionPolicy: FxRateSelectionPolicy = FxRateSelectionPolicy.DEFAULT
+    ): BigDecimal = if (fromCurrency == toCurrency) {
+        BigDecimal.ONE
+    } else {
+        convertCurrency(
+            BigDecimal.ONE, fromCurrency, toCurrency, atEpochMillis, maxDataAgeMillis,
+            fxObservations, fxSelectionPolicy, FxConversionPurpose.VALUATION
+        ).value
+    }
+
     fun calculate(
         events: List<LedgerEvent>,
         marketPrices: List<MarketPriceObservation>,

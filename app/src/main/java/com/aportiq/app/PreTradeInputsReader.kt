@@ -1,0 +1,175 @@
+package com.aportiq.app
+
+import com.aportiq.core.data.FxObservationRepository
+import com.aportiq.core.data.MarketPriceObservationRepository
+import com.aportiq.core.data.PaperOrderProposalEntity
+import com.aportiq.core.data.PaperTradingRepository
+import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.PortfolioValuationSnapshotDao
+import com.aportiq.core.data.toDomain
+import com.aportiq.core.domain.AverageDailyTradedValue
+import com.aportiq.core.domain.BrokerOrderRequest
+import com.aportiq.core.domain.BrokerOrderSide
+import com.aportiq.core.domain.BrokerOrderStatus
+import com.aportiq.core.domain.BrokerOrderType
+import com.aportiq.core.domain.FxObservation
+import com.aportiq.core.domain.LedgerEvent
+import com.aportiq.core.domain.LedgerProjector
+import com.aportiq.core.domain.PaperExecutionPolicy
+import com.aportiq.core.domain.PaperMarketQuote
+import com.aportiq.core.domain.PortfolioPerformanceCalculator
+import com.aportiq.core.domain.PortfolioPerformanceSnapshot
+import com.aportiq.core.domain.PreTradeAccountHoldings
+import com.aportiq.core.domain.PreTradeInputsUnavailable
+import com.aportiq.core.domain.PreTradeOrderInput
+import com.aportiq.core.domain.PreTradeQuote
+import com.aportiq.core.domain.PreTradeRejectionReason
+import com.aportiq.core.domain.PreTradeStateInputs
+import com.aportiq.core.domain.ProposedOrderSide
+import com.aportiq.core.domain.VerifiedAssetClassification
+import java.math.BigDecimal
+import kotlinx.coroutines.CancellationException
+
+/** What the gate needs besides the risk profile: the builder inputs and the proposed instrument's verified class. */
+data class PreTradeReading(
+    val stateInputs: PreTradeStateInputs,
+    val classification: VerifiedAssetClassification?
+)
+
+/**
+ * Reads the evaluator inputs for one paper proposal from Room and the paper quote (#288), point in time at the
+ * evaluation instant. A missing valuation or FX rate throws [PreTradeInputsUnavailable]; it never substitutes a value.
+ */
+class PreTradeInputsReader(
+    private val portfolios: PortfolioRepository,
+    private val paperTrading: PaperTradingRepository,
+    private val snapshots: PortfolioValuationSnapshotDao,
+    private val marketPrices: MarketPriceObservationRepository,
+    private val fxObservations: FxObservationRepository,
+    private val costs: PaperExecutionPolicy
+) {
+    private companion object {
+        const val MARKET_SOURCE = "EODHD"
+        const val DAY_MILLIS = 86_400_000L
+        /** Enough calendar days to hold the 20 sessions of the average daily traded value. */
+        const val TRADED_VALUE_LOOKBACK_MILLIS = 45 * DAY_MILLIS
+        val closedStatuses = setOf(
+            BrokerOrderStatus.FILLED, BrokerOrderStatus.CANCELLED, BrokerOrderStatus.REJECTED, BrokerOrderStatus.EXPIRED
+        ).map { it.name }.toSet()
+    }
+
+    @Suppress("LongParameterList") // Each argument is one independent input of the evaluation.
+    suspend fun read(
+        proposal: PaperOrderProposalEntity,
+        request: BrokerOrderRequest,
+        quote: PaperMarketQuote,
+        killSwitchActive: Boolean,
+        orderWindowMillis: Long,
+        atEpochMillis: Long
+    ): PreTradeReading {
+        val portfolio = requireNotNull(portfolios.portfolio(proposal.portfolioId)) { "Unknown portfolio" }
+        val events = portfolios.ledgerEvents(proposal.portfolioId).map { it.toDomain() }
+        val fx = fxObservations.observationsReceivedBy(atEpochMillis)
+        val valuation = valuation(events, portfolio.baseCurrency, fx, atEpochMillis)
+        val fxRate = unavailableAs(PreTradeRejectionReason.INVALID_MARKET_DATA) {
+            PortfolioPerformanceCalculator.valuationRate(
+                request.currency, portfolio.baseCurrency, atEpochMillis,
+                PortfolioRiskSnapshotCapture.MAX_DATA_AGE_MILLIS, fx
+            )
+        }
+        val classifications = (valuation.positionExposuresBase.map { it.instrumentId } + proposal.instrumentId)
+            .distinct()
+            .mapNotNull { portfolios.assetClassificationAsOf(it, atEpochMillis, atEpochMillis) }
+        val inputs = PreTradeStateInputs(
+            portfolioId = proposal.portfolioId,
+            order = orderInput(proposal, request, quote, fxRate),
+            costs = costs,
+            valuation = valuation,
+            holdings = holdings(events, proposal, request.currency),
+            assetClasses = classifications.associate { it.instrumentId to it.assetClass },
+            history = snapshots.getHistory(proposal.portfolioId).map { it.toDomain() },
+            quote = PreTradeQuote(quote.bidPrice, quote.askPrice, quote.observedAtEpochMillis, MARKET_SOURCE),
+            averageDailyTradedValue = AverageDailyTradedValue.calculate(
+                marketPrices.historyAsOf(
+                    MARKET_SOURCE, proposal.instrumentId, proposal.listingId, request.currency,
+                    atEpochMillis - TRADED_VALUE_LOOKBACK_MILLIS, atEpochMillis
+                ),
+                proposal.instrumentId, proposal.listingId, request.currency, atEpochMillis, fxRate
+            ),
+            duplicateOpenOrderExists = openOrderExists(proposal),
+            ordersInWindow = paperTrading.ordersForPortfolio(proposal.portfolioId)
+                .count { it.createdAtEpochMillis in (atEpochMillis - orderWindowMillis + 1)..atEpochMillis },
+            killSwitchActive = killSwitchActive,
+            marketOpen = quote.sessionOpen && atEpochMillis < quote.sessionClosesAtEpochMillis,
+            evaluatedAtEpochMillis = atEpochMillis
+        )
+        return PreTradeReading(inputs, classifications.firstOrNull { it.instrumentId == proposal.instrumentId })
+    }
+
+    private suspend fun valuation(
+        events: List<LedgerEvent>,
+        baseCurrency: String,
+        fx: List<FxObservation>,
+        atEpochMillis: Long
+    ): PortfolioPerformanceSnapshot = unavailableAs(PreTradeRejectionReason.INVALID_PORTFOLIO_VALUATION) {
+        PortfolioPerformanceCalculator.calculate(
+            events = events,
+            marketPrices = marketPrices.observationsAsOf(
+                MARKET_SOURCE, atEpochMillis, PortfolioRiskSnapshotCapture.MAX_DATA_AGE_MILLIS
+            ),
+            fxObservations = fx,
+            baseCurrency = baseCurrency,
+            valuationAtEpochMillis = atEpochMillis,
+            maxDataAgeMillis = PortfolioRiskSnapshotCapture.MAX_DATA_AGE_MILLIS
+        )
+    }
+
+    /** Market orders are priced at the side they would execute against: the ask to buy, the bid to sell. */
+    private fun orderInput(
+        proposal: PaperOrderProposalEntity,
+        request: BrokerOrderRequest,
+        quote: PaperMarketQuote,
+        fxRate: BigDecimal
+    ) = PreTradeOrderInput(
+        proposalId = proposal.id,
+        instrumentId = proposal.instrumentId,
+        listingId = proposal.listingId,
+        side = if (request.side == BrokerOrderSide.BUY) ProposedOrderSide.BUY else ProposedOrderSide.SELL,
+        quantity = request.quantity,
+        price = when {
+            request.orderType == BrokerOrderType.LIMIT -> requireNotNull(request.limitPrice)
+            request.side == BrokerOrderSide.BUY -> quote.askPrice
+            else -> quote.bidPrice
+        },
+        currency = request.currency,
+        fxRateToBaseCurrency = fxRate
+    )
+
+    /** Cash and units of the proposal's own paper account, from its ledger. */
+    private fun holdings(events: List<LedgerEvent>, proposal: PaperOrderProposalEntity, currency: String) =
+        LedgerProjector.projectDetailed(events).accounts[proposal.brokerAccountId].let { account ->
+            PreTradeAccountHoldings(
+                cashInOrderCurrency = account?.cashByCurrency?.get(currency) ?: BigDecimal.ZERO,
+                instrumentQuantity = account?.positions?.values
+                    ?.filter { it.instrumentId == proposal.instrumentId }
+                    ?.fold(BigDecimal.ZERO) { sum, position -> sum.add(position.quantity) } ?: BigDecimal.ZERO
+            )
+        }
+
+    /** Any order of the same listing still open (or of unknown status) counts as a duplicate. */
+    private suspend fun openOrderExists(proposal: PaperOrderProposalEntity): Boolean {
+        val listingByProposal = paperTrading.proposalsForPortfolio(proposal.portfolioId)
+            .associate { it.id to it.listingId }
+        return paperTrading.ordersForPortfolio(proposal.portfolioId).any { order ->
+            listingByProposal[order.proposalId] == proposal.listingId && order.status !in closedStatuses
+        }
+    }
+
+    private suspend fun <T> unavailableAs(reason: PreTradeRejectionReason, block: suspend () -> T): T = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: IllegalArgumentException) {
+        throw PreTradeInputsUnavailable(reason, failure.message.orEmpty(), failure)
+    }
+}

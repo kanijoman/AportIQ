@@ -14,7 +14,10 @@ import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.FxObservationDatabase
+import com.aportiq.core.data.FxObservationRepository
 import com.aportiq.core.data.KillSwitchRepository
+import com.aportiq.core.data.PreTradeDecisionRepository
 import com.aportiq.core.data.RiskProfileRepository
 import com.aportiq.core.data.PaperTradingRepository
 import com.aportiq.core.data.PaperOrderProposalEntity
@@ -59,6 +62,7 @@ import com.aportiq.core.domain.ProviderInstrumentMapping
 import com.aportiq.core.domain.ProviderMappingStatus
 import com.aportiq.core.domain.Listing
 import com.aportiq.core.domain.ListingStatus
+import com.aportiq.core.domain.PreTradeDecisionStatus
 import java.math.BigDecimal
 import java.util.UUID
 import java.time.LocalDate
@@ -190,6 +194,20 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             override suspend fun appendTransfer(outgoing: LedgerEventEntity, incoming: LedgerEventEntity) =
                 repository.appendTransfer(outgoing, incoming)
         }
+    )
+
+    private val riskGate = PaperProposalRiskGate(
+        reader = PreTradeInputsReader(
+            portfolios = repository,
+            paperTrading = paperTradingRepository,
+            snapshots = snapshotDao,
+            marketPrices = marketPriceRepository,
+            fxObservations = FxObservationRepository(FxObservationDatabase.get(application).fxObservationDao()),
+            costs = paperExecutionPolicy
+        ),
+        riskProfiles = riskProfileRepository,
+        killSwitch = killSwitchRepository,
+        decisions = PreTradeDecisionRepository(portfolioDatabase.preTradeDecisionDao())
     )
 
     private val mutableCommandState = MutableStateFlow(PortfolioCommandState())
@@ -324,11 +342,16 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val proposal = paperTradingRepository.proposalsForPortfolio(portfolio.id).single { it.id == proposalId }
                 require(proposal.status == "PENDING") { "La propuesta ya fue decidida" }
+                // #288: the risk gate decides first; only its recorded approval lets the human approval through.
+                val quote = paperMarketDataSource.quoteForListing(proposal.instrumentId, proposal.listingId)
+                val decision = riskGate.evaluate(proposal, quote)
+                if (decision.status != PreTradeDecisionStatus.APPROVED) {
+                    refreshPaperTrading(portfolio.id)
+                    publishMessage(PreTradeDecisionText.describe(decision))
+                    return@launch
+                }
                 val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
                 val listing = repository.listingsForInstrument(proposal.instrumentId).single { it.id == proposal.listingId }
-                require(paperMarketDataSource.quoteForListing(proposal.instrumentId, proposal.listingId) != null) {
-                    "Actualiza primero la cotización del listing exacto antes de aprobar y ejecutar"
-                }
                 val session = paperTradingRuntime.sessionFor(portfolio.id, proposal.brokerAccountId, listing.tradingCurrency)
                 paperTradingRepository.approveProposal(
                     proposalId = proposalId,

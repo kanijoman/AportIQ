@@ -98,5 +98,5 @@ Planificado para acompañar cada propuesta generada por una estrategia aprobada:
 
 ## Límites conocidos
 
-- `StrategySignalValidator` solo se usa dentro de `PreTradeRiskEvaluator`, y ese evaluador no está conectado al flujo de órdenes (#201).
+- `StrategySignalValidator` solo se usa dentro de `PreTradeRiskEvaluator`; el evaluador ya filtra las propuestas paper (#288), pero todas son `MANUAL`: ninguna estrategia genera señales todavía.
 - No existen generadores de señales, baselines, `:tools:backtest-cli` ni cálculo de DSR, bootstrap o SPA (#263–#269).

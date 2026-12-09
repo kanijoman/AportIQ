@@ -62,7 +62,11 @@ data class PreTradeInputs(
 )
 
 /** An input the evaluation needs cannot be established; the caller records a rejection with [reason]. */
-class PreTradeInputsUnavailable(val reason: PreTradeRejectionReason, message: String) : IllegalStateException(message)
+class PreTradeInputsUnavailable(
+    val reason: PreTradeRejectionReason,
+    message: String,
+    cause: Throwable? = null
+) : IllegalStateException(message, cause)
 
 /**
  * Builds the evaluator inputs from real data (#292). It never fills a gap with a default: missing history throws
