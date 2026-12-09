@@ -72,7 +72,7 @@ Marco de backtesting reproducible y point-in-time (`:core:domain` + persistencia
 - `BacktestRunResult`: fills, intenciones no ejecutadas, caja final, costes totales, posiciones abiertas, P&L realizado y no realizado, valoraciones, equity final (caja + valor de mercado + dividendos por cobrar), P&L total frente a la caja inicial, efectos de acciones corporativas, base de universo, `survivorshipBiasRisk` y curva de equity.
 - Curva (`BacktestEquityPoint`, `core/domain/src/main/kotlin/com/aportiq/core/domain/BacktestRiskMetrics.kt`): punto inicial, uno por instante de barra tras aplicar acciones y fills, y punto final; cada punto reconcilia equity = caja + valor de mercado + dividendos por cobrar.
 - `BacktestEquityCurveSampler.sampleAt` (`core/domain/src/main/kotlin/com/aportiq/core/domain/BacktestEquityCurveSampler.kt`): muestrea en timestamps explícitos del caller con el último punto conocido; sin interpolar ni extrapolar más allá del último punto; antigüedad máxima de arrastre explícita; marca `carriedForward` y conserva `sourceTimestampEpochMillis`.
-- `BacktestRiskMetricsCalculator`: exige ≥ 2 puntos estrictamente cronológicos a intervalos iguales y `periodsPerYear` explícito; tasa libre de riesgo anual explícita (por defecto 0). Calcula retorno total y anualizado, volatilidad anualizada (desviación muestral), Sharpe, Sortino, máximo drawdown y su duración en periodos, y Calmar. Los ratios con denominador cero son `null`. La curva del motor es irregular: muestrearla antes de calcular.
+- `BacktestRiskMetricsCalculator`: exige ≥ 2 puntos estrictamente cronológicos a intervalos iguales y `periodsPerYear` explícito; tasa libre de riesgo anual explícita (por defecto 0). Calcula retorno total y anualizado, volatilidad anualizada (desviación muestral), Sharpe, Sortino, máximo drawdown y su duración en periodos (del pico a la recuperación, o al último punto si sigue por debajo; 0 si la curva nunca cae), y Calmar. Los ratios con denominador cero son `null`. La curva del motor es irregular: muestrearla antes de calcular.
 
 ## Walk-forward y benchmark
 
@@ -96,7 +96,6 @@ Marco de backtesting reproducible y point-in-time (`:core:domain` + persistencia
 
 ## Límites conocidos
 
-- La duración del drawdown vale 1 en una curva monótonamente creciente (#206).
 - Una intención inválida aborta toda la ejecución en lugar de rechazarse sola: venta mayor que la posición, caja negativa, FX ausente en el fill, intención fuera de la pertenencia PIT o costes que hacen el precio no positivo (#276).
 - Los puntos intermedios de la curva se omiten en silencio cuando el precio o el FX están obsoletos o no hay precio posterior a la última acción corporativa; solo el cierre final es fail-closed, y el muestreo puede arrastrar el punto anterior y ocultar el hueco (#276).
 - El FX del fill no tiene límite de antigüedad (solo lo tienen valoración y acciones corporativas).

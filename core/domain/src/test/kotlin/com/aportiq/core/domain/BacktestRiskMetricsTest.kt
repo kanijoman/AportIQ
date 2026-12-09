@@ -39,6 +39,21 @@ class BacktestRiskMetricsTest {
         assertEquals(true, metrics.sortinoRatio != null)
     }
 
+    /** #206: every new peak counted as one period of drawdown, so a curve that never fell reported 1. */
+    @Test
+    fun curveThatNeverFallsHasNoDrawdownDurationRegression() {
+        val rising = listOf(point(1L, "100"), point(2L, "110"), point(3L, "121"))
+        assertEquals(0, BacktestRiskMetricsCalculator.calculate(rising, periodsPerYear = 2).maxDrawdownDurationPeriods)
+        val flat = listOf(point(1L, "100"), point(2L, "100"), point(3L, "100"))
+        assertEquals(0, BacktestRiskMetricsCalculator.calculate(flat, periodsPerYear = 2).maxDrawdownDurationPeriods)
+    }
+
+    @Test
+    fun drawdownStillOpenAtTheEndLastsFromThePeakToTheLastPoint() {
+        val curve = listOf(point(1L, "100"), point(2L, "120"), point(3L, "110"), point(4L, "105"))
+        assertEquals(2, BacktestRiskMetricsCalculator.calculate(curve, periodsPerYear = 3).maxDrawdownDurationPeriods)
+    }
+
     @Test
     fun returnsNullRiskRatiosWhenThereIsNoVolatilityOrNoDownside() {
         val curve = listOf(point(1L, "100"), point(2L, "110"), point(3L, "121"))
