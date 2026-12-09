@@ -452,7 +452,7 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                     overrideBulletinUrl = ""
                                     overrideDecreeUrl = ""
                                 },
-                                enabled = overrideExchange.length == 4 &&
+                                enabled = overrideExchange.matches(Regex("[A-Z0-9]{4}")) &&
                                     overrideSessionDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) &&
                                     overrideAnnouncedAt.endsWith("Z") &&
                                     overrideBulletinUrl.startsWith("https://") &&

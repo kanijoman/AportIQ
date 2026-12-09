@@ -316,19 +316,12 @@ object PortfolioPerformanceCalculator {
         projection.consolidated.positions.values
             .sortedWith(compareBy({ it.instrumentId }, { it.listingId ?: "" }))
             .forEach { position ->
-            // As PortfolioMarketValuationCalculator: RAW only; newest session, then latest revision received.
-            val price = marketPrices.asSequence()
-                .filter {
-                    it.basis == MarketPriceBasis.RAW &&
-                        it.instrumentId == position.instrumentId &&
-                        it.listingId == position.listingId &&
-                        it.currency == position.currency &&
-                        it.observedAtEpochMillis <= valuationAtEpochMillis &&
-                        it.receivedAtEpochMillis <= valuationAtEpochMillis
-                }
-                .maxWithOrNull(
-                    compareBy<MarketPriceObservation> { it.observedAtEpochMillis }.thenBy { it.receivedAtEpochMillis }
-                )
+            val held = marketPrices.asSequence().filter {
+                it.instrumentId == position.instrumentId &&
+                    it.listingId == position.listingId &&
+                    it.currency == position.currency
+            }
+            val price = MarketPriceSelection.latestRaw(held, valuationAtEpochMillis)
                 ?: throw LedgerException("Missing RAW market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} at valuation time")
             if (valuationAtEpochMillis - price.observedAtEpochMillis > maxDataAgeMillis) {
                 throw LedgerException("Market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} is stale")
@@ -534,18 +527,16 @@ object PortfolioMarketValuationCalculator {
         require(maxAgeMillis >= 0L) { "Maximum market price age cannot be negative" }
 
         val eligible = observations.filter { observation ->
-            observation.basis == MarketPriceBasis.RAW &&
-                observation.listingId != null &&
+            observation.listingId != null &&
                 observation.instrumentId.isNotBlank() &&
                 observation.currency.matches(Regex("[A-Z]{3}")) &&
                 observation.price.signum() > 0 &&
-                observation.observedAtEpochMillis in (asOfEpochMillis - maxAgeMillis).coerceAtLeast(0L)..asOfEpochMillis &&
-                observation.receivedAtEpochMillis in observation.observedAtEpochMillis..asOfEpochMillis
+                observation.observedAtEpochMillis >= (asOfEpochMillis - maxAgeMillis).coerceAtLeast(0L) &&
+                observation.receivedAtEpochMillis >= observation.observedAtEpochMillis
         }.groupBy { Triple(it.instrumentId, it.listingId, it.currency) }
-            .mapValues { (_, revisions) ->
-                revisions.maxWith(compareBy<MarketPriceObservation> { it.observedAtEpochMillis }
-                    .thenBy { it.receivedAtEpochMillis })
-            }
+            .mapNotNull { (key, prices) ->
+                MarketPriceSelection.latestRaw(prices.asSequence(), asOfEpochMillis)?.let { key to it }
+            }.toMap()
 
         val cashByCurrency = snapshot.cashByCurrency.toMutableMap()
         val marketValueByCurrency = mutableMapOf<String, BigDecimal>()

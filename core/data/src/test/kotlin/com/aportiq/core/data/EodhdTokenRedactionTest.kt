@@ -4,6 +4,7 @@ import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -32,28 +33,38 @@ class EodhdTokenRedactionTest {
 
     @Test fun marketPriceProviderNeverExposesTheTokenRegression() = runBlocking {
         for (get in listOf(leakingGet, leakingTransport)) {
-            val provider = EodhdMarketPriceProvider(apiToken = token, httpGet = get, nowEpochMillis = { 0L })
-            assertNoToken(runCatching { provider.fetch(marketRequest()) }.exceptionOrNull())
+            val calls = Calls(get)
+            val provider = EodhdMarketPriceProvider(apiToken = token, httpGet = calls::get, nowEpochMillis = { 0L })
+            assertTransportFailureWithoutToken(calls, "EODHD EOD history request failed") {
+                provider.fetch(marketRequest())
+            }
         }
     }
 
     @Test fun paperQuoteProviderNeverExposesTheTokenRegression() = runBlocking {
         for (get in listOf(leakingGet, leakingTransport)) {
             val now = Instant.parse("2026-12-08T15:00:00Z").toEpochMilli()
+            val calls = Calls(get)
             val provider = EodhdPaperQuoteProvider(
-                apiToken = token, httpGet = get, nowEpochMillis = { now },
+                apiToken = token, httpGet = calls::get, nowEpochMillis = { now },
                 sessionWindowLookup = { _, _ -> PaperQuoteSessionWindow(now - 1_000L, now + 1_000L) },
                 maxQuoteAgeMillis = 60_000L
             )
-            assertNoToken(runCatching { provider.fetch(paperTarget) }.exceptionOrNull())
+            assertTransportFailureWithoutToken(calls, "EODHD delayed quote request failed") {
+                provider.fetch(paperTarget)
+            }
         }
     }
 
     @Test fun paperSessionCalendarNeverExposesTheTokenRegression() = runBlocking {
         for (get in listOf(leakingGet, leakingTransport)) {
-            val calendar = EodhdPaperSessionCalendar(token, httpGet = get, sessionOverrideLookup = { _, _ -> null })
+            val calls = Calls(get)
+            val calendar =
+                EodhdPaperSessionCalendar(token, httpGet = calls::get, sessionOverrideLookup = { _, _ -> null })
             val date = LocalDate.parse("2026-12-08")
-            assertNoToken(runCatching { calendar.sessionWindow(paperTarget, date) }.exceptionOrNull())
+            assertTransportFailureWithoutToken(calls, "EODHD paper session calendar request failed") {
+                calendar.sessionWindow(paperTarget, date)
+            }
         }
     }
 
@@ -66,9 +77,29 @@ class EodhdTokenRedactionTest {
         assertNoToken(sanitized)
     }
 
+    /** Counts the requests, so a test cannot pass because validation failed before any transport call. */
+    private class Calls(private val delegate: suspend (String) -> String) {
+        var count = 0
+        suspend fun get(url: String): String {
+            count++
+            return delegate(url)
+        }
+    }
+
+    private suspend fun assertTransportFailureWithoutToken(
+        calls: Calls,
+        expectedMessage: String,
+        call: suspend () -> Unit
+    ) {
+        val failure = runCatching { call() }.exceptionOrNull()
+        assertTrue("the transport was never called", calls.count > 0)
+        assertTrue("unexpected failure: $failure", failure is MarketPriceProviderException)
+        assertEquals(expectedMessage, failure?.message)
+        assertNoToken(failure)
+    }
+
     private fun assertNoToken(failure: Throwable?) {
         assertNotNull(failure)
-        assertTrue(failure is MarketPriceProviderException || failure is IOException)
         generateSequence(failure) { it.cause }.forEach {
             assertFalse("${it.javaClass.simpleName} exposes the token: $it", it.toString().contains(token))
         }

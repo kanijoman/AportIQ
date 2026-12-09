@@ -21,7 +21,8 @@ class MarketSessionOverrideTest {
 
     @Test fun rejectsProviderExchangeCodesThatAreNotMicsRegression() {
         for (code in listOf("US", "LSE", "XNYSE", "xnys")) {
-            assertThrows(code, IllegalArgumentException::class.java) { override(code) }
+            val failure = assertThrows(code, IllegalArgumentException::class.java) { override(code) }
+            assertEquals("Market session override must name the market MIC", failure.message)
         }
     }
 }
