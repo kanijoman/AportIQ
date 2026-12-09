@@ -5,6 +5,7 @@ Perfiles de riesgo, evaluación preoperación, clasificación de activos y polí
 ## Mapa del documento
 - Principios -> capa de riesgo independiente, precedencia y qué no puede hacer una estrategia
 - Perfiles de riesgo -> `RiskGuardrails`, `RiskProfile`, validación, resolución y snapshot inmutable
+- Entradas desde datos reales -> `PreTradeStateBuilder`: coste, pérdida estimada, exposición proyectada, pérdida del día y drawdown
 - Evaluación preoperación -> `PreTradeRiskEvaluator`: contrato de entrada, guardas y motivos de rechazo
 - Clasificación de activos -> taxonomía `aportiq-1`, procedencia verificada y bitemporalidad
 - Fail-closed -> qué bloquea y qué no
@@ -45,6 +46,13 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/RiskProfile.kt`, `
 - Límites efectivos: el evaluador usa los valores del perfil (ya validados ≤ global); para frescura y desviación de precio aplica explícitamente el mínimo perfil/global.
 - Persistencia (`core/data/src/main/kotlin/com/aportiq/core/data/RiskProfileStore.kt`, tabla `risk_profiles`, #286): cada guardado es una versión nueva e inmutable (PK perfil + versión, asignada dentro de la transacción); un perfil `ACTIVE` se valida contra la política global antes de guardarse. `RiskProfileRepository.snapshotFor` resuelve con la **última** versión de cada perfil y solo si es `ACTIVE`: una última versión desactivada bloquea en vez de volver a una activa anterior; sin perfil activo no hay snapshot y no se aprueba nada (fail closed).
 - Formulario (`app/src/main/java/com/aportiq/app/RiskProfileForm.kt` y `RiskProfileSection.kt`): perfil de cartera (`portfolio-<id>`, sin estrategia) en porcentajes, días y órdenes por día; cada campo se comprueba contra su techo global con un mensaje en español; la ventana de órdenes es la global (un día) y no se edita. Sin perfil guardado, el formulario parte de los techos, pero nada se guarda hasta pulsar «Guardar».
+
+## Entradas desde datos reales
+Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PreTradeStateBuilder.kt` (#292). Construye `ProposedOrder`, `PreTradePortfolioState` y `MarketQualitySnapshot` sin rellenar huecos con valores por defecto.
+- Orden: valor = cantidad × precio × FX (precio límite, o ask para comprar y bid para vender en una orden de mercado). Costes = comisión fija + proporcional + slippage de la política paper, en moneda base y redondeados hacia arriba. Pérdida estimada: compra = 10 % del valor + costes (`manualOrderAdverseMovePct`, DECISIONS); venta = costes.
+- Estado: patrimonio de la valoración point-in-time; efectivo y unidades **de la cuenta paper** (su ledger), el efectivo redondeado hacia abajo; exposición proyectada tras la orden por instrumento, cartera, divisa de cotización y las 8 clases (sin clase verificada de alguna posición o del instrumento propuesto, el desglose queda ausente y el evaluador rechaza); `valuationAsOf` = precio o FX más antiguo usado.
+- Pérdida del día = referencia (último snapshot diario anterior al día UTC de la evaluación) + flujos externos desde entonces − patrimonio actual, mínimo 0. Drawdown actual = caída del índice de patrimonio ajustado por flujos desde su máximo (depositar no es ganar ni retirar es perder). Sin snapshot anterior al día → `PreTradeInputsUnavailable(RISK_HISTORY_MISSING)` y no hay evaluación (fail closed).
+- Calidad de mercado: precio de referencia = medio de la cotización; spread en pb sobre el medio (cotización cruzada → ausente); valor medio diario negociado de #291; instante = el más antiguo de cotización y última sesión.
 
 ## Evaluación preoperación
 Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PreTradeRiskEvaluator.kt` (contrato y decisión) y `core/domain/src/main/kotlin/com/aportiq/core/domain/PreTradeRiskRules.kt` (guardas, un objeto por concern: señal, entradas, calidad de mercado, precio, exposición y límites, aplicados en ese orden). Pura y determinista; acumula **todos** los motivos (`PreTradeRejectionReason`), en un orden estable que fija un test de caracterización, y devuelve `APPROVED` solo si no hay ninguno.

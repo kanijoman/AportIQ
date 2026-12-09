@@ -26,6 +26,12 @@ object AportIqRiskPolicy {
         orderWindowMillis = DAY_MILLIS
     )
 
+    /**
+     * Estimated loss of a buy without a stop: this fraction of its value plus costs (DECISIONS, #292). With the 2 %
+     * risk-per-trade ceiling, a buy can reach 20 % of equity; a sell that reduces a position only risks its costs.
+     */
+    val manualOrderAdverseMovePct = BigDecimal("0.10")
+
     val quoteCurrencyExposure = ExposureGuardrails(maxQuoteCurrencyExposurePct = BigDecimal("0.80"))
 
     val marketQuality = MarketQualityGuardrails(

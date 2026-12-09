@@ -64,7 +64,9 @@ enum class PreTradeRejectionReason {
     ASSET_CLASS_EXPOSURE_DATA_MISSING,
     ASSET_CLASS_EXPOSURE_LIMIT_EXCEEDED,
     INVALID_ASSET_CLASS_CLASSIFICATION,
-    INVALID_ASSET_CLASS_EXPOSURE_DATA
+    INVALID_ASSET_CLASS_EXPOSURE_DATA,
+    /** Set by the caller, not the evaluator: no daily snapshot before the current day to measure losses (#292). */
+    RISK_HISTORY_MISSING
 }
 
 /** Hard global percentage limit for projected exposure grouped by listing quote currency. */
