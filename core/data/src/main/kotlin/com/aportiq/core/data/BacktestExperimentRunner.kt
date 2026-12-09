@@ -7,8 +7,10 @@ import com.aportiq.core.domain.BacktestRunRequest
 import com.aportiq.core.domain.BacktestRunResult
 
 /**
- * Publishes a content-sealed dataset before running it, then persists the typed
- * engine result against the exact dataset fingerprint used for the run.
+ * Publishes an already sealed dataset before running it, then persists the typed
+ * engine result against the exact dataset fingerprint used for the run. Sealing is an
+ * explicit publication step of the caller ([BacktestDatasetIntegrity.seal]): the runner
+ * only verifies, so a dataset altered after sealing is rejected instead of re-sealed.
  */
 class BacktestExperimentRunner(
     private val datasetDao: BacktestDatasetDao,
@@ -24,10 +26,9 @@ class BacktestExperimentRunner(
     ): BacktestRunResult {
         require(strategyId.isNotBlank() && strategyVersion.isNotBlank())
         require(configurationFingerprint.isNotBlank() && createdAtEpochMillis >= 0L)
-        val sealed = BacktestDatasetIntegrity.seal(dataset)
-        BacktestDatasetIntegrity.verify(sealed)
-        val canonical = BacktestDatasetIntegrity.canonicalContent(sealed)
-        val manifest = sealed.manifest
+        BacktestDatasetIntegrity.verify(dataset)
+        val canonical = BacktestDatasetIntegrity.canonicalContent(dataset)
+        val manifest = dataset.manifest
         datasetDao.appendImmutable(
             BacktestDatasetEntity(
                 datasetId = manifest.datasetId,
@@ -41,7 +42,7 @@ class BacktestExperimentRunner(
                 capturedAtEpochMillis = manifest.capturedAtEpochMillis
             )
         )
-        val result = BacktestExecutionEngine.run(sealed, request)
+        val result = BacktestExecutionEngine.run(dataset, request)
         require(result.datasetFingerprint == manifest.contentFingerprint) {
             "Engine result is not linked to the persisted dataset version"
         }
