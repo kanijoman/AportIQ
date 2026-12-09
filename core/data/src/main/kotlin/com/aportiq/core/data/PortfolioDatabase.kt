@@ -963,7 +963,8 @@ abstract class PortfolioDatabase : RoomDatabase() {
     abstract fun portfolioDao(): PortfolioDao
     abstract fun portfolioValuationSnapshotDao(): PortfolioValuationSnapshotDao
     abstract fun backtestExperimentDao(): BacktestExperimentDao
-    abstract fun backtestDatasetDao(): BacktestDatasetDao\n    abstract fun backtestWalkForwardEvaluationDao(): BacktestWalkForwardEvaluationDao
+    abstract fun backtestDatasetDao(): BacktestDatasetDao
+    abstract fun backtestWalkForwardEvaluationDao(): BacktestWalkForwardEvaluationDao
 
     companion object {
         @Volatile private var INSTANCE: PortfolioDatabase? = null
