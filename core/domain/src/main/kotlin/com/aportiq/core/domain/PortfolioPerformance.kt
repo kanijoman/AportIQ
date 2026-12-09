@@ -316,21 +316,20 @@ object PortfolioPerformanceCalculator {
         projection.consolidated.positions.values
             .sortedWith(compareBy({ it.instrumentId }, { it.listingId ?: "" }))
             .forEach { position ->
+            // As PortfolioMarketValuationCalculator: RAW only; newest session, then latest revision received.
             val price = marketPrices.asSequence()
                 .filter {
-                    it.instrumentId == position.instrumentId &&
+                    it.basis == MarketPriceBasis.RAW &&
+                        it.instrumentId == position.instrumentId &&
                         it.listingId == position.listingId &&
                         it.currency == position.currency &&
                         it.observedAtEpochMillis <= valuationAtEpochMillis &&
                         it.receivedAtEpochMillis <= valuationAtEpochMillis
                 }
-                .maxByOrNull { it.observedAtEpochMillis }
-                ?: throw LedgerException("Missing market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} at valuation time")
+                .maxWithOrNull(compareBy<MarketPriceObservation> { it.observedAtEpochMillis }.thenBy { it.receivedAtEpochMillis })
+                ?: throw LedgerException("Missing RAW market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} at valuation time")
             if (valuationAtEpochMillis - price.observedAtEpochMillis > maxDataAgeMillis) {
                 throw LedgerException("Market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} is stale")
-            }
-            if (price.basis != MarketPriceBasis.RAW) {
-                throw LedgerException("RAW market price required for held instrument ${position.instrumentId} listing ${position.listingId ?: "legacy"}")
             }
             usedPrices += price
             val marketValue = position.quantity.multiply(price.price)
@@ -418,8 +417,11 @@ object PortfolioPerformanceCalculator {
             require(it.price.signum() > 0) { "Market price must be positive" }
             require(it.source.isNotBlank()) { "Market price source is required" }
         }
-        val keys = observations.map { listOf(it.instrumentId, it.listingId, it.currency, it.observedAtEpochMillis) }
-        require(keys.size == keys.toSet().size) { "Duplicate market price observation at the same instrument/time" }
+        // Revisions and other bases of a session are legitimate; prices identical in every key are a conflict.
+        val keys = observations.map {
+            listOf(it.instrumentId, it.listingId, it.currency, it.observedAtEpochMillis, it.receivedAtEpochMillis, it.basis)
+        }
+        require(keys.size == keys.toSet().size) { "Conflicting market prices for the same instrument, session, revision and basis" }
     }
 
     private fun validateFxObservations(observations: List<FxObservation>) {

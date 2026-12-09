@@ -73,7 +73,7 @@ Código: `LedgerProjector.projectDetailed` en `core/domain/src/main/kotlin/com/a
 ## Valoración, P&L y FX
 Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioPerformance.kt` (`PortfolioPerformanceCalculator`, `FxRateSelectionPolicy`).
 - Se valora con el ledger cuyos eventos tienen fecha efectiva ≤ instante de valoración.
-- Precios: por instrumento, listing y moneda exactos, base `RAW`, observados y recibidos antes del instante y con antigüedad ≤ máximo; falta o precio obsoleto → la valoración falla.
+- Precios: por instrumento, listing y moneda exactos, base `RAW`, observados y recibidos antes del instante y con antigüedad ≤ máximo; gana la sesión más reciente y, dentro de ella, la última revisión recibida (misma regla en `PortfolioPerformanceCalculator` y `PortfolioMarketValuationCalculator`). Precios de otra base o revisiones de la misma sesión conviven; dos precios idénticos en instrumento, listing, moneda, ambos instantes y base son un conflicto y la valoración falla. Falta o precio obsoleto → la valoración falla.
 - Convención FX: 1 unidad de `baseCurrency` = `rate` unidades de `quoteCurrency`; se usan pares directos o inversos, nunca triangulación.
 - Selección FX determinista y versionada (`fx-selection-v1`): gana la observación más reciente; a igual instante, prioridad de tipo (valoración: `REFERENCE`, `MID`; transacción: `EXECUTION`, `REFERENCE`, `MID`), después prioridad de fuente, nombre de fuente, recepción más tardía y par directo.
 - Toda observación FX usada debe estar observada y recibida antes del instante de conversión y tener antigüedad ≤ máximo (7 días en los snapshots diarios).
@@ -98,5 +98,4 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioPerforman
 - No hay evento de cambio de divisa: comprar en USD exige efectivo USD aportado como `DEPOSIT` o transferido.
 - Sin política de redondeo por divisa (#210).
 - El FX de una operación debe haberse recibido antes de su fecha (`receivedAt ≤ instante del evento`) y no hay relleno de FX histórico: una operación en divisa anterior a la primera sincronización FX hace fallar la valoración y deja sin snapshots a la cartera (#208).
-- Un precio duplicado con la misma clave (instrumento, listing, moneda, instante) hace fallar toda la valoración (#215).
 - Las operaciones paper se escriben en el mismo ledger que las reales y entran en valoraciones e informes (#202).
