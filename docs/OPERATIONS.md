@@ -50,6 +50,7 @@ Cómo se prepara el entorno, se compila, se publica y se protege AportIQ (app An
 - Ningún workflow publica en Play Console ni tiene permisos de escritura (`contents: read`).
 - Si cambia el nombre del job requerido, actualizar el ruleset «Protect main» en el mismo PR.
 - Baselines (detekt, lint): solo se regeneran al reducir deuda, nunca para admitir un hallazgo nuevo.
+- Lint no ejecuta los avisos de versiones (`GradleDependency`, `NewerVersionAvailable`, `AndroidGradlePluginVersion`, `OldTargetApi`): dependen de lo publicado ese día y de los SDK de la máquina, y romperían el CI sin cambios; las versiones las gestionan Dependabot y la épica #255.
 
 ## Release y firma
 

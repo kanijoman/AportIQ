@@ -72,6 +72,8 @@ android {
         abortOnError = true
         warningsAsErrors = true
         checkDependencies = true
+        // Version checks depend on what is published that day (and on the SDKs of the machine): Dependabot and epic #255 own them.
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
     }
 }
 
