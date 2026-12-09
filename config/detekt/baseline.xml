@@ -40,7 +40,6 @@
     <ID>LargeClass:PortfolioPerformanceCalculatorTest.kt:PortfolioPerformanceCalculatorTest</ID>
     <ID>LargeClass:PortfolioRepositoryTest.kt:PortfolioRepositoryTest</ID>
     <ID>LargeClass:PortfolioViewModel.kt:PortfolioViewModel : AndroidViewModel</ID>
-    <ID>LargeClass:PreTradeRiskEvaluatorTest.kt:PreTradeRiskEvaluatorTest</ID>
     <ID>LongMethod:Accounting.kt:LedgerProjector$fun projectDetailed: PortfolioProjection</ID>
     <ID>LongMethod:Accounting.kt:LedgerProjector$private fun projectEffective: PortfolioSnapshot</ID>
     <ID>LongMethod:Accounting.kt:LedgerProjector$private fun validateAttribution</ID>
@@ -462,9 +461,6 @@
     <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val portfolioCash = projection.cashByCurrencyAtPortfolioLevel.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }</ID>
     <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val previousFlows = complete.getOrNull(index - 1)?.metadata?.externalFlowsBase ?: snapshot.metadata.externalFlowsBase</ID>
     <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val session = paperTradingRuntime.sessionFor(portfolio.id, proposal.brokerAccountId, listing.tradingCurrency)</ID>
-    <ID>MaxLineLength:PreTradeRiskEvaluatorTest.kt:PreTradeRiskEvaluatorTest$projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("-1")) }</ID>
-    <ID>MaxLineLength:PreTradeRiskEvaluatorTest.kt:PreTradeRiskEvaluatorTest$projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("6000")) }</ID>
-    <ID>MaxLineLength:PreTradeRiskEvaluatorTest.kt:PreTradeRiskEvaluatorTest$projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("6001")) }</ID>
     <ID>MaxLineLength:StrategySignal.kt:StrategyEvaluationContextValidator$if (!currencyPattern.matches(context.currency)) reject("Currency must be an uppercase ISO-style three-letter code")</ID>
     <ID>MaxLineLength:StrategySignal.kt:StrategySignalValidator$if (!currencyPattern.matches(signal.currency)) reject("Currency must be an uppercase ISO-style three-letter code")</ID>
     <ID>NestedBlockDepth:EodhdMarketPriceProvider.kt:EodhdMarketPriceProvider$override suspend fun fetch: List&lt;MarketPriceObservation&gt;</ID>

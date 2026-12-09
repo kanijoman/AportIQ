@@ -22,6 +22,7 @@ private inline fun passes(validation: () -> Unit): Boolean = try {
 
 /** One pre-trade evaluation in progress: its inputs, the limits derived from them and the reasons found, in order. */
 internal class PreTradeCheck(request: PreTradeEvaluationRequest) {
+    val origin = request.origin
     val signal = request.signal
     val snapshot = request.riskSnapshot
     val profile = snapshot.profile
@@ -62,24 +63,38 @@ internal object PreTradeRiskRules {
 
 /** The proposal comes from a valid, current signal of the same scope and side. */
 private object SignalGuards {
-    val rules: List<PreTradeRule> = listOf(this::evaluationTime, this::signalAndProfileValidity, this::signalScope)
+    val rules: List<PreTradeRule> = listOf(
+        this::evaluationTime, this::originAgreement, this::signalAndProfileValidity, this::signalScope
+    )
 
     private fun evaluationTime(c: PreTradeCheck) {
         val snapshotAt = c.snapshot.evaluatedAtEpochMillis
         c.rejectIf(c.now < 0L || snapshotAt < 0L || c.now < snapshotAt, Reason.INVALID_EVALUATION_TIME)
     }
 
+    /** A STRATEGY proposal brings its signal; a MANUAL one brings none and is judged under the portfolio profile. */
+    private fun originAgreement(c: PreTradeCheck) {
+        val consistent = when (c.origin) {
+            ProposalOrigin.STRATEGY -> c.signal != null
+            ProposalOrigin.MANUAL -> c.signal == null && c.profile.strategyId == null
+        }
+        c.rejectIf(!consistent, Reason.SIGNAL_ORIGIN_MISMATCH)
+    }
+
     private fun signalAndProfileValidity(c: PreTradeCheck) {
-        c.rejectIf(!passes { StrategySignalValidator.validate(c.signal) }, Reason.INVALID_SIGNAL)
+        val signal = c.signal
+        if (signal != null) {
+            c.rejectIf(!passes { StrategySignalValidator.validate(signal) }, Reason.INVALID_SIGNAL)
+        }
         c.rejectIf(
             !passes { RiskProfileValidator.validate(c.profile, c.snapshot.guardrails) },
             Reason.INVALID_RISK_PROFILE
         )
-        c.rejectIf(c.signal.generatedAtEpochMillis > c.now, Reason.INVALID_SIGNAL)
+        c.rejectIf(signal != null && signal.generatedAtEpochMillis > c.now, Reason.INVALID_SIGNAL)
     }
 
     private fun signalScope(c: PreTradeCheck) {
-        val signal = c.signal
+        val signal = c.signal ?: return
         c.rejectIf(c.now >= signal.validUntilEpochMillis, Reason.SIGNAL_EXPIRED)
         val otherStrategy = c.profile.strategyId != null && signal.strategyId != c.profile.strategyId
         val otherScope = signal.portfolioId != c.profile.portfolioId || signal.instrumentId != c.proposal.instrumentId
@@ -139,8 +154,10 @@ private object InputGuards {
             state.portfolioId.isNotBlank() && state.portfolioId != c.profile.portfolioId,
             Reason.PORTFOLIO_SCOPE_MISMATCH
         )
+        val signalCurrency = c.signal?.currency
         c.rejectIf(
-            c.profile.baseCurrency != state.baseCurrency || c.proposal.currency != c.signal.currency,
+            c.profile.baseCurrency != state.baseCurrency ||
+                (signalCurrency != null && c.proposal.currency != signalCurrency),
             Reason.CURRENCY_MISMATCH
         )
     }
@@ -234,14 +251,14 @@ private object PriceGuards {
 
     private fun freshness(c: PreTradeCheck) {
         c.rejectIf(c.isStale(c.state.latestMarketPriceObservedAtEpochMillis), Reason.STALE_MARKET_DATA)
-        c.rejectIf(c.isStale(c.signal.priceObservedAtEpochMillis), Reason.STALE_MARKET_DATA)
+        c.signal?.let { c.rejectIf(c.isStale(it.priceObservedAtEpochMillis), Reason.STALE_MARKET_DATA) }
         c.rejectIf(c.isStale(c.state.valuationAsOfEpochMillis), Reason.STALE_PORTFOLIO_VALUATION)
         c.rejectIf(c.isStale(c.snapshot.evaluatedAtEpochMillis), Reason.STALE_RISK_SNAPSHOT)
     }
 
     private fun priceDeviation(c: PreTradeCheck) {
         val latest = c.state.latestMarketPrice
-        val reference = c.signal.referencePrice
+        val reference = c.signal?.referencePrice ?: zero
         val limit = c.proposal.limitPrice
         c.rejectIf(
             latest > zero && reference > zero && exceedsDeviation(latest, reference, c.maxDeviationBps),

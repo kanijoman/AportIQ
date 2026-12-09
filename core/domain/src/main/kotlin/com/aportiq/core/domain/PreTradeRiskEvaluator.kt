@@ -6,9 +6,16 @@ enum class ProposedOrderSide { BUY, SELL }
 
 enum class PreTradeDecisionStatus { APPROVED, REJECTED }
 
+/**
+ * Who created the proposal, fixed by its creator (the UI or the strategy engine), never by whoever submits it.
+ * A STRATEGY proposal carries its signal; a MANUAL one has none and is held to every risk limit (DECISIONS, #287).
+ */
+enum class ProposalOrigin { MANUAL, STRATEGY }
+
 enum class PreTradeRejectionReason {
     INVALID_EVALUATION_TIME,
     INVALID_SIGNAL,
+    SIGNAL_ORIGIN_MISMATCH,
     INVALID_RISK_PROFILE,
     SIGNAL_EXPIRED,
     SIGNAL_SCOPE_MISMATCH,
@@ -141,7 +148,9 @@ data class PreTradePortfolioState(
 )
 
 data class PreTradeEvaluationRequest(
-    val signal: StrategySignal,
+    val origin: ProposalOrigin,
+    /** Required for STRATEGY, absent for MANUAL. */
+    val signal: StrategySignal?,
     val riskSnapshot: RiskProfileSnapshot,
     val proposal: ProposedOrder,
     val portfolioState: PreTradePortfolioState,
