@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kover)
 }
 
 val releaseSigningValues = listOf(
@@ -64,7 +65,20 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+
+    // Existing warnings live in lint-baseline.xml; new ones fail the build.
+    lint {
+        baseline = file("lint-baseline.xml")
+        abortOnError = true
+        warningsAsErrors = true
+        checkDependencies = true
+        // Version checks depend on what is published that day (and on the SDKs of the machine): Dependabot and epic #255 own them.
+        disable += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion", "OldTargetApi")
+    }
 }
+
+// Coverage of the debug unit tests only (release would run the same tests twice).
+kover { currentProject { createVariant("unit") { add("debug") } } }
 
 dependencies {
     implementation(project(":core:domain"))

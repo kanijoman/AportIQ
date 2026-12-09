@@ -1,33 +1,25 @@
+# Weekly dependency updates (docs/OPERATIONS.md, «Dependencias»). Security fixes arrive as separate PRs at any time; these are the routine
+# ones, grouped so the CI runs once per ecosystem and not once per package. Major versions are not proposed: they are migrated on purpose
+# (AGP 9, Gradle 9, Compose BOM, SDK 37 go together in epic #255). ``rebase-strategy: disabled``: a PR is not rebased every time main moves
+# (each rebase runs the whole CI again); ask for it with «@dependabot rebase» when it is going to be merged.
 version: 2
 updates:
-  # Gradle wrapper, build plugins and dependencies declared in Gradle
-  # scripts and the Version Catalog (gradle/libs.versions.toml).
-  - package-ecosystem: gradle
-    directory: /
-    schedule:
-      interval: weekly
-      day: monday
-      time: "08:00"
-      timezone: Europe/Madrid
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore(deps)"
-
-  # Pin and update GitHub Actions used by CI workflows.
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-      day: monday
-      time: "08:00"
-      timezone: Europe/Madrid
-    open-pull-requests-limit: 5
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule: { interval: "weekly", day: "monday", time: "08:00", timezone: "Europe/Madrid" }
+    open-pull-requests-limit: 2
+    rebase-strategy: "disabled"
+    commit-message: { prefix: "chore(deps)" }
     groups:
-      github-actions-minor-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
-    commit-message:
-      prefix: "chore(ci)"
+      gradle-minor-and-patch: { patterns: ["*"], update-types: ["minor", "patch"] }
+    ignore:
+      - { dependency-name: "*", update-types: ["version-update:semver-major"] }
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule: { interval: "weekly", day: "monday", time: "08:00", timezone: "Europe/Madrid" }
+    open-pull-requests-limit: 1
+    rebase-strategy: "disabled"
+    commit-message: { prefix: "chore(ci)" }
+    groups:
+      actions: { patterns: ["*"], update-types: ["minor", "patch"] }

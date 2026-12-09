@@ -1,0 +1,554 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:Accounting.kt:LedgerProjector$correctionOut.brokerAccountId != originalIn.brokerAccountId || correctionIn.brokerAccountId != originalOut.brokerAccountId || correctionOut.currency != originalOut.currency || correctionIn.currency != originalIn.currency || correctionOut.cashAmount.compareTo(originalIn.cashAmount.negate()) != 0 || correctionIn.cashAmount.compareTo(originalOut.cashAmount.negate()) != 0</ID>
+    <ID>ComplexCondition:Accounting.kt:LedgerProjector$reversal.type != original.type || reversal.currency != original.currency || reversal.cashAmount.compareTo(original.cashAmount) != 0 || reversal.instrumentId != original.instrumentId || reversal.quantity.compareTo(original.quantity) != 0 || reversal.unitPrice.compareTo(original.unitPrice) != 0 || reversal.fee.compareTo(original.fee) != 0 || reversal.brokerAccountId != original.brokerAccountId || reversal.accountAttribution != original.accountAttribution || reversal.listingId != original.listingId</ID>
+    <ID>ComplexCondition:PaperBroker.kt:PaperBroker$quote.instrumentId != instrumentId || quote.marketId.isBlank() || quote.currency != currency || quote.marketId !in supportedMarkets || quote.bidPrice.signum() &lt;= 0 || quote.askPrice.signum() &lt;= 0 || quote.askPrice &lt; quote.bidPrice || quote.bidAvailableQuantity.signum() &lt; 0 || quote.askAvailableQuantity.signum() &lt; 0 || quote.observedAtEpochMillis &lt; 0L || quote.observedAtEpochMillis &gt; evaluatedAt || quote.sessionClosesAtEpochMillis &lt;= quote.observedAtEpochMillis</ID>
+    <ID>ComplexCondition:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$classification.instrumentId.isBlank() || classification.sourceId.isBlank() || classification.taxonomyVersion != ASSET_CLASS_TAXONOMY_VERSION || classification.verifiedAtEpochMillis &lt; 0L || classification.verifiedAtEpochMillis &gt; now || now - classification.verifiedAtEpochMillis &gt; maxAge || (assetClassPolicy != null &amp;&amp; classification.taxonomyVersion != assetClassPolicy.taxonomyVersion)</ID>
+    <ID>ComplexCondition:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$marketPolicy.policyId.isBlank() || marketPolicy.version &lt;= 0 || marketPolicy.sourceId.isBlank() || marketPolicy.expectedMarketDataSourceId.isBlank() || marketPolicy.maxSpreadBps &lt; zero || marketPolicy.minimumAverageDailyTradedValueBaseCurrency &lt;= zero</ID>
+    <ID>ComplexCondition:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$projectedExposure &gt;= zero &amp;&amp; state.equityBaseCurrency &gt; zero &amp;&amp; exposurePolicy != null &amp;&amp; exposurePolicy.maxQuoteCurrencyExposurePct &gt; zero &amp;&amp; exposurePolicy.maxQuoteCurrencyExposurePct &lt;= one &amp;&amp; projectedExposure &gt; state.equityBaseCurrency.multiply(exposurePolicy.maxQuoteCurrencyExposurePct)</ID>
+    <ID>ComplexCondition:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$proposal.proposalId.isBlank() || proposal.instrumentId.isBlank() || proposal.quantity &lt;= zero || proposal.limitPrice &lt;= zero || !currencyPattern.matches(proposal.currency) || proposal.orderValueBaseCurrency &lt;= zero || proposal.estimatedCostsBaseCurrency &lt; zero || proposal.estimatedLossBaseCurrency &lt;= zero</ID>
+    <ID>ComplexCondition:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$state.portfolioId.isBlank() || !currencyPattern.matches(state.baseCurrency) || state.equityBaseCurrency &lt;= zero || state.availableCashBaseCurrency &lt; zero || state.availableInstrumentQuantity &lt; zero || state.projectedInstrumentExposureBaseCurrency &lt; zero || state.projectedPortfolioExposureBaseCurrency &lt; zero || state.dailyLossBaseCurrency &lt; zero || state.drawdownFraction &lt; zero || state.drawdownFraction &gt; one || state.ordersInWindow &lt; 0</ID>
+    <ID>CyclomaticComplexMethod:Accounting.kt:LedgerProjector$fun projectDetailed: PortfolioProjection</ID>
+    <ID>CyclomaticComplexMethod:Accounting.kt:LedgerProjector$private fun projectEffective: PortfolioSnapshot</ID>
+    <ID>CyclomaticComplexMethod:Accounting.kt:LedgerProjector$private fun validateAttribution</ID>
+    <ID>CyclomaticComplexMethod:Accounting.kt:LedgerProjector$private fun validateTransferPairs</ID>
+    <ID>CyclomaticComplexMethod:BacktestDatasetIntegrity.kt:BacktestDatasetIntegrity$fun canonicalContent: String</ID>
+    <ID>CyclomaticComplexMethod:BacktestDatasetIntegrity.kt:BacktestDatasetIntegrity$private fun validate</ID>
+    <ID>CyclomaticComplexMethod:BacktestExecutionEngine.kt:BacktestExecutionEngine$fun run: BacktestRunResult</ID>
+    <ID>CyclomaticComplexMethod:EcbFxProvider.kt:EcbFxProvider$private fun parseCsv: List&lt;FxObservation&gt;</ID>
+    <ID>CyclomaticComplexMethod:EodhdMarketPriceProvider.kt:EodhdMarketPriceProvider$override suspend fun fetch: List&lt;MarketPriceObservation&gt;</ID>
+    <ID>CyclomaticComplexMethod:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$suspend fun fetch: PaperMarketQuote?</ID>
+    <ID>CyclomaticComplexMethod:EodhdPaperSessionCalendar.kt:EodhdPaperSessionCalendar$suspend fun sessionWindow: PaperQuoteSessionWindow?</ID>
+    <ID>CyclomaticComplexMethod:LedgerTransferPairValidator.kt:LedgerTransferPairValidator$fun validate</ID>
+    <ID>CyclomaticComplexMethod:PaperBroker.kt:PaperBroker$override suspend fun submitOrder: BrokerOrderSubmission</ID>
+    <ID>CyclomaticComplexMethod:PaperBroker.kt:PaperBroker$private fun validatedQuote: Pair&lt;PaperMarketQuote?, BrokerError?&gt;</ID>
+    <ID>CyclomaticComplexMethod:PortfolioDatabase.kt:PortfolioDao$private suspend fun validateNewEvent</ID>
+    <ID>CyclomaticComplexMethod:PortfolioOperationUseCase.kt:PortfolioOperationUseCase$suspend fun execute</ID>
+    <ID>CyclomaticComplexMethod:PortfolioPerformance.kt:PortfolioPerformanceCalculator$fun calculate: PortfolioPerformanceSnapshot</ID>
+    <ID>CyclomaticComplexMethod:PortfolioPeriodicReport.kt:PortfolioPeriodicReportCalculator$fun calculate: PortfolioPeriodicReport</ID>
+    <ID>CyclomaticComplexMethod:PortfolioReturns.kt:PortfolioReturnsCalculator$fun calculateMwr: BigDecimal</ID>
+    <ID>CyclomaticComplexMethod:PortfolioRiskReportBuilder.kt:PortfolioRiskReportBuilder$fun calculate: PortfolioRiskReport</ID>
+    <ID>CyclomaticComplexMethod:PortfolioScreen.kt:@Composable fun PortfolioScreen</ID>
+    <ID>CyclomaticComplexMethod:PortfolioValuationSnapshot.kt:CompletePortfolioValuationSnapshotValidator$fun validate</ID>
+    <ID>CyclomaticComplexMethod:PortfolioViewModel.kt:PortfolioViewModel$fun refreshPaperQuote</ID>
+    <ID>CyclomaticComplexMethod:PortfolioViewModel.kt:PortfolioViewModel$private suspend fun refreshLedger</ID>
+    <ID>CyclomaticComplexMethod:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$fun evaluate: PreTradeDecision</ID>
+    <ID>CyclomaticComplexMethod:RiskProfile.kt:RiskProfileValidator$fun validate</ID>
+    <ID>CyclomaticComplexMethod:StrategySignal.kt:StrategySignalValidator$fun validate</ID>
+    <ID>FunctionNaming:PortfolioScreen.kt:@Composable fun PortfolioScreen</ID>
+    <ID>FunctionNaming:PortfolioScreen.kt:@Composable private fun AccountSelectionChips</ID>
+    <ID>FunctionNaming:PortfolioScreen.kt:@Composable private fun PortfolioHeader</ID>
+    <ID>FunctionNaming:PortfolioScreen.kt:@Composable private fun PortfolioLedgerSummarySection</ID>
+    <ID>FunctionNaming:PortfolioScreen.kt:@Composable private fun PortfolioListSection</ID>
+    <ID>LargeClass:PaperBroker.kt:PaperBroker : BrokerPort</ID>
+    <ID>LargeClass:PortfolioPerformanceCalculatorTest.kt:PortfolioPerformanceCalculatorTest</ID>
+    <ID>LargeClass:PortfolioRepositoryTest.kt:PortfolioRepositoryTest</ID>
+    <ID>LargeClass:PortfolioViewModel.kt:PortfolioViewModel : AndroidViewModel</ID>
+    <ID>LargeClass:PreTradeRiskEvaluatorTest.kt:PreTradeRiskEvaluatorTest</ID>
+    <ID>LongMethod:Accounting.kt:LedgerProjector$fun projectDetailed: PortfolioProjection</ID>
+    <ID>LongMethod:Accounting.kt:LedgerProjector$private fun projectEffective: PortfolioSnapshot</ID>
+    <ID>LongMethod:Accounting.kt:LedgerProjector$private fun validateAttribution</ID>
+    <ID>LongMethod:Accounting.kt:LedgerProjector$private fun validateTransferPairs</ID>
+    <ID>LongMethod:BacktestDatasetIntegrity.kt:BacktestDatasetIntegrity$fun canonicalContent: String</ID>
+    <ID>LongMethod:BacktestDatasetIntegrity.kt:BacktestDatasetIntegrity$private fun validate</ID>
+    <ID>LongMethod:BacktestExecutionEngine.kt:BacktestExecutionEngine$fun applyActionsThrough</ID>
+    <ID>LongMethod:BacktestExecutionEngine.kt:BacktestExecutionEngine$fun executeScheduledIntent</ID>
+    <ID>LongMethod:BacktestExecutionEngine.kt:BacktestExecutionEngine$fun run: BacktestRunResult</ID>
+    <ID>LongMethod:BacktestExecutionEngine.kt:BacktestExecutionEngine$fun valuationsAt: List&lt;BacktestPositionValuation&gt;?</ID>
+    <ID>LongMethod:BacktestExperimentPayloadCodec.kt:BacktestExperimentPayloadCodec$fun encodeResult: String</ID>
+    <ID>LongMethod:BacktestRiskMetrics.kt:BacktestRiskMetricsCalculator$fun calculate: BacktestRiskMetricsResult</ID>
+    <ID>LongMethod:BacktestWalkForwardEvaluationStore.kt:BacktestWalkForwardEvaluationStore$suspend fun appendImmutable: Boolean</ID>
+    <ID>LongMethod:BacktestWalkForwardEvaluator.kt:BacktestWalkForwardEvaluator$fun evaluate: BacktestWalkForwardEvaluationResult</ID>
+    <ID>LongMethod:BenchmarkSelectionPolicy.kt:BenchmarkSelectionPolicySelector$fun select: BenchmarkSelectionResult</ID>
+    <ID>LongMethod:BenchmarkSelectionPolicy.kt:BenchmarkSelectionPolicySelector$private fun fingerprint: String</ID>
+    <ID>LongMethod:DailyFxRateProvider.kt:FrankfurterFxProvider$private fun parseCsv: List&lt;FxObservation&gt;</ID>
+    <ID>LongMethod:EcbFxProvider.kt:EcbFxProvider$private fun parseCsv: List&lt;FxObservation&gt;</ID>
+    <ID>LongMethod:EodhdMarketPriceProvider.kt:EodhdMarketPriceProvider$override suspend fun fetch: List&lt;MarketPriceObservation&gt;</ID>
+    <ID>LongMethod:EodhdMarketPriceWorker.kt:EodhdMarketPriceWorker$override suspend fun doWork: Result</ID>
+    <ID>LongMethod:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$suspend fun fetch: PaperMarketQuote?</ID>
+    <ID>LongMethod:EodhdPaperSessionCalendar.kt:EodhdPaperSessionCalendar$private suspend fun exchangeCalendar: ExchangeCalendar</ID>
+    <ID>LongMethod:EodhdPaperSessionCalendar.kt:EodhdPaperSessionCalendar$suspend fun sessionWindow: PaperQuoteSessionWindow?</ID>
+    <ID>LongMethod:ExecutionAuditEvent.kt:ExecutionAuditEventValidator$fun validate</ID>
+    <ID>LongMethod:LedgerTransferPairValidator.kt:LedgerTransferPairValidator$fun validate</ID>
+    <ID>LongMethod:MarketPriceObservationStore.kt:MarketPriceObservationDao$@androidx.room.Transaction suspend fun insertAll: Int</ID>
+    <ID>LongMethod:MarketPriceObservationSync.kt:MarketPriceObservationSync$suspend fun sync: MarketPriceSyncResult</ID>
+    <ID>LongMethod:PaperBroker.kt:PaperBroker$override suspend fun submitOrder: BrokerOrderSubmission</ID>
+    <ID>LongMethod:PaperBroker.kt:PaperBroker$private fun executeAvailable: BrokerOrder</ID>
+    <ID>LongMethod:PaperBroker.kt:PaperBroker$private fun restoreState</ID>
+    <ID>LongMethod:PaperBrokerStateCodec.kt:PaperBrokerStateCodec$fun decode: PaperBrokerStateSnapshot</ID>
+    <ID>LongMethod:PaperBrokerStateCodec.kt:PaperBrokerStateCodec$fun encode: String</ID>
+    <ID>LongMethod:PaperTradingRepository.kt:PaperTradingRepository$suspend fun submitApprovedProposalToBroker: BrokerOrderSubmission</ID>
+    <ID>LongMethod:PaperTradingRuntime.kt:PaperTradingRuntime$suspend fun sessionFor: PaperTradingSession</ID>
+    <ID>LongMethod:PortfolioDatabase.kt:&lt;no name provided&gt;$override fun migrate</ID>
+    <ID>LongMethod:PortfolioDatabase.kt:PortfolioDao$private suspend fun validateNewEvent</ID>
+    <ID>LongMethod:PortfolioOperationUseCase.kt:PortfolioOperationUseCase$suspend fun execute</ID>
+    <ID>LongMethod:PortfolioPerformance.kt:PortfolioMarketValuationCalculator$fun calculate: PortfolioMarketValuation</ID>
+    <ID>LongMethod:PortfolioPerformance.kt:PortfolioPerformanceCalculator$fun calculate: PortfolioPerformanceSnapshot</ID>
+    <ID>LongMethod:PortfolioPerformanceSnapshotCodec.kt:PortfolioPerformanceSnapshotCodec$fun decode: PortfolioPerformanceSnapshot</ID>
+    <ID>LongMethod:PortfolioPerformanceSnapshotCodec.kt:PortfolioPerformanceSnapshotCodec$fun encode: String</ID>
+    <ID>LongMethod:PortfolioPeriodicReport.kt:PortfolioPeriodicReportCalculator$fun calculate: PortfolioPeriodicReport</ID>
+    <ID>LongMethod:PortfolioPeriodicReport.kt:PortfolioPeriodicReportCsvExporter$fun export: String</ID>
+    <ID>LongMethod:PortfolioReturns.kt:PortfolioReturnsCalculator$fun calculateMwr: BigDecimal</ID>
+    <ID>LongMethod:PortfolioRiskMetrics.kt:PortfolioRiskMetricsCalculator$fun calculate: PortfolioRiskMetrics</ID>
+    <ID>LongMethod:PortfolioRiskReportBuilder.kt:PortfolioRiskReportBuilder$fun calculate: PortfolioRiskReport</ID>
+    <ID>LongMethod:PortfolioRiskSnapshotCapture.kt:PortfolioRiskSnapshotCapture$suspend fun captureAll: SnapshotCaptureResult</ID>
+    <ID>LongMethod:PortfolioScreen.kt:@Composable fun PortfolioScreen</ID>
+    <ID>LongMethod:PortfolioValuationSnapshot.kt:CompletePortfolioValuationSnapshotValidator$fun validate</ID>
+    <ID>LongMethod:PortfolioViewModel.kt:PortfolioViewModel$fun createPaperProposal</ID>
+    <ID>LongMethod:PortfolioViewModel.kt:PortfolioViewModel$fun refreshPaperQuote</ID>
+    <ID>LongMethod:PortfolioViewModel.kt:PortfolioViewModel$fun registerEodhdMapping</ID>
+    <ID>LongMethod:PortfolioViewModel.kt:PortfolioViewModel$fun registerListing</ID>
+    <ID>LongMethod:PortfolioViewModel.kt:PortfolioViewModel$fun syncEodhdPrices</ID>
+    <ID>LongMethod:PortfolioViewModel.kt:PortfolioViewModel$private suspend fun buildPeriodicReportInput: PortfolioPeriodicReportInput</ID>
+    <ID>LongMethod:PortfolioViewModel.kt:PortfolioViewModel$private suspend fun buildRiskReportSummary: String</ID>
+    <ID>LongMethod:PortfolioViewModel.kt:PortfolioViewModel$private suspend fun refreshLedger</ID>
+    <ID>LongMethod:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$fun evaluate: PreTradeDecision</ID>
+    <ID>LongMethod:RiskProfile.kt:RiskProfileValidator$fun validate</ID>
+    <ID>LongMethod:StrategySignal.kt:StrategySignalValidator$fun validate</ID>
+    <ID>LongMethod:UrlConnectionTextHttpClient.kt:UrlConnectionTextHttpClient$suspend fun get: String</ID>
+    <ID>LoopWithTooManyJumpStatements:UrlConnectionEcbFxTransportTest.kt:UrlConnectionEcbFxTransportTest$while</ID>
+    <ID>MagicNumber:DailyFxRateProvider.kt:FrankfurterFxProvider$4</ID>
+    <ID>MagicNumber:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$1_000L</ID>
+    <ID>MagicNumber:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$20L</ID>
+    <ID>MagicNumber:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$60L</ID>
+    <ID>MagicNumber:EodhdPaperSessionCalendar.kt:EodhdPaperSessionCalendar$3</ID>
+    <ID>MagicNumber:PaperExecutionPolicyStore.kt:PaperExecutionPolicyStore$1_000L</ID>
+    <ID>MagicNumber:PaperExecutionPolicyStore.kt:PaperExecutionPolicyStore$60L</ID>
+    <ID>MagicNumber:PaperTradingSession.kt:PaperTradingSession$12</ID>
+    <ID>MagicNumber:PortfolioReturns.kt:PortfolioReturnsCalculator$1_000_000.0</ID>
+    <ID>MagicNumber:PortfolioReturns.kt:PortfolioReturnsCalculator$1e-13</ID>
+    <ID>MagicNumber:PortfolioRiskMetrics.kt:PortfolioRiskMetricsCalculator$3</ID>
+    <ID>MagicNumber:PortfolioRiskReportBuilder.kt:PortfolioRiskReportBuilder$1000L</ID>
+    <ID>MagicNumber:PortfolioRiskReportBuilder.kt:PortfolioRiskReportBuilder$24L</ID>
+    <ID>MagicNumber:PortfolioRiskReportBuilder.kt:PortfolioRiskReportBuilder$3</ID>
+    <ID>MagicNumber:PortfolioRiskReportBuilder.kt:PortfolioRiskReportBuilder$60L</ID>
+    <ID>MagicNumber:PortfolioRiskReportBuilder.kt:PortfolioRiskReportBuilder$7L</ID>
+    <ID>MagicNumber:PortfolioScreen.kt:3</ID>
+    <ID>MagicNumber:PortfolioScreen.kt:4</ID>
+    <ID>MagicNumber:PortfolioScreen.kt:8</ID>
+    <ID>MagicNumber:PortfolioValuationSnapshotProvenance.kt:PortfolioValuationSnapshotProvenance$0xff</ID>
+    <ID>MagicNumber:PortfolioViewModel.kt:PortfolioViewModel$3</ID>
+    <ID>MagicNumber:PortfolioViewModel.kt:PortfolioViewModel$4</ID>
+    <ID>MagicNumber:PortfolioViewModel.kt:PortfolioViewModel$86_400_000L</ID>
+    <ID>MagicNumber:UrlConnectionTextHttpClient.kt:UrlConnectionTextHttpClient$200</ID>
+    <ID>MagicNumber:UrlConnectionTextHttpClient.kt:UrlConnectionTextHttpClient$299</ID>
+    <ID>MatchingDeclarationName:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest</ID>
+    <ID>MaxLineLength:AccountLedgerProjectorTest.kt:AccountLedgerProjectorTest$assertEquals(0, projection.accounts.getValue("broker-eur").cashByCurrency.getValue("EUR").compareTo(d("125.50")))</ID>
+    <ID>MaxLineLength:AccountLedgerProjectorTest.kt:AccountLedgerProjectorTest$assertLedgerRejected { LedgerProjector.project(listOf(originalOut, originalIn, firstOut, firstIn, secondOut, secondIn)) }</ID>
+    <ID>MaxLineLength:AccountLedgerProjectorTest.kt:AccountLedgerProjectorTest$event(LedgerType.BUY, "-102", 2, "buy", account = "broker-a", instrument = "ABC", quantity = "2", price = "50", fee = "2")</ID>
+    <ID>MaxLineLength:AccountLedgerProjectorTest.kt:AccountLedgerProjectorTest$event(LedgerType.DEPOSIT, "5.75", 4, "usd-legacy", attribution = AccountAttribution.LEGACY_UNATTRIBUTED).copy(currency = "USD")</ID>
+    <ID>MaxLineLength:AccountLedgerProjectorTest.kt:AccountLedgerProjectorTest$event(LedgerType.SELL, "24", 3, "sell", account = "broker-a", instrument = "ABC", quantity = "0.5", price = "50", fee = "1")</ID>
+    <ID>MaxLineLength:Accounting.kt:LedgerProjector$if (event.cashAmount.compareTo(expected) != 0) throw LedgerException("BUY cash movement does not match gross plus fee")</ID>
+    <ID>MaxLineLength:Accounting.kt:LedgerProjector$if (event.cashAmount.compareTo(expected) != 0) throw LedgerException("SELL cash movement does not match gross less fee")</ID>
+    <ID>MaxLineLength:Accounting.kt:LedgerProjector$if (event.type == LedgerType.DEPOSIT &amp;&amp; event.cashAmount.signum() &lt; 0) throw LedgerException("Deposit must increase cash")</ID>
+    <ID>MaxLineLength:Accounting.kt:LedgerProjector$if (event.type == LedgerType.WITHDRAWAL &amp;&amp; event.cashAmount.signum() &gt; 0) throw LedgerException("Withdrawal must decrease cash")</ID>
+    <ID>MaxLineLength:Accounting.kt:LedgerProjector$if (p != null &amp;&amp; p.currency != event.currency) throw LedgerException("Mixed currencies for instrument position")</ID>
+    <ID>MaxLineLength:Accounting.kt:LedgerProjector$require(event.quantity &gt; BigDecimal.ZERO &amp;&amp; event.unitPrice &gt; BigDecimal.ZERO) { "BUY quantity and price must be positive" }</ID>
+    <ID>MaxLineLength:Accounting.kt:LedgerProjector$require(event.quantity &gt; BigDecimal.ZERO &amp;&amp; event.unitPrice &gt; BigDecimal.ZERO) { "SELL quantity and price must be positive" }</ID>
+    <ID>MaxLineLength:BacktestDatasetIntegrity.kt:BacktestDatasetIntegrity$val</ID>
+    <ID>MaxLineLength:BacktestDelistingSettlementTest.kt:BacktestDelistingSettlementTest$BacktestExecutionEngine.run(dataset, request(listOf(intent("buy", 1_500L)), listOf(fxAtFill)).copy(baseCurrency = "USD"))</ID>
+    <ID>MaxLineLength:BacktestExecutionEngine.kt:BacktestExecutionEngine$"Closing valuation price predates the latest corporate action for ${position.instrumentId}/${position.listingId}"</ID>
+    <ID>MaxLineLength:BacktestExecutionEngine.kt:BacktestExecutionEngine$?:</ID>
+    <ID>MaxLineLength:BacktestExecutionEngine.kt:BacktestExecutionEngine$PendingDividendPayment</ID>
+    <ID>MaxLineLength:BacktestExecutionEngine.kt:BacktestExecutionEngine$require</ID>
+    <ID>MaxLineLength:BacktestPointInTimeUniverseTest.kt:BacktestPointInTimeUniverseTest$universeCoverageEndExclusiveEpochMillis = if (basis == BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP) 5_000L else null</ID>
+    <ID>MaxLineLength:BacktestPointInTimeUniverseTest.kt:BacktestPointInTimeUniverseTest$universeCoverageStartAtEpochMillis = if (basis == BacktestUniverseBasis.POINT_IN_TIME_MEMBERSHIP) 1_000L else null</ID>
+    <ID>MaxLineLength:BacktestPositionAccountingTest.kt:BacktestPositionAccountingTest$assertEquals(0, result.endingEquityBase.compareTo(result.endingCash.add(result.positionValuations.single().marketValueBase)))</ID>
+    <ID>MaxLineLength:BacktestWalkForwardEvaluationPersistenceTest.kt:BacktestWalkForwardEvaluationPersistenceTest$testWindow.startInclusive</ID>
+    <ID>MaxLineLength:BacktestWalkForwardEvaluationPersistenceTest.kt:BacktestWalkForwardEvaluationPersistenceTest$val staticRun = evaluation(dataset.manifest.contentFingerprint, runUniverseBasis = BacktestUniverseBasis.STATIC_UNVERIFIED)</ID>
+    <ID>MaxLineLength:BrokerPortContractTest.kt:BrokerPortContractTest$assertEquals(BrokerErrorCategory.IDEMPOTENCY_CONFLICT, (result as BrokerOrderSubmission.Rejected).reason.category)</ID>
+    <ID>MaxLineLength:BrokerPortContractTest.kt:BrokerPortContractTest$assertEquals(listOf(first.order.brokerOrderId), broker.listOrders("paper-account", setOf(BrokerOrderStatus.CANCELLED)).map { it.brokerOrderId })</ID>
+    <ID>MaxLineLength:BrokerPortContractTest.kt:BrokerPortContractTest$assertInvalid { validOrder().copy(orderType = BrokerOrderType.STOP, limitPrice = null, stopPrice = BigDecimal.ZERO) }</ID>
+    <ID>MaxLineLength:BrokerPortContractTest.kt:BrokerPortContractTest$val second = broker.submitOrder(validOrder().copy(accountId = "other-account")) as BrokerOrderSubmission.Accepted</ID>
+    <ID>MaxLineLength:BrokerPortContractTest.kt:BrokerPortContractTest$val second = broker.submitOrder(validOrder().copy(clientOrderId = "other-account-order", accountId = "other-account")) as BrokerOrderSubmission.Accepted</ID>
+    <ID>MaxLineLength:BrokerPortContractTest.kt:FakeBroker$orders[id] = order.copy(status = BrokerOrderStatus.FILLED, filledQuantity = order.quantity, updatedAtEpochMillis = 3L)</ID>
+    <ID>MaxLineLength:BrokerPortContractTest.kt:FakeBroker$override suspend fun listAccounts</ID>
+    <ID>MaxLineLength:BrokerPortContractTest.kt:FakeBroker$return BrokerCancellationResult.Rejected(order, BrokerError(BrokerErrorCategory.PERMANENT, "Order is terminal"))</ID>
+    <ID>MaxLineLength:BrokerPortContractTest.kt:FakeBroker$val existing = orders.values.single { it.accountId == request.accountId &amp;&amp; it.clientOrderId == request.clientOrderId }</ID>
+    <ID>MaxLineLength:DailyFxRateProvider.kt:FrankfurterFxProvider$throw FrankfurterFxProviderException("Frankfurter observation date $date is outside requested window [$startDate, $endDate]")</ID>
+    <ID>MaxLineLength:EcbFxProvider.kt:EcbFxProvider$require(code != "EUR") { "EUR is the ECB reference-rate base and must not be requested as a quote currency" }</ID>
+    <ID>MaxLineLength:EcbFxProvider.kt:EcbFxProvider$throw EcbFxProviderException("ECB observation date $period is outside requested window [$startDate, $endDate]")</ID>
+    <ID>MaxLineLength:EcbFxProvider.kt:EcbFxProvider$throw EcbFxProviderException("Malformed ECB CSV row ${rowIndex + 2}: expected ${headers.size} columns, got ${cells.size}")</ID>
+    <ID>MaxLineLength:EcbFxSyncTest.kt:EcbFxSyncTest$runBlocking { syncFor(csv).sync(setOf("USD"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-05")) }</ID>
+    <ID>MaxLineLength:EcbFxSyncTest.kt:EcbFxSyncTest$runBlocking { syncFor(csv).sync(setOf("USD", "GBP"), LocalDate.parse("2024-01-01"), LocalDate.parse("2024-01-05")) }</ID>
+    <ID>MaxLineLength:EcbFxSyncWorkerTest.kt:EcbFxSyncWorkerTest$assertFalse(EcbFxWorkPolicy.shouldRetry(FrankfurterFxProviderException("Invalid Frankfurter payload", retryable = false)))</ID>
+    <ID>MaxLineLength:EcbFxSyncWorkerTest.kt:EcbFxSyncWorkerTest$assertTrue(EcbFxWorkPolicy.shouldRetry(FrankfurterFxProviderException("Frankfurter unavailable", retryable = true)))</ID>
+    <ID>MaxLineLength:EodhdMarketPriceProvider.kt:EodhdMarketPriceProvider$"Listing timezone ${target.timezone} does not match EODHD exchange timezone ${exchange.timezone} for $exchangeCode"</ID>
+    <ID>MaxLineLength:EodhdMarketPriceWorker.kt:EodhdMarketPriceWorker$return Result.success(workDataOf("status" to "permanent_failure", "error_type" to failure.javaClass.simpleName))</ID>
+    <ID>MaxLineLength:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$require(quote.getString("currency") == target.tradingCurrency) { "Quote currency does not match the selected listing" }</ID>
+    <ID>MaxLineLength:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$require(quote.getString("symbol") == target.providerSymbol) { "Quote symbol does not match the requested mapping" }</ID>
+    <ID>MaxLineLength:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$throw permanent("EODHD returned an invalid delayed quote: ${failure.message ?: "malformed payload"}", failure)</ID>
+    <ID>MaxLineLength:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$val url = "https://eodhd.com/api/us-quote-delayed?s=${encode(target.providerSymbol)}&amp;api_token=${encode(apiToken)}"</ID>
+    <ID>MaxLineLength:EodhdPaperQuoteProviderTest.kt:EodhdPaperQuoteProviderTest$assertTrue(runCatching { provider(response = crossed).fetch(target) }.exceptionOrNull() is MarketPriceProviderException)</ID>
+    <ID>MaxLineLength:EodhdPaperQuoteProviderTest.kt:EodhdPaperQuoteProviderTest$assertTrue(runCatching { provider(response = future).fetch(target) }.exceptionOrNull() is MarketPriceProviderException)</ID>
+    <ID>MaxLineLength:EodhdPaperQuoteProviderTest.kt:EodhdPaperQuoteProviderTest$assertTrue(runCatching { provider(response = zeroSize).fetch(target) }.exceptionOrNull() is MarketPriceProviderException)</ID>
+    <ID>MaxLineLength:EodhdPaperSessionCalendarTest.kt:EodhdPaperSessionCalendarTest$"\"ExchangeHolidays\":{\"2026-12-08\":{\"Holiday\":\"Special\",\"Type\":\"EarlyClose\",\"EarlyClose\":\"13:00:00\"}}"</ID>
+    <ID>MaxLineLength:EodhdPaperSessionCalendarTest.kt:EodhdPaperSessionCalendarTest$assertEquals(date.atTime(LocalTime.of(16, 0)).atZone(zone).toInstant().toEpochMilli(), window.closesAtEpochMillis)</ID>
+    <ID>MaxLineLength:EodhdPaperSessionCalendarTest.kt:EodhdPaperSessionCalendarTest$assertEquals(date.atTime(LocalTime.of(9, 30)).atZone(zone).toInstant().toEpochMilli(), window.opensAtEpochMillis)</ID>
+    <ID>MaxLineLength:EodhdPaperSessionCalendarTest.kt:EodhdPaperSessionCalendarTest$val overrideWindow = requireNotNull(calendar(body = earlyBody, sessionOverride = earlyCloseOverride).sessionWindow(target, date))</ID>
+    <ID>MaxLineLength:FrankfurterFxProviderTest.kt:FrankfurterFxProviderTest$assertTrue(result.any { it.observedAtEpochMillis == LocalDate.parse("2024-01-02").atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli() })</ID>
+    <ID>MaxLineLength:FrankfurterFxProviderTest.kt:FrankfurterFxProviderTest$assertTrue(result.any { it.observedAtEpochMillis == LocalDate.parse("2024-01-04").atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli() })</ID>
+    <ID>MaxLineLength:FxObservationRepositoryTest.kt:FxObservationRepositoryTest$assertEquals(0, afterEcbCorrection.single { it.rateType == FxRateType.EXECUTION }.rate.compareTo(BigDecimal("1.10")))</ID>
+    <ID>MaxLineLength:FxObservationStore.kt:FxObservationEntity$primaryKeys = ["baseCurrency", "quoteCurrency", "observedAtEpochMillis", "receivedAtEpochMillis", "source", "rateType"]</ID>
+    <ID>MaxLineLength:FxObservationStore.kt:FxObservationRepository$listOf(it.baseCurrency, it.quoteCurrency, it.observedAtEpochMillis, it.receivedAtEpochMillis, it.source, it.rateType)</ID>
+    <ID>MaxLineLength:InstrumentListingContractTest.kt:InstrumentListingContractTest$assertFalse(InstrumentReferenceValidator.isProviderMappingUsable(mapping, listing().copy(id = "another-listing"), 1_500L))</ID>
+    <ID>MaxLineLength:LedgerProjectorTest.kt:LedgerProjectorTest$try</ID>
+    <ID>MaxLineLength:LedgerProjectorTest.kt:LedgerProjectorTest$val altered = original.copy(cashAmount = d("99"), occurredAtEpochMillis = 2, id = "reversal", reversesEventId = "deposit")</ID>
+    <ID>MaxLineLength:LedgerProjectorTest.kt:LedgerProjectorTest$val reversal = LedgerEvent(LedgerType.DEPOSIT, "EUR", d("10"), occurredAtEpochMillis = 2, id = "reversal", reversesEventId = "missing")</ID>
+    <ID>MaxLineLength:LedgerTransferPairValidatorTest.kt:LedgerTransferPairValidatorTest$leg(id = "in-2", type = "TRANSFER_IN", account = "b", amount = "40", transferId = "t2", currency = "USD")</ID>
+    <ID>MaxLineLength:ListingLedgerProjectionTest.kt:ListingLedgerProjectionTest$assertEquals(0, projection.consolidated.positions.getValue("listing:listing-nasdaq").quantity.compareTo(d("1.5")))</ID>
+    <ID>MaxLineLength:MainActivityUiFlowTest.kt:MainActivityUiFlowTest$@Ignore("Flaky Compose/Robolectric UI synchronization; behavior is covered at repository/domain layers. Re-enable only after a stable UI test strategy is established.")</ID>
+    <ID>MaxLineLength:MarketPriceObservationRepositoryTest.kt:MarketPriceObservationRepositoryTest$legacy.execSQL("CREATE INDEX index_market_price_observations_receivedAtEpochMillis ON market_price_observations(receivedAtEpochMillis)")</ID>
+    <ID>MaxLineLength:MarketPriceObservationRepositoryTest.kt:MarketPriceObservationRepositoryTest$legacy.execSQL("CREATE INDEX index_market_price_observations_source_instrumentId_observedAtEpochMillis ON market_price_observations(source, instrumentId, observedAtEpochMillis)")</ID>
+    <ID>MaxLineLength:MarketPriceObservationStore.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_market_price_observations_receivedAtEpochMillis ON market_price_observations(receivedAtEpochMillis)")</ID>
+    <ID>MaxLineLength:MarketPriceObservationStore.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_market_price_observations_source_instrumentId_listingId_observedAtEpochMillis ON market_price_observations(source, instrumentId, listingId, observedAtEpochMillis)")</ID>
+    <ID>MaxLineLength:MarketPriceObservationStore.kt:MarketPriceObservationDao$if</ID>
+    <ID>MaxLineLength:MarketPriceObservationStore.kt:MarketPriceObservationEntity$primaryKeys = ["instrumentId", "listingId", "currency", "observedAtEpochMillis", "receivedAtEpochMillis", "source", "basis"]</ID>
+    <ID>MaxLineLength:PaperBroker.kt:PaperBroker$?:</ID>
+    <ID>MaxLineLength:PaperBroker.kt:PaperBroker$notional.add(fee).add(reservedBuyCash(order.accountId, excludingOrderId = order.brokerOrderId)) &gt; account.cash</ID>
+    <ID>MaxLineLength:PaperBroker.kt:PaperBroker$quoteLiquidity[PaperQuoteKey(saved.instrumentId, saved.marketId, saved.currency, saved.observedAtEpochMillis)]</ID>
+    <ID>MaxLineLength:PaperBroker.kt:PaperBroker$require(state.executions.all { it.accountId in accountStates &amp;&amp; it.brokerOrderId in state.orders.map { order -&gt; order.brokerOrderId } })</ID>
+    <ID>MaxLineLength:PaperBroker.kt:PaperBroker$require(state.orderSequence &gt;= state.orders.size.toLong() &amp;&amp; state.executionSequence &gt;= state.executions.size.toLong())</ID>
+    <ID>MaxLineLength:PaperBroker.kt:PaperBroker$require(state.quoteLiquidity.map { listOf(it.instrumentId, it.marketId, it.currency, it.observedAtEpochMillis) }.distinct().size == state.quoteLiquidity.size)</ID>
+    <ID>MaxLineLength:PaperBroker.kt:PaperBroker$return@synchronized rejected(BrokerErrorCategory.UNSUPPORTED_OPERATION, "Paper broker does not support stop orders")</ID>
+    <ID>MaxLineLength:PaperBroker.kt:PaperBroker$return@synchronized rejected(BrokerErrorCategory.VALIDATION, "FILL_OR_KILL order cannot be filled completely")</ID>
+    <ID>MaxLineLength:PaperBroker.kt:PaperBroker$return@synchronized rejected(BrokerErrorCategory.VALIDATION, "Insufficient unreserved paper cash for order and estimated fees")</ID>
+    <ID>MaxLineLength:PaperBroker.kt:PaperBroker$return@synchronized rejected(BrokerErrorCategory.VALIDATION, "Insufficient unreserved paper position quantity")</ID>
+    <ID>MaxLineLength:PaperBroker.kt:PaperBroker$return@synchronized rejected(BrokerErrorCategory.VALIDATION, "Order currency must match the paper account currency")</ID>
+    <ID>MaxLineLength:PaperTradingAccountSeedFactoryTest.kt:PaperTradingAccountSeedFactoryTest$"instrument-aapl" to Position("instrument-aapl", BigDecimal("1"), BigDecimal("100"), "USD", null)</ID>
+    <ID>MaxLineLength:PaperTradingAccountSeedFactoryTest.kt:PaperTradingAccountSeedFactoryTest$"listing-a" to Position("instrument-aapl", BigDecimal("1"), BigDecimal("100"), "USD", "listing-a")</ID>
+    <ID>MaxLineLength:PaperTradingAccountSeedFactoryTest.kt:PaperTradingAccountSeedFactoryTest$"listing-b" to Position("instrument-aapl", BigDecimal("1"), BigDecimal("101"), "USD", "listing-b")</ID>
+    <ID>MaxLineLength:PaperTradingRepository.kt:PaperTradingRepository$dao.savePaperTradingState(PaperTradingStateEntity(accountId, portfolioId, schemaVersion, payload, updatedAtEpochMillis))</ID>
+    <ID>MaxLineLength:PaperTradingRepository.kt:PaperTradingRepository$return existing.copy(orderPayload = encodedOrder, status = order.status.name, updatedAtEpochMillis = nowEpochMillis)</ID>
+    <ID>MaxLineLength:PortfolioAccountOperationsTest.kt:PortfolioAccountOperationsTest$assertEquals(0, projection.accounts.getValue(source.id).cashByCurrency.getValue("EUR").compareTo(BigDecimal("100")))</ID>
+    <ID>MaxLineLength:PortfolioAccountOperationsTest.kt:PortfolioAccountOperationsTest$assertEquals(0, projection.accounts.getValue(source.id).cashByCurrency.getValue("EUR").compareTo(BigDecimal("60")))</ID>
+    <ID>MaxLineLength:PortfolioAccountOperationsTest.kt:PortfolioAccountOperationsTest$assertEquals(0, projection.accounts.getValue(target.id).cashByCurrency.getValue("EUR").compareTo(BigDecimal("0")))</ID>
+    <ID>MaxLineLength:PortfolioAccountOperationsTest.kt:PortfolioAccountOperationsTest$assertEquals(0, projection.accounts.getValue(target.id).cashByCurrency.getValue("EUR").compareTo(BigDecimal("40")))</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("ALTER TABLE ledger_events ADD COLUMN listingId TEXT REFERENCES listings(id) ON UPDATE NO ACTION ON DELETE RESTRICT")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_backtest_experiments_datasetId_datasetVersion_createdAtEpochMillis ON backtest_experiments(datasetId, datasetVersion, createdAtEpochMillis)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_backtest_experiments_strategyId_strategyVersion_createdAtEpochMillis ON backtest_experiments(strategyId, strategyVersion, createdAtEpochMillis)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_backtest_walk_forward_evaluations_datasetId_datasetVersion_createdAtEpochMillis ON backtest_walk_forward_evaluations(datasetId, datasetVersion, createdAtEpochMillis)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_backtest_walk_forward_evaluations_strategyId_strategyVersion_createdAtEpochMillis ON backtest_walk_forward_evaluations(strategyId, strategyVersion, createdAtEpochMillis)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_execution_audit_events_correlationId ON execution_audit_events(correlationId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_execution_audit_events_executionId ON execution_audit_events(executionId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_execution_audit_events_occurredAtEpochMillis ON execution_audit_events(occurredAtEpochMillis)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_execution_audit_events_proposalId ON execution_audit_events(proposalId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_instrument_asset_classifications_instrumentId ON instrument_asset_classifications(instrumentId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_instrument_asset_classifications_instrumentId_verifiedAtEpochMillis_validFromEpochMillis ON instrument_asset_classifications(instrumentId, verifiedAtEpochMillis, validFromEpochMillis)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_ledger_events_portfolioId_brokerAccountId_occurredAtEpochMillis ON ledger_events(portfolioId, brokerAccountId, occurredAtEpochMillis)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_ledger_events_portfolioId_occurredAtEpochMillis ON ledger_events(portfolioId, occurredAtEpochMillis)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_listings_mic_localSymbol_tradingCurrency ON listings(mic, localSymbol, tradingCurrency)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_execution_records_orderId ON paper_execution_records(orderId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_execution_records_portfolioId ON paper_execution_records(portfolioId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_order_proposals_portfolioId ON paper_order_proposals(portfolioId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_order_records_portfolioId ON paper_order_records(portfolioId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_paper_trading_state_portfolioId ON paper_trading_state(portfolioId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_provider_instrument_mappings_listingId ON provider_instrument_mappings(listingId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE INDEX IF NOT EXISTS index_provider_instrument_mappings_providerId ON provider_instrument_mappings(providerId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_execution_audit_events_portfolioId_sequenceNumber ON execution_audit_events(portfolioId, sequenceNumber)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_paper_execution_records_ledgerEventId ON paper_execution_records(ledgerEventId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_paper_order_records_brokerAccountId_clientOrderId ON paper_order_records(brokerAccountId, clientOrderId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:&lt;no name provided&gt;$db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_portfolio_valuation_snapshots_portfolioId_valuationDateUtc ON portfolio_valuation_snapshots(portfolioId, valuationDateUtc)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:AssetClassificationEntity$ForeignKey(entity = InstrumentEntity::class, parentColumns = ["id"], childColumns = ["instrumentId"], onDelete = ForeignKey.RESTRICT)</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:ExecutionAuditEventEntity$foreignKeys = [ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.RESTRICT)]</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:LedgerEventEntity$ForeignKey(entity = InstrumentEntity::class, parentColumns = ["id"], childColumns = ["instrumentId"], onDelete = ForeignKey.RESTRICT)</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:LedgerEventEntity$ForeignKey(entity = ListingEntity::class, parentColumns = ["id"], childColumns = ["listingId"], onDelete = ForeignKey.RESTRICT)</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:LedgerEventEntity$ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.RESTRICT)</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:ListingEntity$ForeignKey(entity = InstrumentEntity::class, parentColumns = ["id"], childColumns = ["instrumentId"], onDelete = ForeignKey.RESTRICT)</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PaperExecutionRecordEntity$foreignKeys = [ForeignKey(entity = PaperOrderRecordEntity::class, parentColumns = ["id"], childColumns = ["orderId"], onDelete = ForeignKey.RESTRICT)]</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PaperOrderProposalEntity$foreignKeys = [ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.CASCADE)]</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PaperOrderRecordEntity$foreignKeys = [ForeignKey(entity = PaperOrderProposalEntity::class, parentColumns = ["id"], childColumns = ["proposalId"], onDelete = ForeignKey.RESTRICT)]</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PaperOrderRecordEntity$indices = [Index(value = ["brokerAccountId", "clientOrderId"], unique = true), Index("portfolioId"), Index("proposalId")]</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PaperTradingStateEntity$foreignKeys = [ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.CASCADE)]</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioBrokerAccountCrossRef$ForeignKey(entity = BrokerAccountEntity::class, parentColumns = ["id"], childColumns = ["brokerAccountId"], onDelete = ForeignKey.CASCADE)</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioBrokerAccountCrossRef$ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.CASCADE)</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("SELECT * FROM execution_audit_events WHERE correlationId = :correlationId ORDER BY occurredAtEpochMillis ASC, sequenceNumber ASC")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("SELECT * FROM instrument_asset_classifications WHERE instrumentId = :instrumentId ORDER BY verifiedAtEpochMillis DESC, validFromEpochMillis DESC, id")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("SELECT * FROM instruments WHERE symbol = :symbol AND currency = :currency LIMIT 1") suspend fun findInstrument: InstrumentEntity?</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("SELECT * FROM ledger_events WHERE id = :id LIMIT 1") suspend fun getLedgerEvent: LedgerEventEntity?</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("SELECT * FROM ledger_events WHERE portfolioId = :portfolioId AND brokerAccountId = :accountId AND accountAttribution = 'ACCOUNT' ORDER BY occurredAtEpochMillis, rowid")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("SELECT * FROM ledger_events WHERE reversesEventId = :eventId LIMIT 1") suspend fun getReversalFor: LedgerEventEntity?</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("SELECT * FROM paper_execution_records WHERE portfolioId = :portfolioId ORDER BY executedAtEpochMillis DESC, executionId")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("SELECT * FROM paper_order_proposals WHERE portfolioId = :portfolioId ORDER BY createdAtEpochMillis DESC, id")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("SELECT * FROM portfolios ORDER BY createdAtEpochMillis DESC, id") fun observePortfolios: Flow&lt;List&lt;PortfolioEntity&gt;&gt;</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("SELECT EXISTS(SELECT 1 FROM portfolio_broker_accounts WHERE portfolioId = :portfolioId AND brokerAccountId = :accountId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("SELECT broker_accounts.* FROM broker_accounts INNER JOIN portfolio_broker_accounts ON broker_accounts.id = portfolio_broker_accounts.brokerAccountId WHERE portfolio_broker_accounts.portfolioId = :portfolioId ORDER BY broker_accounts.displayName, broker_accounts.id")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("UPDATE paper_order_proposals SET status = :status, decidedAtEpochMillis = :decidedAt, decidedBy = :decidedBy, decisionNote = :note WHERE id = :id AND status = 'PENDING'")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$@Query("UPDATE paper_order_records SET orderPayload = :payload, status = :status, updatedAtEpochMillis = :updatedAt WHERE id = :id")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$require</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$require(!isBrokerAccountLinked(portfolioId, account.id)) { "Broker account is already linked to this portfolio" }</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$require(account.id.isNotBlank() &amp;&amp; account.displayName.isNotBlank()) { "Account ID and display name are required" }</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$require(event.instrumentId == null &amp;&amp; event.listingId == null) { "$type cannot reference an instrument or listing" }</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$require(event.occurredAtEpochMillis &gt;= original.occurredAtEpochMillis) { "Reversal cannot predate its original event" }</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$require(instrument.currency == event.currency) { "Legacy event currency must match instrument currency" }</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$require(instrument.id.isNotBlank() &amp;&amp; instrument.name.isNotBlank()) { "Instrument identity and name are required" }</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$require(listing.tradingCurrency == event.currency) { "Event currency must match listing trading currency" }</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$val instrument = getInstrument(instrumentId) ?: throw IllegalArgumentException("Unknown instrument: $instrumentId")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDao$val original = getLedgerEvent(targetId) ?: throw IllegalArgumentException("Unknown reversal target: $targetId")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioDatabase$entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class, PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class, PaperExecutionRecordEntity::class, ExecutionAuditEventEntity::class, BacktestExperimentEntity::class, BacktestDatasetEntity::class, BacktestWalkForwardEvaluationEntity::class]</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioValuationSnapshotDao$@Query("SELECT * FROM portfolio_valuation_snapshots WHERE portfolioId = :portfolioId AND valuationDateUtc = :dateUtc LIMIT 1")</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:PortfolioValuationSnapshotEntity$ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.CASCADE)</ID>
+    <ID>MaxLineLength:PortfolioDatabase.kt:ProviderInstrumentMappingEntity$ForeignKey(entity = ListingEntity::class, parentColumns = ["id"], childColumns = ["listingId"], onDelete = ForeignKey.RESTRICT)</ID>
+    <ID>MaxLineLength:PortfolioDatabaseManualAccountTransactionTest.kt:PortfolioDatabaseManualAccountTransactionTest$db.compileStatement("SELECT COUNT(*) FROM portfolio_broker_accounts WHERE brokerAccountId = 'manual-portfolio'")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseManualAccountTransactionTest.kt:PortfolioDatabaseManualAccountTransactionTest$db.compileStatement("SELECT COUNT(*) FROM portfolio_broker_accounts WHERE portfolioId = 'portfolio' AND brokerAccountId = 'manual-portfolio'")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(0, projection.cashByCurrencyLegacyUnattributed.getValue("EUR").compareTo(java.math.BigDecimal("104.50")))</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(0, projection.consolidated.cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("104.50")))</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE INDEX index_ledger_events_portfolioId_occurredAtEpochMillis ON ledger_events(portfolioId, occurredAtEpochMillis)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE INDEX index_portfolio_broker_accounts_brokerAccountId ON portfolio_broker_accounts(brokerAccountId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE TABLE broker_accounts (id TEXT NOT NULL PRIMARY KEY, provider TEXT NOT NULL, displayName TEXT NOT NULL)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE TABLE instruments (id TEXT NOT NULL PRIMARY KEY, symbol TEXT NOT NULL, name TEXT NOT NULL, currency TEXT NOT NULL, assetType TEXT NOT NULL)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE TABLE ledger_events (id TEXT NOT NULL PRIMARY KEY, portfolioId TEXT NOT NULL, instrumentId TEXT, type TEXT NOT NULL, currency TEXT NOT NULL, quantity TEXT NOT NULL, unitPrice TEXT NOT NULL, fee TEXT NOT NULL, cashAmount TEXT NOT NULL, occurredAtEpochMillis INTEGER NOT NULL, reversesEventId TEXT, FOREIGN KEY(portfolioId) REFERENCES portfolios(id) ON UPDATE NO ACTION ON DELETE RESTRICT, FOREIGN KEY(instrumentId) REFERENCES instruments(id) ON UPDATE NO ACTION ON DELETE RESTRICT)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE TABLE portfolio_broker_accounts (portfolioId TEXT NOT NULL, brokerAccountId TEXT NOT NULL, PRIMARY KEY(portfolioId, brokerAccountId), FOREIGN KEY(portfolioId) REFERENCES portfolios(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(brokerAccountId) REFERENCES broker_accounts(id) ON UPDATE NO ACTION ON DELETE CASCADE)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE TABLE portfolios (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, baseCurrency TEXT NOT NULL, createdAtEpochMillis INTEGER NOT NULL)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("INSERT INTO instruments VALUES('legacy-instrument', 'LEGACY', 'Legacy Instrument', 'EUR', 'EQUITY')")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("INSERT INTO ledger_events VALUES('$eventId', '$portfolioId', NULL, 'DEPOSIT', 'EUR', '0', '0', '0', '125.50', 20, NULL)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationDeviceTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("INSERT INTO ledger_events VALUES('legacy-buy', '$portfolioId', 'legacy-instrument', 'BUY', 'EUR', '2', '10.25', '0.50', '-21.00', 30, NULL)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(0, db.compileStatement("SELECT COUNT(*) FROM provider_instrument_mappings").simpleQueryForLong().toInt())</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(0, projection.cashByCurrencyLegacyUnattributed.getValue("EUR").compareTo(java.math.BigDecimal("104.50")))</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(0, projection.consolidated.cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("104.50")))</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'backtest_datasets'").simpleQueryForLong())</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'paper_execution_records'").simpleQueryForLong())</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'paper_order_proposals'").simpleQueryForLong())</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'paper_order_records'").simpleQueryForLong())</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'paper_trading_state'").simpleQueryForLong())</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(1L, db.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'portfolio_valuation_snapshots'").simpleQueryForLong())</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(1L, migrated.openHelper.writableDatabase.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'execution_audit_events'").simpleQueryForLong())</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$assertEquals(1L, migrated.openHelper.writableDatabase.compileStatement("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'portfolio_valuation_snapshots'").simpleQueryForLong())</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$migrated.openHelper.writableDatabase.query("PRAGMA table_info(portfolio_valuation_snapshots)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE INDEX index_ledger_events_portfolioId_brokerAccountId_occurredAtEpochMillis ON ledger_events(portfolioId, brokerAccountId, occurredAtEpochMillis)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE INDEX index_ledger_events_portfolioId_occurredAtEpochMillis ON ledger_events(portfolioId, occurredAtEpochMillis)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE INDEX index_portfolio_broker_accounts_brokerAccountId ON portfolio_broker_accounts(brokerAccountId)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE TABLE broker_accounts (id TEXT NOT NULL PRIMARY KEY, provider TEXT NOT NULL, displayName TEXT NOT NULL)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE TABLE instruments (id TEXT NOT NULL PRIMARY KEY, symbol TEXT NOT NULL, name TEXT NOT NULL, currency TEXT NOT NULL, assetType TEXT NOT NULL)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE TABLE ledger_events (id TEXT NOT NULL PRIMARY KEY, portfolioId TEXT NOT NULL, instrumentId TEXT, type TEXT NOT NULL, currency TEXT NOT NULL, quantity TEXT NOT NULL, unitPrice TEXT NOT NULL, fee TEXT NOT NULL, cashAmount TEXT NOT NULL, occurredAtEpochMillis INTEGER NOT NULL, reversesEventId TEXT, FOREIGN KEY(portfolioId) REFERENCES portfolios(id) ON UPDATE NO ACTION ON DELETE RESTRICT, FOREIGN KEY(instrumentId) REFERENCES instruments(id) ON UPDATE NO ACTION ON DELETE RESTRICT)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE TABLE portfolio_broker_accounts (portfolioId TEXT NOT NULL, brokerAccountId TEXT NOT NULL, PRIMARY KEY(portfolioId, brokerAccountId), FOREIGN KEY(portfolioId) REFERENCES portfolios(id) ON UPDATE NO ACTION ON DELETE CASCADE, FOREIGN KEY(brokerAccountId) REFERENCES broker_accounts(id) ON UPDATE NO ACTION ON DELETE CASCADE)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("CREATE TABLE portfolios (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, baseCurrency TEXT NOT NULL, createdAtEpochMillis INTEGER NOT NULL)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("INSERT INTO instruments VALUES('instrument-v2', 'V2', 'Version Two Instrument', 'EUR', 'EQUITY')")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("INSERT INTO instruments VALUES('legacy-instrument', 'LEGACY', 'Legacy Instrument', 'EUR', 'EQUITY')")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("INSERT INTO ledger_events VALUES('$eventId', '$portfolioId', NULL, 'DEPOSIT', 'EUR', '0', '0', '0', '125.50', 20, NULL)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("INSERT INTO ledger_events VALUES('legacy-buy', '$portfolioId', 'legacy-instrument', 'BUY', 'EUR', '2', '10.25', '0.50', '-21.00', 30, NULL)")</ID>
+    <ID>MaxLineLength:PortfolioDatabaseMigrationTest.kt:PortfolioDatabaseMigrationDeviceTest$old.execSQL("INSERT INTO room_master_table (id, identity_hash) VALUES (42, '48f159eae391b1dd48ec90b45d875455')")</ID>
+    <ID>MaxLineLength:PortfolioMarketValuationCalculatorTest.kt:PortfolioMarketValuationCalculatorTest$MarketPriceObservation("instrument-abc", "GBP", d("35"), now - 1_000, "EODHD", MarketPriceBasis.RAW, now - 900, "listing-xlon")</ID>
+    <ID>MaxLineLength:PortfolioMarketValuationCalculatorTest.kt:PortfolioMarketValuationCalculatorTest$MarketPriceObservation("instrument-abc", "USD", d("20"), now - 1, "EODHD", MarketPriceBasis.SPLIT_ADJUSTED, now - 1, "listing-xnas")</ID>
+    <ID>MaxLineLength:PortfolioMarketValuationCalculatorTest.kt:PortfolioMarketValuationCalculatorTest$MarketPriceObservation("instrument-abc", "USD", d("21"), now - 200_000, "EODHD", MarketPriceBasis.RAW, now - 199_000, "listing-xnas")</ID>
+    <ID>MaxLineLength:PortfolioMarketValuationCalculatorTest.kt:PortfolioMarketValuationCalculatorTest$MarketPriceObservation("instrument-abc", "USD", d("22"), now + 1, "EODHD", MarketPriceBasis.RAW, now + 2, "listing-xnas")</ID>
+    <ID>MaxLineLength:PortfolioMarketValuationCalculatorTest.kt:PortfolioMarketValuationCalculatorTest$MarketPriceObservation("instrument-abc", "USD", d("23"), now - 100, "EODHD", MarketPriceBasis.RAW, now + 1, "listing-xnas")</ID>
+    <ID>MaxLineLength:PortfolioMarketValuationCalculatorTest.kt:PortfolioMarketValuationCalculatorTest$MarketPriceObservation("instrument-abc", "USD", d("50"), now - 1_000, "EODHD", MarketPriceBasis.RAW, now - 900, "listing-xnas")</ID>
+    <ID>MaxLineLength:PortfolioMarketValuationCalculatorTest.kt:PortfolioMarketValuationCalculatorTest$MarketPriceObservation("instrument-abc", "USD", d("999"), now - 500, "EODHD", MarketPriceBasis.RAW, now - 400, "other-listing")</ID>
+    <ID>MaxLineLength:PortfolioPerformance.kt:PortfolioMarketValuationCalculator$observation.observedAtEpochMillis in (asOfEpochMillis - maxAgeMillis).coerceAtLeast(0L)..asOfEpochMillis</ID>
+    <ID>MaxLineLength:PortfolioPerformance.kt:PortfolioPerformanceCalculator$?:</ID>
+    <ID>MaxLineLength:PortfolioPerformance.kt:PortfolioPerformanceCalculator$throw LedgerException("Market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} is stale")</ID>
+    <ID>MaxLineLength:PortfolioPerformance.kt:PortfolioPerformanceCalculator$throw LedgerException("RAW market price required for held instrument ${position.instrumentId} listing ${position.listingId ?: "legacy"}")</ID>
+    <ID>MaxLineLength:PortfolioPerformance.kt:PortfolioPerformanceCalculator$val key = PositionIdentity(event.accountAttribution, event.brokerAccountId, instrumentId, event.listingId)</ID>
+    <ID>MaxLineLength:PortfolioPerformanceCalculatorTest.kt:PortfolioPerformanceCalculatorTest$FxObservation("USD", "EUR", d("0.75"), 2, "execution-at-event", FxRateType.EXECUTION, receivedAtEpochMillis = 2)</ID>
+    <ID>MaxLineLength:PortfolioPerformanceCalculatorTest.kt:PortfolioPerformanceCalculatorTest$FxObservation("USD", "EUR", d("0.80"), 2, "reference-at-event", FxRateType.REFERENCE, receivedAtEpochMillis = 2)</ID>
+    <ID>MaxLineLength:PortfolioPerformanceCalculatorTest.kt:PortfolioPerformanceCalculatorTest$FxObservation("USD", "EUR", d("0.90"), 10, "execution-feed", FxRateType.EXECUTION, receivedAtEpochMillis = 10)</ID>
+    <ID>MaxLineLength:PortfolioPerformanceCalculatorTest.kt:PortfolioPerformanceCalculatorTest$FxObservation("USD", "EUR", d("0.90"), 10, "reference-at-valuation", FxRateType.REFERENCE, receivedAtEpochMillis = 10)</ID>
+    <ID>MaxLineLength:PortfolioPerformanceCalculatorTest.kt:PortfolioPerformanceCalculatorTest$FxObservation("USD", "EUR", d("0.95"), 10, "execution-at-valuation", FxRateType.EXECUTION, receivedAtEpochMillis = 10)</ID>
+    <ID>MaxLineLength:PortfolioPerformanceCalculatorTest.kt:PortfolioPerformanceCalculatorTest$val inverseAtValuation = FxObservation("EUR", "USD", d("1.25"), 10, "inverse-at-valuation", receivedAtEpochMillis = 10)</ID>
+    <ID>MaxLineLength:PortfolioPerformanceCalculatorTest.kt:PortfolioPerformanceCalculatorTest$val reference = FxObservation("USD", "EUR", d("0.90"), 10, "ecb", FxRateType.REFERENCE, receivedAtEpochMillis = 10)</ID>
+    <ID>MaxLineLength:PortfolioPeriodicReport.kt:PortfolioPeriodicReportCalculator$require(input.baseCurrency.matches(Regex("[A-Z]{3}"))) { "Base currency must be an uppercase ISO currency code" }</ID>
+    <ID>MaxLineLength:PortfolioPeriodicReportCalculatorTest.kt:PortfolioPeriodicReportCalculatorTest$input().copy(valuations = listOf(PortfolioValuation(101L, d("100")), PortfolioValuation(1_000L, d("120"))))</ID>
+    <ID>MaxLineLength:PortfolioRepository.kt:PortfolioRepository$dao.insertPortfolio(PortfolioEntity(UUID.randomUUID().toString(), name.trim(), baseCurrency, System.currentTimeMillis()))</ID>
+    <ID>MaxLineLength:PortfolioRepository.kt:PortfolioRepository$val timestamp = maxOf(System.currentTimeMillis(), originalOut.occurredAtEpochMillis, originalIn.occurredAtEpochMillis)</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$assertEquals(0, BigDecimal("10").compareTo(projection.accounts.getValue(manualAccountId).cashByCurrency.getValue("EUR")))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$assertEquals(0, BigDecimal("200").compareTo(projection.accounts.getValue(manualAccountId).cashByCurrency.getValue("USD")))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$assertEquals(0, projection.accounts.getValue("account-a").cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("100")))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$assertEquals(0, projection.accounts.getValue("account-a").cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("60")))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$assertEquals(0, projection.accounts.getValue("account-b").cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("0")))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$assertEquals(0, projection.accounts.getValue("account-b").cashByCurrency.getValue("EUR").compareTo(java.math.BigDecimal("40")))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$assertEquals(listOf("deposit-1", "deposit-2", "deposit-2-reversal"), repository.ledgerEvents(portfolio.id).map { it.id })</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$assertEquals(listOf("first-deposit"), repository.ledgerEventsForAccount(first.id, "shared-account").map { it.id })</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$assertEquals(listOf("second-deposit"), repository.ledgerEventsForAccount(second.id, "shared-account").map { it.id })</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(LedgerEventEntity("buy-1", portfolio.id, instrument.id, "BUY", "EUR", "2", "10", "1", "-21", 2))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(LedgerEventEntity("buy-invalid", portfolio.id, instrument.id, "BUY", "EUR", "2", "50", "0", "-100", 2))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(LedgerEventEntity("buy-manual", portfolio.id, instrument.id, "BUY", "EUR", "2", "10", "0", "-20", 2))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(LedgerEventEntity("buy-wrong-currency", portfolio.id, usdInstrument.id, "BUY", "EUR", "1", "10", "0", "-10", 2))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(LedgerEventEntity("deposit-1", portfolio.id, null, "DEPOSIT", "EUR", "0", "0", "0", "100", 1))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(LedgerEventEntity("deposit-1", portfolio.id, null, "DEPOSIT", "EUR", "0", "0", "0", "50", 1))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(LedgerEventEntity("deposit-eur", portfolio.id, null, "DEPOSIT", "EUR", "0", "0", "0", "100", 1))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(LedgerEventEntity("deposit-manual", portfolio.id, null, "DEPOSIT", "EUR", "0", "0", "0", "100", 1))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(LedgerEventEntity(UUID.randomUUID().toString(), "missing", null, "DEPOSIT", "EUR", "0", "0", "0", "10", 1))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(original.copy(id = "deposit-2-reversal", occurredAtEpochMillis = 3, reversesEventId = original.id))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(original.copy(id = "foreign-reversal", portfolioId = second.id, occurredAtEpochMillis = 2, reversesEventId = original.id))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(original.copy(id = "reversal-1", occurredAtEpochMillis = 2, reversesEventId = original.id))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$repository.appendEvent(original.copy(id = "reversal-2", occurredAtEpochMillis = 3, reversesEventId = original.id))</ID>
+    <ID>MaxLineLength:PortfolioRepositoryTest.kt:PortfolioRepositoryTest$val</ID>
+    <ID>MaxLineLength:PortfolioRiskReportBuilder.kt:PortfolioRiskReportBuilder$"Missing point-in-time FX observation for ${currency}/${snapshot.baseCurrency} in valuation snapshot"</ID>
+    <ID>MaxLineLength:PortfolioRiskSnapshotCapture.kt:PortfolioRiskSnapshotCapture$incompleteReasons += portfolio.id + ": " + failure::class.simpleName.orEmpty() + ": " + failure.message.orEmpty()</ID>
+    <ID>MaxLineLength:PortfolioRiskSnapshotCaptureTest.kt:PortfolioRiskSnapshotCaptureTest$assertEquals(BigDecimal("100"), snapshots.getHistory("p1").single().toCompleteDomain().performance.totalEquityBase)</ID>
+    <ID>MaxLineLength:PortfolioRiskSnapshotCaptureTest.kt:PortfolioRiskSnapshotCaptureTest$assertEquals(BigDecimal("250"), snapshots.getHistory("p2").single().toCompleteDomain().performance.totalEquityBase)</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:"Los fills se persisten en Room y se reflejan en el ledger. Al reiniciar, el estado del simulador se restaura y se reconcilian fills pendientes."</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:(overrideType != MarketSessionOverrideType.EARLY_CLOSE || overrideCloseTime.matches(Regex("\\d{2}:\\d{2}")))</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:(selectedInstrumentId != null || instrumentName.isNotBlank() &amp;&amp; instrumentType.isNotBlank())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:)</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Column</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:FilterChip(selected = cashFlowAttribution == "ACCOUNT", onClick = { cashFlowAttribution = "ACCOUNT" }, label = { Text("Cuenta") })</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:FilterChip(selected = cashFlowAttribution == "PORTFOLIO", onClick = { cashFlowAttribution = "PORTFOLIO" }, label = { Text("Cartera") })</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:FilterChip(selected = eventType == type, onClick = { eventType = type }, label = { Text(type) })</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:FilterChip(selected = paperSide == side, onClick = { paperSide = side }, label = { Text(side.name) })</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedButton(onClick = { portfolioViewModel.rejectPaperProposal(proposal.id) }) { Text("Rechazar") }</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(accountName, { accountName = it }, label = { Text("Nueva cuenta manual") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(cashFlow, { cashFlow = it }, label = { Text("Importe en $cashFlowCurrency") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(cashFlowCurrency, { cashFlowCurrency = it.uppercase().take(3) }, label = { Text("Divisa de la transferencia (ISO 4217)") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(cashFlowCurrency, { cashFlowCurrency = it.uppercase().take(3) }, label = { Text("Divisa del efectivo (ISO 4217)") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(currency, { currency = it.uppercase().take(3) }, label = { Text("Moneda base (ISO 4217)") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(fee, { fee = it }, label = { Text("Comisión") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(instrumentName, { instrumentName = it }, label = { Text("Nombre del instrumento") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(instrumentType, { instrumentType = it.uppercase() }, label = { Text("Tipo (EQUITY, ETC...)") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(listingCalendar, { listingCalendar = it.uppercase() }, label = { Text("Calendario de mercado") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(listingCurrency, { listingCurrency = it.uppercase().take(3) }, label = { Text("Divisa") }, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(listingMic, { listingMic = it.uppercase().take(4) }, label = { Text("MIC") }, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(listingSymbol, { listingSymbol = it.uppercase() }, label = { Text("Símbolo local") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(listingTimezone, { listingTimezone = it }, label = { Text("Zona horaria IANA") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(name, { name = it }, label = { Text("Nombre de cartera") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(price, { price = it }, label = { Text("Precio unitario") }, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(quantity, { quantity = it }, label = { Text("Cantidad") }, modifier = Modifier.weight(1f))</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:OutlinedTextField(transferAmount, { transferAmount = it }, label = { Text("Importe en $cashFlowCurrency") }, modifier = Modifier.fillMaxWidth())</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("Decisión: ${proposal.decidedBy ?: "—"} · ${proposal.decidedAtEpochMillis ?: "—"}")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("Fill ${fill.executionId.take(8)} · ${fill.side} · ${fill.instrumentId} / ${fill.listingId} · ${fill.quantity} × ${fill.price} ${fill.currency} · comisión ${fill.fee}")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("Introduce el símbolo y código de exchange exactos de EODHD. Al confirmar, el mapping queda marcado como verificado por el usuario.")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("La clasificación requiere confirmación explícita. No se infiere del ticker, del proveedor ni del campo histórico assetType.")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("Orden ${order.id.take(8)} · ${order.status} · listing ${proposal?.listingId ?: "—"} · cuenta ${order.brokerAccountId}")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("Paper trading · propuestas supervisadas", style = MaterialTheme.typography.titleMedium)</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("Registra el boletín oficial del operador cuando una decisión extraordinaria altere la sesión. El decreto es evidencia complementaria.")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("Registrar operación · ${selected!!.name}", style = MaterialTheme.typography.titleMedium)</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("Se registrará una nueva transferencia inversa y vinculada a la original. La corrección solo se aceptará si la cuenta receptora conserva efectivo suficiente. El historial original no se borrará.")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("Selecciona un instrumento económico y, después, su listing concreto. La moneda de la cartera no determina la moneda de negociación.")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("Simulación local sin conexión a broker real. Aprobar una propuesta envía su payload exacto al PaperBroker local.")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text("Transferencia ${originalOut.transferId?.take(8)}: $sourceName → $targetName · ${originalOut.currency} ${BigDecimal(originalOut.cashAmount).abs()}")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text(if (screenState.eodhdSyncInProgress) "Sincronizando…" else "Sincronizar cierres EOD")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text(if (screenState.paperQuoteInProgress) "Consultando bid/ask…" else "Consultar bid/ask retrasado")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:Text(if (selectedInstrumentId == null) "Crear instrumento y primer listing" else "Añadir otro listing")</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:TextButton(onClick = { portfolioViewModel.cancelPaperOrder(order.id) }) { Text("Cancelar") }</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:TextButton(onClick = { showCorrectionConfirmation = false }) { Text("Cancelar") }</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:if</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:label = { Text("${listing.localSymbol} · ${listing.mic} · ${listing.tradingCurrency} · ${listing.status}") }</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:label = { Text(if (screenState.eodhdTokenConfigured) "Actualizar token EODHD" else "Token API EODHD") }</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:limitPriceText = paperLimitPrice.takeIf { paperOrderType == BrokerOrderType.LIMIT }</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:onClick = { portfolioViewModel.executeApprovedPaperProposal(proposal.id) }</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:proposal.decisionNote?.let { Text(it, style = MaterialTheme.typography.bodySmall) }</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:selectedInstrument = instruments.firstOrNull { it.id == selectedInstrumentId }</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:val sourceName = brokerAccounts.firstOrNull { it.id == originalOut.brokerAccountId }?.displayName ?: "origen"</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:val targetName = brokerAccounts.firstOrNull { it.id == originalIn.brokerAccountId }?.displayName ?: "destino"</ID>
+    <ID>MaxLineLength:PortfolioScreen.kt:var transferPendingCorrection by remember { mutableStateOf&lt;Pair&lt;LedgerEventEntity, LedgerEventEntity&gt;?&gt;(null) }</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioScreenState$assetClassificationSummary = if (instrumentId == null) "Selecciona un instrumento para clasificarlo." else "Consultando clasificación verificada…"</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioScreenState$ledgerSummary = if (portfolio == null) "Selecciona una cartera para consultar su libro." else "Cargando libro contable…"</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$"${position.instrumentId} · ${position.listingId ?: "histórico sin listing"} · ${position.currency}: ${position.quantity.toPlainString()} uds. · coste medio ${position.averageCost.toPlainString()}"</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$"${value.currency}: efectivo ${value.cash.toPlainString()} + posiciones ${value.positionsMarketValue.toPlainString()} = ${value.totalEquity.toPlainString()}"</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$"EODHD delayed · bid ${it.bidPrice} (${it.bidAvailableQuantity}) · ask ${it.askPrice} (${it.askAvailableQuantity}) · ${it.currency} · ${Instant.ofEpochMilli(it.observedAtEpochMillis)} · ${if (it.sessionOpen) "sesión abierta" else "sesión cerrada"}"</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$"La cuenta ya tiene estado paper persistido. Para evitar descuadrar simulador y ledger, registra nuevas operaciones desde el circuito paper o utiliza otra cuenta."</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$"Volatilidad anualizada: ${percent(it.metrics.annualizedVolatility)} · Drawdown máximo: ${percent(it.metrics.maximumDrawdown)}"</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$append("Patrimonio inicial/final: ${report.openingEquity.toPlainString()} / ${report.closingEquity.toPlainString()} ${report.baseCurrency}\n")</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$append("Periodo UTC: ${Instant.ofEpochMilli(report.periodStartEpochMillis)} – ${Instant.ofEpochMilli(report.periodEndEpochMillis)}\n")</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$finalCloseTimeLocal = finalCloseTimeLocal?.trim()?.takeIf { it.isNotBlank() }?.let(LocalTime::parse)</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$if</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$if (accountId != null &amp;&amp; (state.brokerAccounts.none { it.id == accountId } || accountId == state.transferSourceAccountId)) return</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$if (listingId != null &amp;&amp; state.listings.none { it.id == listingId &amp;&amp; it.status == ListingStatus.ACTIVE.name }) return</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$marketDataStatus = "Excepción oficial registrada para ${override.exchangeCode} · ${override.sessionDate}."</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$message = if (request.eventType == "TRANSFER") "Transferencia registrada" else "Operación registrada"</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$paperQuoteSummary = "Cotización no disponible: ${failure.message ?: failure.javaClass.simpleName}"</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$paperQuoteSummary = if (listingId == null) "Selecciona un listing para consultar su bid/ask." else "Cotización paper todavía no consultada."</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$periodicReportSummary = "Informe global · ${collection.reports.size} carteras · periodo común UTC\n\n${summaries}"</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$private val marketPriceRepository = MarketPriceObservationRepository(marketPriceDatabase.marketPriceObservationDao())</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$private val sessionOverrideRepository = MarketSessionOverrideRepository(marketPriceDatabase.marketSessionOverrideDao())</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$publishMessage(if (quote == null) "No hay bid/ask verificable para el listing seleccionado" else "Cotización paper retrasada actualizada")</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$publishScreenError(IllegalArgumentException("El símbolo y exchange EODHD son obligatorios"), "Completa el mapping EODHD")</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$publishScreenError(refreshFailure, "Corrección registrada, pero no se pudo actualizar el resumen")</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$publishScreenError(refreshFailure, "Operación registrada, pero no se pudo actualizar el resumen")</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$submission.order.filledQuantity</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val cash = snapshot.cashByCurrency.entries.joinToString { "${it.key}: ${it.value.toPlainString()}" }.ifBlank { "0" }</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val correctionStatus = if (row.transferId != null &amp;&amp; allRows.any { it.reversesTransferId == row.transferId }) " · corregida" else ""</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val fee = if (operation.fee.signum() &gt; 0) " · comisión ${operation.fee.toPlainString()} ${operation.currency}" else ""</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val filteredRows = state.selectedAccountId?.let { repository.ledgerEventsForAccount(portfolioId, it) } ?: allRows</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val ledgerSummary = "Efectivo consolidado — $cash\nPor cuenta — $accountCash\nNivel cartera — $portfolioCash\nHistórico sin atribución — $legacyCash\nPosiciones — $positions"</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val legacyCash = projection.cashByCurrencyLegacyUnattributed.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val listing = repository.listingsForInstrument(proposal.instrumentId).single { it.id == proposal.listingId }</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val portfolioCash = projection.cashByCurrencyAtPortfolioLevel.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val previousFlows = complete.getOrNull(index - 1)?.metadata?.externalFlowsBase ?: snapshot.metadata.externalFlowsBase</ID>
+    <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val session = paperTradingRuntime.sessionFor(portfolio.id, proposal.brokerAccountId, listing.tradingCurrency)</ID>
+    <ID>MaxLineLength:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$}</ID>
+    <ID>MaxLineLength:PreTradeRiskEvaluatorTest.kt:PreTradeRiskEvaluatorTest$projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("-1")) }</ID>
+    <ID>MaxLineLength:PreTradeRiskEvaluatorTest.kt:PreTradeRiskEvaluatorTest$projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("6000")) }</ID>
+    <ID>MaxLineLength:PreTradeRiskEvaluatorTest.kt:PreTradeRiskEvaluatorTest$projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("6001")) }</ID>
+    <ID>MaxLineLength:StrategySignal.kt:StrategyEvaluationContextValidator$if (!currencyPattern.matches(context.currency)) reject("Currency must be an uppercase ISO-style three-letter code")</ID>
+    <ID>MaxLineLength:StrategySignal.kt:StrategySignalValidator$if (!currencyPattern.matches(signal.currency)) reject("Currency must be an uppercase ISO-style three-letter code")</ID>
+    <ID>NestedBlockDepth:EodhdMarketPriceProvider.kt:EodhdMarketPriceProvider$override suspend fun fetch: List&lt;MarketPriceObservation&gt;</ID>
+    <ID>ReturnCount:BacktestExecutionEngine.kt:BacktestExecutionEngine$fun executeScheduledIntent</ID>
+    <ID>ReturnCount:BacktestExecutionEngine.kt:BacktestExecutionEngine$fun valuationsAt: List&lt;BacktestPositionValuation&gt;?</ID>
+    <ID>ReturnCount:BrokerPortContractTest.kt:FakeBroker$override suspend fun cancelOrder: BrokerCancellationResult</ID>
+    <ID>ReturnCount:BrokerPortContractTest.kt:FakeBroker$override suspend fun submitOrder: BrokerOrderSubmission</ID>
+    <ID>ReturnCount:DailyFxRateProvider.kt:FallbackFxRateProvider$override suspend fun fetchDailyReferenceRates: List&lt;FxObservation&gt;</ID>
+    <ID>ReturnCount:EodhdCredentialStore.kt:EodhdCredentialStore$fun read: String?</ID>
+    <ID>ReturnCount:EodhdMarketPriceWorker.kt:EodhdMarketPriceWorker$override suspend fun doWork: Result</ID>
+    <ID>ReturnCount:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$suspend fun fetch: PaperMarketQuote?</ID>
+    <ID>ReturnCount:EodhdPaperSessionCalendar.kt:EodhdPaperSessionCalendar$suspend fun sessionWindow: PaperQuoteSessionWindow?</ID>
+    <ID>ReturnCount:InstrumentReference.kt:InstrumentReferenceValidator$fun isProviderMappingUsable: Boolean</ID>
+    <ID>ReturnCount:PaperBroker.kt:PaperBroker$private fun executeAvailable: BrokerOrder</ID>
+    <ID>ReturnCount:PaperBroker.kt:PaperBroker$private fun validatedQuote: Pair&lt;PaperMarketQuote?, BrokerError?&gt;</ID>
+    <ID>ReturnCount:PaperExecutionPolicyStore.kt:PaperExecutionPolicyStore$fun read: PaperExecutionPolicy?</ID>
+    <ID>ReturnCount:PortfolioViewModel.kt:PortfolioViewModel$fun confirmSelectedInstrumentClassification</ID>
+    <ID>ReturnCount:PortfolioViewModel.kt:PortfolioViewModel$fun createPaperProposal</ID>
+    <ID>ReturnCount:PortfolioViewModel.kt:PortfolioViewModel$fun processPendingPaperOrders</ID>
+    <ID>StringShouldBeRawString:EodhdPaperQuoteProviderTest.kt:EodhdPaperQuoteProviderTest$"\"currency\":\"EUR\""</ID>
+    <ID>StringShouldBeRawString:EodhdPaperQuoteProviderTest.kt:EodhdPaperQuoteProviderTest$"\"currency\":\"USD\""</ID>
+    <ID>StringShouldBeRawString:EodhdPaperQuoteProviderTest.kt:EodhdPaperQuoteProviderTest$"\"exchange\":\"XNAS\""</ID>
+    <ID>StringShouldBeRawString:EodhdPaperQuoteProviderTest.kt:EodhdPaperQuoteProviderTest$"\"exchange\":\"XNYS\""</ID>
+    <ID>StringShouldBeRawString:EodhdPaperSessionCalendarTest.kt:EodhdPaperSessionCalendarTest$",\"WorkingDays\":\"Mon,Tue,Wed,Thu,Fri\""</ID>
+    <ID>StringShouldBeRawString:EodhdPaperSessionCalendarTest.kt:EodhdPaperSessionCalendarTest$"\"ExchangeHolidays\":{\"2026-12-08\":{\"Holiday\":\"Closure\",\"Type\":\"Official\"}}"</ID>
+    <ID>StringShouldBeRawString:EodhdPaperSessionCalendarTest.kt:EodhdPaperSessionCalendarTest$"\"ExchangeHolidays\":{\"2026-12-08\":{\"Holiday\":\"Special\",\"Type\":\"EarlyClose\",\"EarlyClose\":\"13:00:00\"}}"</ID>
+    <ID>StringShouldBeRawString:PortfolioPeriodicReportCalculatorTest.kt:PortfolioPeriodicReportCalculatorTest$"\"Ahorro, \"\"largo plazo\"\"\",EUR"</ID>
+    <ID>StringShouldBeRawString:PortfolioScreen.kt:"\\d{4}-\\d{2}-\\d{2}"</ID>
+    <ID>StringShouldBeRawString:PortfolioValuationSnapshot.kt:PortfolioValuationSnapshotValidator$"\\d{4}-\\d{2}-\\d{2}"</ID>
+    <ID>StringShouldBeRawString:PortfolioValuationSnapshotProvenance.kt:PortfolioValuationSnapshotProvenance$"$portfolioId\n$valuationAtEpochMillis\n$ledger\n$performancePayload"</ID>
+    <ID>StringShouldBeRawString:PortfolioViewModel.kt:PortfolioViewModel$"Efectivo consolidado — $cash\nPor cuenta — $accountCash\nNivel cartera — $portfolioCash\nHistórico sin atribución — $legacyCash\nPosiciones — $positions"</ID>
+    <ID>StringShouldBeRawString:UrlConnectionEcbFxTransportTest.kt:UrlConnectionEcbFxTransportTest$"HTTP/1.1 $status $reason\r\n" + "Content-Type: text/plain; charset=utf-8\r\n" + "Content-Length: ${bytes.size}\r\n" + "Connection: close\r\n\r\n"</ID>
+    <ID>SwallowedException:DailyFxRateProvider.kt:FallbackFxRateProvider$error: IOException</ID>
+    <ID>SwallowedException:EodhdMarketPriceProvider.kt:EodhdMarketPriceProvider$failure: HttpTextTransportException</ID>
+    <ID>ThrowsCount:Accounting.kt:LedgerProjector$fun projectDetailed: PortfolioProjection</ID>
+    <ID>ThrowsCount:Accounting.kt:LedgerProjector$private fun projectEffective: PortfolioSnapshot</ID>
+    <ID>ThrowsCount:Accounting.kt:LedgerProjector$private fun validateAttribution</ID>
+    <ID>ThrowsCount:Accounting.kt:LedgerProjector$private fun validateTransferPairs</ID>
+    <ID>ThrowsCount:DailyFxRateProvider.kt:FrankfurterFxProvider$override suspend fun fetchDailyReferenceRates: List&lt;FxObservation&gt;</ID>
+    <ID>ThrowsCount:DailyFxRateProvider.kt:FrankfurterFxProvider$private fun parseCsv: List&lt;FxObservation&gt;</ID>
+    <ID>ThrowsCount:EcbFxProvider.kt:EcbFxProvider$private fun parseCsv: List&lt;FxObservation&gt;</ID>
+    <ID>ThrowsCount:EodhdMarketPriceProvider.kt:EodhdMarketPriceProvider$override suspend fun fetch: List&lt;MarketPriceObservation&gt;</ID>
+    <ID>ThrowsCount:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$suspend fun fetch: PaperMarketQuote?</ID>
+    <ID>ThrowsCount:EodhdPaperSessionCalendar.kt:EodhdPaperSessionCalendar$private suspend fun exchangeCalendar: ExchangeCalendar</ID>
+    <ID>ThrowsCount:EodhdPaperSessionCalendar.kt:EodhdPaperSessionCalendar$suspend fun sessionWindow: PaperQuoteSessionWindow?</ID>
+    <ID>ThrowsCount:PaperTradingSession.kt:PaperTradingSession$suspend fun processPendingOrders : List&lt;com.aportiq.core.domain.BrokerOrder&gt;</ID>
+    <ID>ThrowsCount:PortfolioDatabase.kt:PortfolioDao$private suspend fun validateNewEvent</ID>
+    <ID>ThrowsCount:PortfolioPerformance.kt:PortfolioPerformanceCalculator$fun calculate: PortfolioPerformanceSnapshot</ID>
+    <ID>TooGenericExceptionCaught:DailyFxRateProvider.kt:FrankfurterFxProvider$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:EcbFxWork.kt:EcbFxSyncWorker$error: Exception</ID>
+    <ID>TooGenericExceptionCaught:EodhdMarketPriceProvider.kt:EodhdMarketPriceProvider$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:EodhdMarketPriceWorker.kt:EodhdMarketPriceWorker$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:EodhdPaperQuoteProvider.kt:EodhdPaperQuoteProvider$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:EodhdPaperSessionCalendar.kt:EodhdPaperSessionCalendar$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:PaperBrokerStateCodec.kt:PaperBrokerStateCodec$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:PortfolioPerformanceSnapshotCodec.kt:PortfolioPerformanceSnapshotCodec$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:PortfolioRiskSnapshotCapture.kt:PortfolioRiskSnapshotCapture$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:PortfolioViewModel.kt:PortfolioViewModel$failure: Exception</ID>
+    <ID>TooGenericExceptionCaught:PortfolioViewModel.kt:PortfolioViewModel$refreshFailure: Exception</ID>
+    <ID>TooGenericExceptionCaught:UrlConnectionTextHttpClient.kt:UrlConnectionTextHttpClient$error: Exception</ID>
+    <ID>TooManyFunctions:PaperBroker.kt:PaperBroker : BrokerPort</ID>
+    <ID>TooManyFunctions:PaperBrokerStateCodec.kt:PaperBrokerStateCodec</ID>
+    <ID>TooManyFunctions:PaperTradingRepository.kt:PaperTradingRepository</ID>
+    <ID>TooManyFunctions:PortfolioDatabase.kt:PortfolioDao</ID>
+    <ID>TooManyFunctions:PortfolioRepository.kt:PortfolioRepository</ID>
+    <ID>TooManyFunctions:PortfolioViewModel.kt:PortfolioViewModel : AndroidViewModel</ID>
+    <ID>WildcardImport:AccountLedgerProjectorTest.kt:import org.junit.Assert.*</ID>
+    <ID>WildcardImport:BacktestWalkForwardEvaluationPayloadCodecTest.kt:import com.aportiq.core.domain.*</ID>
+    <ID>WildcardImport:BrokerPortContractTest.kt:import org.junit.Assert.*</ID>
+    <ID>WildcardImport:LedgerProjectorTest.kt:import org.junit.Assert.*</ID>
+    <ID>WildcardImport:PaperBrokerStateCodec.kt:import com.aportiq.core.domain.*</ID>
+    <ID>WildcardImport:PaperBrokerTest.kt:import org.junit.Assert.*</ID>
+    <ID>WildcardImport:PaperTradingRepositoryTest.kt:import org.junit.Assert.*</ID>
+    <ID>WildcardImport:PortfolioPerformanceCalculatorTest.kt:import org.junit.Assert.*</ID>
+    <ID>WildcardImport:PortfolioScreen.kt:import androidx.compose.foundation.layout.*</ID>
+    <ID>WildcardImport:PortfolioScreen.kt:import androidx.compose.material3.*</ID>
+    <ID>WildcardImport:PortfolioScreen.kt:import androidx.compose.runtime.*</ID>
+  </CurrentIssues>
+</SmellBaseline>
