@@ -58,7 +58,7 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 | Backtesting | `BacktestExecutionEngine.kt`, `BacktestDatasetIntegrity.kt`, `BacktestWalkForwardPlanner.kt`, `BacktestWalkForwardEvaluator.kt`, `BacktestRiskMetrics.kt`, `BacktestEquityCurveSampler.kt` | `BacktestExperimentRunner.kt`, `BacktestExperimentDao.kt`, `BacktestDatasetDao.kt`, `BacktestExperimentPayloadCodec.kt`, `BacktestWalkForwardEvaluationDao.kt`, `BacktestWalkForwardEvaluationPayloadCodec.kt`, `BacktestWalkForwardEvaluationStore.kt` | — |
 | Informes | `PortfolioReturns.kt`, `PortfolioPeriodicReport.kt`, `BenchmarkReporting.kt`, `BenchmarkSelectionPolicy.kt` | — | exportación CSV en `PortfolioViewModel.kt` |
 | Contrato de estrategia | `StrategySignal.kt` | — | — |
-| UI y arranque | — | — | `MainActivity.kt`, `PortfolioScreen.kt`, `PortfolioViewModel.kt`, `AportIqApplication.kt` |
+| UI y arranque | — | — | `MainActivity.kt`, `PortfolioScreen.kt`, `PortfolioViewModel.kt`, `PortfolioSummaryText.kt` (textos de resumen y `runCatchingCancellable`), `AportIqApplication.kt` |
 
 - Existen solo en dominio/datos y pruebas, sin UI ni flujo productivo: evaluador preoperación y perfiles de riesgo (el gate no está conectado a paper, #201), contrato de señales, backtesting y walk-forward, selección y comparación de benchmarks.
 
@@ -117,7 +117,7 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 
 ## Límites conocidos
 
-- `PortfolioViewModel.kt` (1360 líneas), `PortfolioDatabase.kt` (960) y `PortfolioScreen.kt` concentran demasiadas responsabilidades, con reglas de negocio dentro de DAO (#234, #235, #238).
+- `PortfolioViewModel.kt` (1347 líneas), `PortfolioDatabase.kt` (989) y `PortfolioScreen.kt` concentran demasiadas responsabilidades, con reglas de negocio dentro de DAO (#234, #235, #238).
 - UI y repositorios aún intercambian entidades Room en lugar de tipos de dominio (#240).
 - Esquemas Room v4–v8 de `PortfolioDatabase` sin exportar (#229).
 - Paper y real no tienen un modo de cuenta explícito que los aísle en datos e informes (#202).

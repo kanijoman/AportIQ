@@ -111,7 +111,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 ## Patrones obligatorios
 - Dinero: `BigDecimal` + `MathContext.DECIMAL128` en productos/divisiones encadenados; comparar con `compareTo`, no `equals`.
 - Tiempo: `Clock` inyectado; nunca `System.currentTimeMillis()` ni `LocalDate.now()` en lógica.
-- Corrutinas: relanzar `CancellationException`; nada de `runCatching`/`catch (Exception)` que la trague.
+- Corrutinas: relanzar `CancellationException`; nada de `runCatching`/`catch (Exception)` que la trague (en `app`, `runCatchingCancellable`).
 - Room: cambio de esquema ⇒ nueva migración en la lista única de migraciones de la BD + `N.json` exportado + test de migración. Reglas de negocio en dominio, no en DAOs.
 - Capas: repositorios devuelven tipos de dominio; la UI no conoce entidades Room; el ViewModel orquesta casos de uso, no calcula.
 
