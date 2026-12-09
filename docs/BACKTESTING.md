@@ -120,3 +120,12 @@ Cada ejecución conserva una curva de equity point-in-time: snapshot inicial, ti
 El resumen walk-forward informa media y mediana de TWR por fold, media de benchmark y exceso, desviación típica muestral, duración OOS, número de gaps y si las ventanas test son contiguas. No multiplica retornos ni enlaza capital entre folds: cada fold se ejecuta con caja independiente y el resumen no pretende ser una curva de patrimonio continua. Si hay huecos temporales, quedan explícitos en `gapCount` y `testWindowsContiguous`.
 
 La cobertura declarada del universo tampoco puede extenderse más allá del timestamp de captura del dataset. Los límites de cobertura y la pertenencia histórica forman parte de la procedencia versionada.
+
+
+### Evidencia persistente de evaluación walk-forward (décimo corte IP-15)
+
+Room schema v10 añade `backtest_walk_forward_evaluations`, un registro append-only que conserva el payload canónico y versionado de la evaluación completa: ventanas train/validation/test, resultado tipado de cada fold, comparación portfolio/benchmark, resumen OOS y base del universo. La identidad enlaza dataset/version/fingerprint, estrategia/version, fingerprint de configuración y timestamp de creación.
+
+`BacktestWalkForwardEvaluationStore` solo acepta resultados cuando el dataset inmutable ya está persistido, la huella coincide en todos los folds y el universo está acreditado como point-in-time sin riesgo de survivorship. Repetir el mismo ID con evidencia idéntica es idempotente; reutilizarlo con contenido distinto falla sin sobrescribir el registro. El codec `aportiq-walk-forward-evaluation-v1` usa registros length-prefixed UTF-8 y decimales normalizados; los resultados de cada fold reutilizan el codec versionado del motor.
+
+Esta persistencia conserva evidencia, no entrena estrategias ni demuestra por sí sola que el caller haya ajustado parámetros exclusivamente con train/validation. La generación de señales OOS sigue siendo responsabilidad del caller y debe respetar los límites temporales y el embargo del planificador.
