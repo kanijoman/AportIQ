@@ -47,7 +47,7 @@ class PortfolioDatabaseMigrationDeviceTest {
         }
 
         val migrated = Room.databaseBuilder(context, PortfolioDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(*PORTFOLIO_DATABASE_MIGRATIONS)
             .build()
         try {
             val dao = migrated.portfolioDao()
@@ -81,7 +81,7 @@ class PortfolioDatabaseMigrationDeviceTest {
             assertEquals(0, legacyPosition.quantity.compareTo(java.math.BigDecimal("2")))
             assertEquals(0, legacyPosition.averageCost.compareTo(java.math.BigDecimal("10.50")))
             assertEquals(emptyList<ListingEntity>(), dao.getListingsForInstrument("legacy-instrument"))
-            assertEquals(4, migrated.openHelper.writableDatabase.version)
+            assertEquals(PORTFOLIO_DATABASE_MIGRATIONS.last().endVersion, migrated.openHelper.writableDatabase.version)
         } finally {
             migrated.close()
             context.deleteDatabase(name)

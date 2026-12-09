@@ -954,6 +954,16 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
     }
 }
 
+/**
+ * Every migration of [PortfolioDatabase], in order. Production code and migration
+ * tests must both use this list so a new schema version cannot be registered in
+ * one place and forgotten in the other.
+ */
+val PORTFOLIO_DATABASE_MIGRATIONS: Array<Migration> = arrayOf(
+    MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
+    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
+)
+
 @Database(
     entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class, PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class, PaperExecutionRecordEntity::class, ExecutionAuditEventEntity::class, BacktestExperimentEntity::class, BacktestDatasetEntity::class, BacktestWalkForwardEvaluationEntity::class],
     version = 10,
@@ -971,7 +981,7 @@ abstract class PortfolioDatabase : RoomDatabase() {
 
         fun get(context: Context): PortfolioDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: Room.databaseBuilder(context.applicationContext, PortfolioDatabase::class.java, "aportiq.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(*PORTFOLIO_DATABASE_MIGRATIONS)
                 .build()
                 .also { INSTANCE = it }
         }
