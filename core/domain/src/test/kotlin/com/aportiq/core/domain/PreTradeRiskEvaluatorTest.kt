@@ -103,18 +103,22 @@ class PreTradeRiskEvaluatorTest {
         side: ProposedOrderSide = ProposedOrderSide.BUY,
         quantity: String = "5",
         limitPrice: String = "100.25",
-        orderValue: String = "500",
+        orderValue: String? = null,
         costs: String = "2",
         estimatedLoss: String = "50",
-        currency: String = "EUR"
+        currency: String = "EUR",
+        fxToBase: String = "1",
+        listingId: String = "listing-1"
     ) = ProposedOrder(
         proposalId = "proposal-1",
         instrumentId = "instrument-1",
+        listingId = listingId,
         side = side,
         quantity = bd(quantity),
         limitPrice = bd(limitPrice),
         currency = currency,
-        orderValueBaseCurrency = bd(orderValue),
+        fxRateToBaseCurrency = bd(fxToBase),
+        orderValueBaseCurrency = orderValue?.let(::bd) ?: bd(quantity).multiply(bd(limitPrice)).multiply(bd(fxToBase)),
         estimatedCostsBaseCurrency = bd(costs),
         estimatedLossBaseCurrency = bd(estimatedLoss)
     )
@@ -149,6 +153,8 @@ class PreTradeRiskEvaluatorTest {
         drawdownFraction = bd(drawdown),
         ordersInWindow = orders,
         latestMarketPrice = bd(latestPrice),
+        latestMarketPriceListingId = "listing-1",
+        latestMarketPriceCurrency = "EUR",
         latestMarketPriceObservedAtEpochMillis = latestPriceAt,
         valuationAsOfEpochMillis = valuationAt,
         killSwitchActive = killSwitch,
@@ -642,7 +648,7 @@ class PreTradeRiskEvaluatorTest {
     }
 
     @Test
-    fun rejectsUnverifiedStaleOrIncompatibleAssetClassMetadata() {
+    fun rejectsUnverifiedFutureExpiredOrIncompatibleAssetClassMetadata() {
         assertRejected(
             request(instrumentClassification = verifiedClassification.copy(sourceId = " ")),
             PreTradeRejectionReason.INVALID_ASSET_CLASS_CLASSIFICATION
@@ -655,8 +661,9 @@ class PreTradeRiskEvaluatorTest {
             request(instrumentClassification = verifiedClassification.copy(verifiedAtEpochMillis = now + 1)),
             PreTradeRejectionReason.INVALID_ASSET_CLASS_CLASSIFICATION
         )
+        // An old verification is still valid (#207, R5); what invalidates it is its effective interval ending.
         assertRejected(
-            request(instrumentClassification = verifiedClassification.copy(verifiedAtEpochMillis = 1L)),
+            request(instrumentClassification = verifiedClassification.copy(validToEpochMillis = now)),
             PreTradeRejectionReason.INVALID_ASSET_CLASS_CLASSIFICATION
         )
     }
@@ -779,6 +786,73 @@ class PreTradeRiskEvaluatorTest {
         assertEquals(PreTradeDecisionStatus.APPROVED, result.status)
     }
 
+    /** #207 (R4): an invalid risk profile was reported as an invalid signal. */
+    @Test
+    fun invalidRiskProfileIsReportedAsSuchAndNotAsAnInvalidSignalRegression() {
+        val disabled = riskSnapshot.copy(profile = profile.copy(status = RiskProfileStatus.DISABLED))
+        val result = PreTradeRiskEvaluator.evaluate(request(riskSnapshot = disabled))
+
+        assertEquals(listOf(PreTradeRejectionReason.INVALID_RISK_PROFILE), result.reasons)
+    }
+
+    /** #207 (R5): a classification expired with the maximum age of market data (seconds) instead of its validity. */
+    @Test
+    fun classificationIsJudgedByItsValidityNotByTheMarketDataAgeRegression() {
+        val verifiedLongAgo = verifiedClassification.copy(verifiedAtEpochMillis = 1_000L, validFromEpochMillis = 1_000L)
+        assertEquals(
+            PreTradeDecisionStatus.APPROVED,
+            PreTradeRiskEvaluator.evaluate(request(instrumentClassification = verifiedLongAgo)).status
+        )
+        val notYetEffective = verifiedClassification.copy(validFromEpochMillis = now + 1)
+        val alreadyExpired = verifiedLongAgo.copy(validToEpochMillis = now)
+        val notYetKnown = verifiedClassification.copy(verifiedAtEpochMillis = now + 1, validFromEpochMillis = 0L)
+        for (classification in listOf(notYetEffective, alreadyExpired, notYetKnown)) {
+            assertRejected(
+                request(instrumentClassification = classification),
+                PreTradeRejectionReason.INVALID_ASSET_CLASS_CLASSIFICATION
+            )
+        }
+    }
+
+    /** #207 (R6): the base-currency order value was trusted instead of reconciled with quantity, price and FX. */
+    @Test
+    fun orderValueMustReconcileWithQuantityLimitPriceAndFxRegression() {
+        assertRejected(request(proposal = proposal(orderValue = "400")), PreTradeRejectionReason.ORDER_VALUE_MISMATCH)
+        assertRejected(
+            request(proposal = proposal(fxToBase = "1.1", orderValue = "551.375")),
+            PreTradeRejectionReason.ORDER_VALUE_MISMATCH
+        )
+        val withinRounding = PreTradeRiskEvaluator.evaluate(request(proposal = proposal(orderValue = "501.254")))
+        assertEquals(PreTradeDecisionStatus.APPROVED, withinRounding.status)
+        assertRejected(
+            request(proposal = proposal(listingId = " ")),
+            PreTradeRejectionReason.INVALID_PROPOSAL
+        )
+    }
+
+    /** #207 (R6): the market price carried no listing or currency, so a price of another listing could pass. */
+    @Test
+    fun marketPriceOfAnotherListingOrCurrencyIsRejectedRegression() {
+        assertRejected(
+            request(state = state().copy(latestMarketPriceListingId = "listing-2")),
+            PreTradeRejectionReason.MARKET_DATA_SCOPE_MISMATCH
+        )
+        assertRejected(
+            request(state = state().copy(latestMarketPriceCurrency = "USD")),
+            PreTradeRejectionReason.MARKET_DATA_SCOPE_MISMATCH
+        )
+    }
+
+    /** #207 (R7): the age of the risk-profile snapshot was never checked. */
+    @Test
+    fun staleRiskSnapshotIsRejectedRegression() {
+        fun snapshotAt(at: Long) = request(riskSnapshot = riskSnapshot.copy(evaluatedAtEpochMillis = at))
+        val result = PreTradeRiskEvaluator.evaluate(snapshotAt(8_999L))
+        assertEquals(listOf(PreTradeRejectionReason.STALE_RISK_SNAPSHOT), result.reasons)
+        val atLimit = PreTradeRiskEvaluator.evaluate(snapshotAt(9_000L))
+        assertEquals(PreTradeDecisionStatus.APPROVED, atLimit.status)
+    }
+
     /**
      * Characterization of the full rejection list, order included, for adversarial requests (#239): splitting
      * `evaluate` into rules must not add, drop or reorder any reason.
@@ -821,6 +895,7 @@ class PreTradeRiskEvaluatorTest {
             "SIGNAL_SCOPE_MISMATCH",
             "UNSUPPORTED_SIGNAL_ACTION",
             "INVALID_PROPOSAL",
+            "MARKET_DATA_SCOPE_MISMATCH",
             "PORTFOLIO_SCOPE_MISMATCH",
             "KILL_SWITCH_ACTIVE",
             "MARKET_CLOSED",

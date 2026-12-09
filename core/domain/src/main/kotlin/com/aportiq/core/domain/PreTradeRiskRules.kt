@@ -10,6 +10,16 @@ private val zero = BigDecimal.ZERO
 private val one = BigDecimal.ONE
 private val currencyPattern = Regex("[A-Z]{3}")
 
+/** Largest difference tolerated between a declared base-currency order value and quantity × price × FX. */
+private val orderValueTolerance = BigDecimal("0.01")
+
+private inline fun passes(validation: () -> Unit): Boolean = try {
+    validation()
+    true
+} catch (_: IllegalArgumentException) {
+    false
+}
+
 /** One pre-trade evaluation in progress: its inputs, the limits derived from them and the reasons found, in order. */
 internal class PreTradeCheck(request: PreTradeEvaluationRequest) {
     val signal = request.signal
@@ -61,7 +71,10 @@ private object SignalGuards {
 
     private fun signalAndProfileValidity(c: PreTradeCheck) {
         c.rejectIf(!passes { StrategySignalValidator.validate(c.signal) }, Reason.INVALID_SIGNAL)
-        c.rejectIf(!passes { RiskProfileValidator.validate(c.profile, c.snapshot.guardrails) }, Reason.INVALID_SIGNAL)
+        c.rejectIf(
+            !passes { RiskProfileValidator.validate(c.profile, c.snapshot.guardrails) },
+            Reason.INVALID_RISK_PROFILE
+        )
         c.rejectIf(c.signal.generatedAtEpochMillis > c.now, Reason.INVALID_SIGNAL)
     }
 
@@ -79,23 +92,29 @@ private object SignalGuards {
         }
         c.rejectIf(expectedSide != null && c.proposal.side != expectedSide, Reason.SIGNAL_SIDE_MISMATCH)
     }
-
-    private inline fun passes(validation: () -> Unit): Boolean = try {
-        validation()
-        true
-    } catch (_: IllegalArgumentException) {
-        false
-    }
 }
 
 /** The proposal, the portfolio state and the market data are well formed and agree on scope and currency. */
 private object InputGuards {
     val rules: List<PreTradeRule> = listOf(
-        this::proposalShape, this::portfolioStateShape, this::marketDataShape,
+        this::proposalShape, this::orderValueReconciliation, this::portfolioStateShape, this::marketDataShape,
         this::scopeAndCurrency, this::tradingStatus
     )
 
     private fun proposalShape(c: PreTradeCheck) = c.rejectIf(!c.proposal.isWellFormed(), Reason.INVALID_PROPOSAL)
+
+    /** Only for a well-formed proposal: a malformed one is already rejected and has nothing to reconcile. */
+    private fun orderValueReconciliation(c: PreTradeCheck) {
+        val proposal = c.proposal
+        if (!proposal.isWellFormed()) return
+        val computed = proposal.quantity.multiply(proposal.limitPrice).multiply(proposal.fxRateToBaseCurrency)
+        val sameCurrencyWithFx = proposal.currency == c.state.baseCurrency &&
+            proposal.fxRateToBaseCurrency.compareTo(one) != 0
+        c.rejectIf(
+            proposal.orderValueBaseCurrency.subtract(computed).abs() > orderValueTolerance || sameCurrencyWithFx,
+            Reason.ORDER_VALUE_MISMATCH
+        )
+    }
 
     private fun portfolioStateShape(c: PreTradeCheck) =
         c.rejectIf(!c.state.isWellFormed(), Reason.INVALID_PORTFOLIO_STATE)
@@ -105,6 +124,11 @@ private object InputGuards {
         c.rejectIf(
             state.latestMarketPrice <= zero || !c.isKnown(state.latestMarketPriceObservedAtEpochMillis),
             Reason.INVALID_MARKET_DATA
+        )
+        c.rejectIf(
+            state.latestMarketPriceListingId != c.proposal.listingId ||
+                state.latestMarketPriceCurrency != c.proposal.currency,
+            Reason.MARKET_DATA_SCOPE_MISMATCH
         )
         c.rejectIf(!c.isKnown(state.valuationAsOfEpochMillis), Reason.INVALID_PORTFOLIO_VALUATION)
     }
@@ -127,8 +151,8 @@ private object InputGuards {
     }
 
     private fun ProposedOrder.isWellFormed() =
-        proposalId.isNotBlank() && instrumentId.isNotBlank() &&
-            quantity > zero && limitPrice > zero && currencyPattern.matches(currency) &&
+        proposalId.isNotBlank() && instrumentId.isNotBlank() && listingId.isNotBlank() &&
+            fxRateToBaseCurrency > zero && quantity > zero && limitPrice > zero && currencyPattern.matches(currency) &&
             orderValueBaseCurrency > zero && estimatedCostsBaseCurrency >= zero && estimatedLossBaseCurrency > zero
 
     private fun PreTradePortfolioState.isWellFormed() =
@@ -212,6 +236,7 @@ private object PriceGuards {
         c.rejectIf(c.isStale(c.state.latestMarketPriceObservedAtEpochMillis), Reason.STALE_MARKET_DATA)
         c.rejectIf(c.isStale(c.signal.priceObservedAtEpochMillis), Reason.STALE_MARKET_DATA)
         c.rejectIf(c.isStale(c.state.valuationAsOfEpochMillis), Reason.STALE_PORTFOLIO_VALUATION)
+        c.rejectIf(c.isStale(c.snapshot.evaluatedAtEpochMillis), Reason.STALE_RISK_SNAPSHOT)
     }
 
     private fun priceDeviation(c: PreTradeCheck) {
@@ -309,12 +334,13 @@ private object ExposureGuards {
 
     private fun String?.differsFrom(taxonomyVersion: String) = this != null && this != taxonomyVersion
 
+    /**
+     * A classification counts while it is valid (verified, known and effective at the evaluation), not while it is
+     * younger than the market-data age: a classification is reference data, not a quote.
+     */
     private fun isTrustworthy(c: PreTradeCheck, classification: VerifiedAssetClassification) =
-        classification.instrumentId.isNotBlank() &&
-            classification.sourceId.isNotBlank() &&
-            classification.taxonomyVersion == ASSET_CLASS_TAXONOMY_VERSION &&
-            c.isKnown(classification.verifiedAtEpochMillis) &&
-            c.now - classification.verifiedAtEpochMillis <= c.maxAgeMillis
+        passes { VerifiedAssetClassificationValidator.validate(classification) } &&
+            classification.isKnownAt(c.now) && classification.isEffectiveAt(c.now)
 
     private fun AssetClassExposureGuardrails.isWellFormed() =
         maxExposurePct > zero && maxExposurePct <= one && taxonomyVersion == ASSET_CLASS_TAXONOMY_VERSION

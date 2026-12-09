@@ -9,6 +9,7 @@ enum class PreTradeDecisionStatus { APPROVED, REJECTED }
 enum class PreTradeRejectionReason {
     INVALID_EVALUATION_TIME,
     INVALID_SIGNAL,
+    INVALID_RISK_PROFILE,
     SIGNAL_EXPIRED,
     SIGNAL_SCOPE_MISMATCH,
     PORTFOLIO_SCOPE_MISMATCH,
@@ -16,11 +17,14 @@ enum class PreTradeRejectionReason {
     UNSUPPORTED_SIGNAL_ACTION,
     SIGNAL_SIDE_MISMATCH,
     INVALID_PROPOSAL,
+    ORDER_VALUE_MISMATCH,
     INVALID_PORTFOLIO_STATE,
     INVALID_MARKET_DATA,
+    MARKET_DATA_SCOPE_MISMATCH,
     INVALID_PORTFOLIO_VALUATION,
     STALE_MARKET_DATA,
     STALE_PORTFOLIO_VALUATION,
+    STALE_RISK_SNAPSHOT,
     CURRENCY_MISMATCH,
     KILL_SWITCH_ACTIVE,
     MARKET_CLOSED,
@@ -91,10 +95,16 @@ data class MarketQualitySnapshot(
 data class ProposedOrder(
     val proposalId: String,
     val instrumentId: String,
+    /** The exact listing the order targets; market data must belong to it. */
+    val listingId: String,
     val side: ProposedOrderSide,
     val quantity: BigDecimal,
     val limitPrice: BigDecimal,
+    /** Currency of [limitPrice] (the listing's trading currency). */
     val currency: String,
+    /** Units of base currency per unit of [currency]; 1 when they are the same. */
+    val fxRateToBaseCurrency: BigDecimal,
+    /** Must reconcile with quantity × limitPrice × fxRateToBaseCurrency. */
     val orderValueBaseCurrency: BigDecimal,
     val estimatedCostsBaseCurrency: BigDecimal,
     val estimatedLossBaseCurrency: BigDecimal
@@ -121,6 +131,9 @@ data class PreTradePortfolioState(
     val drawdownFraction: BigDecimal,
     val ordersInWindow: Int,
     val latestMarketPrice: BigDecimal,
+    /** Listing and currency of [latestMarketPrice]: a price of another listing or currency is not comparable. */
+    val latestMarketPriceListingId: String,
+    val latestMarketPriceCurrency: String,
     val latestMarketPriceObservedAtEpochMillis: Long,
     val valuationAsOfEpochMillis: Long,
     val killSwitchActive: Boolean,
