@@ -93,6 +93,7 @@ Cómo se prepara el entorno, se compila, se publica y se protege AportIQ (app An
 - Los pushes posteriores no disparan otra revisión; no volver a pedirla en el mismo PR.
 - Hallazgos válidos fuera del alcance del PR se convierten en issues.
 - CodeRabbit omite los PRs de más de 100 ficheros; partir el cambio si se quiere revisión.
+- Si CodeRabbit responde que no tiene cuota (rate limit), se ignora para ese PR: no se reintenta ni se espera; el PR sigue su curso con el CI y la revisión del usuario (decisión del usuario, 09/12/2026).
 
 ## Incidentes
 
