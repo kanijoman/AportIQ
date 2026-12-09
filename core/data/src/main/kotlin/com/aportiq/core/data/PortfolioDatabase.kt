@@ -903,6 +903,24 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
     }
 }
 
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS backtest_walk_forward_evaluations (
+            evaluationId TEXT NOT NULL PRIMARY KEY,
+            datasetId TEXT NOT NULL,
+            datasetVersion TEXT NOT NULL,
+            datasetFingerprint TEXT NOT NULL,
+            strategyId TEXT NOT NULL,
+            strategyVersion TEXT NOT NULL,
+            configurationFingerprint TEXT NOT NULL,
+            evaluationPayload TEXT NOT NULL,
+            createdAtEpochMillis INTEGER NOT NULL
+        )""".trimIndent())
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_backtest_walk_forward_evaluations_datasetId_datasetVersion_createdAtEpochMillis ON backtest_walk_forward_evaluations(datasetId, datasetVersion, createdAtEpochMillis)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_backtest_walk_forward_evaluations_strategyId_strategyVersion_createdAtEpochMillis ON backtest_walk_forward_evaluations(strategyId, strategyVersion, createdAtEpochMillis)")
+    }
+}
+
 val MIGRATION_8_9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("""CREATE TABLE IF NOT EXISTS backtest_datasets (
@@ -937,15 +955,15 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
 }
 
 @Database(
-    entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class, PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class, PaperExecutionRecordEntity::class, ExecutionAuditEventEntity::class, BacktestExperimentEntity::class, BacktestDatasetEntity::class],
-    version = 9,
+    entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class, PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class, PaperExecutionRecordEntity::class, ExecutionAuditEventEntity::class, BacktestExperimentEntity::class, BacktestDatasetEntity::class, BacktestWalkForwardEvaluationEntity::class],
+    version = 10,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
     abstract fun portfolioDao(): PortfolioDao
     abstract fun portfolioValuationSnapshotDao(): PortfolioValuationSnapshotDao
     abstract fun backtestExperimentDao(): BacktestExperimentDao
-    abstract fun backtestDatasetDao(): BacktestDatasetDao
+    abstract fun backtestDatasetDao(): BacktestDatasetDao\n    abstract fun backtestWalkForwardEvaluationDao(): BacktestWalkForwardEvaluationDao
 
     companion object {
         @Volatile private var INSTANCE: PortfolioDatabase? = null
