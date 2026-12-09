@@ -1,6 +1,7 @@
 package com.aportiq.core.data
 
 import com.aportiq.core.domain.BacktestDataset
+import com.aportiq.core.domain.BacktestDatasetIntegrity
 import com.aportiq.core.domain.BacktestWalkForwardEvaluationResult
 
 /**
@@ -24,6 +25,7 @@ class BacktestWalkForwardEvaluationStore(
         require(evaluationId.isNotBlank())
         require(strategyId.isNotBlank() && strategyVersion.isNotBlank())
         require(configurationFingerprint.isNotBlank() && createdAtEpochMillis >= 0L)
+        BacktestDatasetIntegrity.verify(dataset)
         val manifest = dataset.manifest
         val persistedDataset = requireNotNull(datasetDao.get(manifest.datasetId, manifest.version)) {
             "Walk-forward evaluation requires a previously persisted immutable dataset"
@@ -36,9 +38,14 @@ class BacktestWalkForwardEvaluationStore(
             !evaluation.survivorshipBiasRisk) {
             "Persisted walk-forward evidence requires a verified point-in-time universe"
         }
-        require(evaluation.folds.isNotEmpty() && evaluation.folds.all {
-            it.runResult.datasetFingerprint == manifest.contentFingerprint
-        }) {
+        require(evaluation.folds.isNotEmpty() &&
+            evaluation.summary.foldCount == evaluation.folds.size &&
+            evaluation.folds.map { it.fold.foldIndex }.distinct().size == evaluation.folds.size &&
+            evaluation.folds.all {
+                it.runResult.datasetFingerprint == manifest.contentFingerprint &&
+                    it.benchmarkComparison.startAtEpochMillis == it.fold.test.startInclusive &&
+                    it.benchmarkComparison.endAtEpochMillis == it.fold.test.endExclusive - 1L
+            }) {
             "Every fold result must reference the exact persisted dataset fingerprint"
         }
         return evaluationDao.appendImmutable(
