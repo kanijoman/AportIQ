@@ -26,7 +26,8 @@ class EodhdMarketPriceProviderTest {
         providerSymbol = "VOD.LSE",
         providerExchange = "LSE",
         timezone = "Europe/London",
-        calendarId = "XLON"
+        calendarId = "XLON",
+        mic = "XLON"
     )
 
     private val request = MarketPriceSyncRequest(
@@ -127,7 +128,7 @@ class EodhdMarketPriceProviderTest {
     fun authoritativeFullClosureOverridesNormalExchangeCalendarAndDropsDailyBar() = runBlocking {
         val override = MarketSessionOverride(
             id = "lse-2026-12-04-closure",
-            exchangeCode = "LSE",
+            exchangeCode = "XLON",
             sessionDate = LocalDate.parse("2026-12-04"),
             type = MarketSessionOverrideType.FULL_CLOSURE,
             finalCloseTimeLocal = null,
@@ -140,8 +141,9 @@ class EodhdMarketPriceProviderTest {
             apiToken = "test-token",
             httpGet = { url -> if (url.contains("/api/v2/exchange-details/")) standardExchangeDetails else dailyBar },
             nowEpochMillis = { Instant.parse("2026-12-06T10:00:00Z").toEpochMilli() },
-            sessionOverrideLookup = { exchange, date ->
-                assertEquals("LSE", exchange)
+            // #204: the EOD path looks overrides up by MIC, like the paper path; the EODHD code (LSE) is not a key.
+            sessionOverrideLookup = { mic, date ->
+                assertEquals("XLON", mic)
                 if (date == override.sessionDate) override else null
             }
         )
@@ -160,7 +162,7 @@ class EodhdMarketPriceProviderTest {
         """.trimIndent()
         val override = MarketSessionOverride(
             id = "lse-2026-12-04-government-close",
-            exchangeCode = "LSE",
+            exchangeCode = "XLON",
             sessionDate = LocalDate.parse("2026-12-04"),
             type = MarketSessionOverrideType.EARLY_CLOSE,
             finalCloseTimeLocal = LocalTime.parse("11:15:00"),
@@ -186,7 +188,7 @@ class EodhdMarketPriceProviderTest {
     fun suspensionWithoutConfirmedFinalCloseDoesNotPublishDailyBar() = runBlocking {
         val override = MarketSessionOverride(
             id = "lse-2026-12-04-suspension",
-            exchangeCode = "LSE",
+            exchangeCode = "XLON",
             sessionDate = LocalDate.parse("2026-12-04"),
             type = MarketSessionOverrideType.SUSPENSION,
             finalCloseTimeLocal = null,

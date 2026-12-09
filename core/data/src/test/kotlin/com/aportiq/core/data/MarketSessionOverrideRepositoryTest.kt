@@ -56,13 +56,13 @@ class MarketSessionOverrideRepositoryTest {
         repository.record(scheduled)
         repository.record(extraordinary)
 
-        assertEquals(extraordinary, repository.findLatest("LSE", date))
-        assertNull(repository.findLatest("LSE", date.minusDays(1)))
+        assertEquals(extraordinary, repository.findLatest("XLON", date))
+        assertNull(repository.findLatest("XLON", date.minusDays(1)))
     }
 
     @Test
     fun returnsNullWhenNoOfficialOverrideExists() = runBlocking {
-        assertNull(repository.findLatest("LSE", LocalDate.parse("2026-12-04")))
+        assertNull(repository.findLatest("XLON", LocalDate.parse("2026-12-04")))
     }
 
     private fun override(
@@ -73,7 +73,7 @@ class MarketSessionOverrideRepositoryTest {
         recorded: Long
     ) = MarketSessionOverride(
         id = id,
-        exchangeCode = "LSE",
+        exchangeCode = "XLON",
         sessionDate = LocalDate.parse("2026-12-04"),
         type = type,
         finalCloseTimeLocal = close,

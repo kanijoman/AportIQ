@@ -112,7 +112,7 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 - **ProviderInstrumentMapping** (`provider_instrument_mappings`): símbolo y exchange del proveedor por listing, con estado, vigencia y método de verificación. Como máximo un mapping verificado y vigente por listing y proveedor; la ambigüedad falla cerrado.
 - **MarketPriceObservation**: listing, moneda, precio, `basis` (`UNKNOWN` nunca se persiste), `source`, `observedAt` (cierre efectivo de la sesión) y `receivedAt`. Hoy solo se persiste el cierre `RAW`, no OHLCV.
 - **FxObservation**: par, tasa (unidades de moneda cotizada por unidad de base), `rateType` (`REFERENCE`, `MID`, `BID`, `ASK`, `EXECUTION`), `source`, `observedAt`, `receivedAt`.
-- **MarketSessionOverride**: cierre total, cierre anticipado o suspensión por mercado y fecha, con enlace al boletín del operador; prevalece sobre el calendario del proveedor.
+- **MarketSessionOverride**: cierre total, cierre anticipado o suspensión por mercado y fecha, con enlace al boletín del operador; prevalece sobre el calendario del proveedor. La clave del mercado es siempre su MIC (4 caracteres, p. ej. `XNYS`), igual en el camino EOD y en el paper; el listing aporta el MIC al target de sincronización.
 - Acciones corporativas: solo modeladas en datasets de backtesting; el ledger aún no registra dividendos ni splits (#261).
 
 ## Límites conocidos

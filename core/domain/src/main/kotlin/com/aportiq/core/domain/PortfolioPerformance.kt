@@ -466,6 +466,7 @@ enum class MarketSessionOverrideType { FULL_CLOSURE, EARLY_CLOSE, SUSPENSION }
 
 data class MarketSessionOverride(
     val id: String,
+    /** ISO 10383 MIC of the market (e.g. XNYS): the only key, in the EOD and paper paths alike. */
     val exchangeCode: String,
     val sessionDate: java.time.LocalDate,
     val type: MarketSessionOverrideType,
@@ -478,7 +479,7 @@ data class MarketSessionOverride(
 ) {
     init {
         require(id.isNotBlank()) { "Market session override ID is required" }
-        require(exchangeCode.matches(Regex("[A-Z0-9]{2,8}"))) { "Invalid exchange code" }
+        require(exchangeCode.matches(Regex("[A-Z0-9]{4}"))) { "Market session override must name the market MIC" }
         require(operatorBulletinUrl.startsWith("https://")) {
             "An official HTTPS market-operator bulletin is required"
         }

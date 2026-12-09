@@ -15,7 +15,9 @@ data class MarketPriceSyncTarget(
     val providerSymbol: String,
     val providerExchange: String?,
     val timezone: String = "UTC",
-    val calendarId: String = "UTC"
+    val calendarId: String = "UTC",
+    /** ISO 10383 market identifier: the key of market session overrides in every path (#204). */
+    val mic: String
 )
 
 /**
@@ -67,7 +69,8 @@ object ListingMarketPriceSyncTargetResolver {
                         providerSymbol = mapping.providerSymbol,
                         providerExchange = mapping.providerExchange,
                         timezone = listing.timezone,
-                        calendarId = listing.calendarId
+                        calendarId = listing.calendarId,
+                        mic = listing.mic
                     )
                 }
             }

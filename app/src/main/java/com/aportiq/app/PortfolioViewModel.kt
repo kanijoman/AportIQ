@@ -744,9 +744,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val provider = EodhdMarketPriceProvider(
                     apiToken = token,
-                    sessionOverrideLookup = { exchange, date ->
-                        sessionOverrideRepository.findLatest(exchange, date)
-                    }
+                    sessionOverrideLookup = { mic, date -> sessionOverrideRepository.findLatest(mic, date) }
                 )
                 val now = System.currentTimeMillis()
                 val result = EodhdMarketPriceSyncUseCase(

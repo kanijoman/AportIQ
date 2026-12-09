@@ -307,7 +307,7 @@ class MarketSessionOverrideRepository(private val dao: MarketSessionOverrideDao)
     }
 
     suspend fun findLatest(exchangeCode: String, sessionDate: LocalDate): MarketSessionOverride? {
-        require(exchangeCode.matches(Regex("[A-Z0-9]{2,8}"))) { "Invalid exchange code" }
+        require(exchangeCode.matches(Regex("[A-Z0-9]{4}"))) { "Market session overrides are keyed by MIC" }
         return dao.findLatest(exchangeCode, sessionDate.toString())?.toDomain()
     }
 }

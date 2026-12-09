@@ -247,7 +247,8 @@ class MarketPriceObservationSyncTest {
         tradingCurrency = "EUR",
         providerId = "provider-a",
         providerSymbol = "ABC.EU",
-        providerExchange = "XEUR"
+        providerExchange = "XEUR",
+        mic = "XEUR"
     )
 
     private fun syncWith(

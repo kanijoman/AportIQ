@@ -68,7 +68,7 @@ class EodhdTokenRedactionTest {
     }
 
     private fun marketRequest() = MarketPriceSyncRequest(
-        targets = setOf(MarketPriceSyncTarget("listing-lse", "instrument-vod", "GBP", "EODHD", "VOD.LSE", "LSE", "Europe/London", "XLON")),
+        targets = setOf(MarketPriceSyncTarget("listing-lse", "instrument-vod", "GBP", "EODHD", "VOD.LSE", "LSE", "Europe/London", "XLON", "XLON")),
         fromEpochMillis = Instant.parse("2026-12-01T00:00:00Z").toEpochMilli(),
         toEpochMillis = Instant.parse("2026-12-06T23:59:59Z").toEpochMilli()
     )
