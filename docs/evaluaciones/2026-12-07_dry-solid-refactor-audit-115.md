@@ -1,4 +1,6 @@
-# IP-54 — Auditoría DRY/SOLID y plan de refactorización
+# IP-54 (#115) — Auditoría DRY/SOLID y plan de refactorización
+
+> Equivalencias de identificadores internos: IP-54..IP-61 = #115..#122, IP-53 = #80, IP-48 = #48.
 
 **Fecha:** 2026-12-07  
 **Base revisada:** `75544f9efd2ecc8232943f1769400b310b65b3bf`  
@@ -66,7 +68,7 @@ Se agruparán tareas dentro de cada lote siempre que compartan contratos y fixtu
 - IP-61 — [Proveedores y contrato broker](https://github.com/kanijoman/AportIQ/issues/122)
 ## IP-59 — Lote R1: mappers de dominio y persistencia
 
-**Estado:** implementación abierta en PR #151; pendiente de CI fast. Rama de validación: `feature/ip59-domain-persistence-mappers`.
+**Estado:** integrado en `main` (PR #151, commit `e2d74d9`). Rama de validación: `feature/ip59-domain-persistence-mappers`.
 
 ### Hallazgo confirmado
 
@@ -102,13 +104,13 @@ La suite Compose UI Testing ha mostrado flakiness repetida en la selección de c
 
 ## Estado de R1 tras PR #158
 
-PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db5668335d`, con CI fast #668 verde. PR #151 sigue abierto; su run #602 es anterior a los cambios recientes de main. Esta actualización documental provoca una nueva validación de la rama para revisar R1 sobre la base actual. No integrar R1 hasta comprobar el resultado del nuevo CI y revisar cualquier fallo real en las capas afectadas.
+PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db5668335d`, con CI fast #668 verde. En ese momento PR #151 seguía abierto (se integró después, commit `e2d74d9`); su run #602 era anterior a los cambios recientes de main. Esta actualización documental provoca una nueva validación de la rama para revisar R1 sobre la base actual. No integrar R1 hasta comprobar el resultado del nuevo CI y revisar cualquier fallo real en las capas afectadas.
 
 
 ## IP-60 — R2, primer corte vertical de comandos financieros
 
 **Rama:** `refactor/ip60-portfolio-operation-viewmodel`  
-**Estado:** integrado en main mediante squash `a4c50d745c5a740929e8d8d0f7a2351a2c372504`; CI PR #678 y post-merge #679 verdes.
+**Estado:** integrado en main mediante squash `a4c50d745c5a740929e8d8d0f7a2351a2c372504`; CI fast del PR #160 (run #678) y CI post-merge de `main` (run #679) verdes. Nota: #678/#679 son números de ejecución de GitHub Actions, no PRs.
 
 - Se extrae `PortfolioOperationUseCase` de `MainActivity`. La composición de eventos DEPOSIT/WITHDRAWAL/BUY/SELL y las dos patas de TRANSFER deja de estar dentro del callback Compose.
 - El caso de uso valida la selección de cuenta, atribución, instrumento/listing y calcula importes en un único punto. Conserva la divisa de trading del listing para BUY/SELL y el efectivo en la divisa seleccionada para depósitos, retiradas y transferencias.
@@ -124,7 +126,7 @@ PR #158 se integró en main mediante squash `126c0e663fb80404b6736d316521c2db566
 ## IP-60 — R2, segundo lote: estado de pantalla y consultas fuera de Compose
 
 **Rama:** `refactor/ip60-portfolio-screen-state`  
-**Estado:** integrado en main mediante squash `88352f0f1b2206a238c90bfa83739e5ed2e2e9c7`; CI fast del PR #161 (#680) verde. CI post-merge #681 se está ejecutando.
+**Estado:** integrado en main mediante squash `88352f0f1b2206a238c90bfa83739e5ed2e2e9c7`; CI fast del PR #161 (#680) verde. CI post-merge (run #681) verde.
 
 - `PortfolioScreenState` agrupa carteras, selección, cuentas, selección de cuenta, instrumentos/listings y selección, resúmenes contables, movimientos filtrados y transferencias corregibles.
 - `PortfolioViewModel` observa carteras, carga instrumentos/cuentas/listings, gestiona selecciones, crea carteras/cuentas/listings y recalcula proyecciones y movimientos. Los accesos al repositorio y las operaciones suspendidas dejan de ejecutarse desde callbacks o efectos Compose.

@@ -1,45 +1,50 @@
-# Hoja de ruta
+# Hoja de ruta, deuda y límites (para Claude)
+Contexto estratégico; el backlog es GitHub Issues (épicas con sub-issues). Decisiones: [DECISIONS.md](DECISIONS.md). Auditoría de partida: [2026-12-09_auditoria-toma-de-control.md](evaluaciones/2026-12-09_auditoria-toma-de-control.md).
 
-El backlog detallado vive en GitHub Issues. Este documento describe dependencias y criterio de salida, no sustituye a las Issues.
+## Mapa del documento
+- Fases -> orden de trabajo acordado el 09/12/2026 y épica de cada fase.
+- Deuda técnica -> ficheros y funciones por encima de los umbrales (dividir al tocarlos).
+- Límites conocidos -> lo que el producto no hace o hace con restricciones.
+- Backlog -> dónde está y cómo consultarlo.
+- Hecho -> resumen de lo construido antes de la toma de control.
 
-## Fase 0 — Fundamentos
+## Fases
+Orden acordado el 09/12/2026; una fase no empieza hasta cerrar la épica activa salvo acuerdo.
+| Fase | Contenido | Épica |
+|---|---|---|
+| 0. Toma de control | Entorno, GitHub (ruleset, etiquetas), backlog en épicas, docs al modelo BasketLab, CI con gates de calidad | #233 |
+| 1. Integridad | Bugs de la auditoría: gate de riesgo sin conectar, aislamiento paper/real, fingerprint de backtest, FX histórico, overrides, informes | #217 |
+| 2. Modernización | AGP 9.5 + Gradle 9.9 + Kotlin integrado, Compose BOM, SDK 37, kotlinx.serialization, JUnit5 y propiedades en dominio | #255 |
+| 3. Consolidación | DRY/SOLID (ViewModel, DAOs, motores), validación manual, UI tests | #245, #233 |
+| 4. Producto útil | Copia de seguridad cifrada, ejecución manual asistida, importación de extractos de Trade Republic y conciliación, dividendos/splits/intereses; sin fiscalidad | #262 |
+| 5. Estrategias | `:tools:backtest-cli`, bases de comparación, inferencia (bootstrap, PSR/DSR, SPA), candidatas, decisión por estrategia; integración señal → riesgo → paper | #270, #15 |
+| Transversal | Ejecución paper y aprobación; riesgo y límites; datos y universo; investigación de brokers (Trade Republic primero) | #247, #248, #249, #272 |
+| 6. Go/no-go ejecución real | Con la evidencia de la investigación de brokers | #273 (`deferred`) |
+| 7. Autonomía | Diferida sin fecha | #273 (`deferred`) |
 
-Definir alcance, modelo de dominio, arquitectura lógica y metodología de trabajo. **Salida:** decisiones básicas documentadas; modelo capaz de representar varias carteras y eventos financieros.
+## Deuda técnica (>500 líneas o funciones >40; dividir al tocarlos)
+| Fichero | Líneas | Problema | Issue |
+|---|---|---|---|
+| `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt` | 1360 | god class: construye BD y colaboradores, calcula, exporta | #234 |
+| `core/data/src/main/kotlin/com/aportiq/core/data/PortfolioDatabase.kt` | 960 | 16 entidades, DAOs con reglas de negocio, migraciones | #235 |
+| `core/domain/src/main/kotlin/com/aportiq/core/domain/BacktestExecutionEngine.kt` | 785 | `run` ≈ 494 líneas; validación triplicada | #236 |
+| `core/domain/src/main/kotlin/com/aportiq/core/domain/PaperBroker.kt` | 742 | `submitOrder` ≈ 99 líneas; claves por instrumento | #237 |
+| `app/src/main/java/com/aportiq/app/PortfolioScreen.kt` | 714 | un composable de 617 líneas | #238 |
+| `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioPerformance.kt` | 570 | mezcla rendimiento, overrides y valoración de mercado | #241, #243 |
+| `core/domain/src/main/kotlin/com/aportiq/core/domain/PreTradeRiskEvaluator.kt` | 496 | `evaluate` ≈ 316 líneas, ~60 ramas | #239 |
+Duplicaciones (mappers de ledger ×4, reversiones ×3, transportes FX ×2, calendario EODHD ×2, métricas de drawdown ×2, regex de divisa ×48): épica #245.
 
-## Fase 1 — Datos
-
-Comparar proveedores gratuitos y sus limitaciones; definir universo negociable, normalización, FX y frecuencia EOD/intradía. **Salida:** fuente inicial reproducible con procedencia y controles de calidad.
-
-## Fase 2 — Contabilidad de cartera
-
-Implementar carteras, ledger, efectivo, posiciones, coste medio, comisiones, corporate actions y rentabilidad neta. **Salida:** casos manuales y pruebas de reconciliación correctos.
-
-## Fase 3 — Estrategias, riesgo y backtesting
-
-Definir contratos de señal, perfiles de riesgo, límites preoperación y marco de backtesting. **Salida:** estrategias reproducibles con costes realistas, comparación con baselines y validación fuera de muestra.
-
-## Fase 4 — Paper trading y supervisión
-
-Implementar paper broker, cola de órdenes, aprobaciones, notificaciones y auditoría. **Salida:** ciclo completo simulado, incluyendo fills parciales, errores y reconciliación.
-
-## Fase 5 — Informes y broker
-
-Definir benchmarks, TWR/MWR, métricas de riesgo; evaluar brokers y contratos de integración. **Salida:** informes verificables y decisión informada sobre si una integración real aporta valor.
-
-## Fase 6 — Ejecución real supervisada
-
-Solo tras validar fases anteriores, implementar integración limitada. **Salida:** sandbox probado, límites, kill switch, aprobación explícita, idempotencia y reconciliación.
-
-## Fase 7 — Autonomía limitada
-
-Evaluar, no presuponer, operaciones sin aprobación individual para subconjuntos muy acotados. Requiere evidencia prolongada, límites cuantitativos, monitorización y decisión go/no-go.
-
-## Orden recomendado
-
-Fundamentos → datos y normalización → ledger y costes → estrategia/riesgo/backtesting → paper trading → informes y broker → ejecución real supervisada → eventual autonomía.
-
-Las prioridades P0/P1/P2 de Issues marcan importancia, no sustituyen las dependencias.
+## Límites conocidos
+- **Ninguna estrategia validada**: solo el contrato de señal y una hipótesis sin validar (STRATEGY).
+- **Ejecución real no viable con el diseño actual**: Trade Republic sin API oficial; IBKR exige gateway siempre encendido. Ejecución manual asistida (DECISIONS).
+- **Sin copia de seguridad**: local-first con `allowBackup=false`; perder el dispositivo es perder el ledger (#256).
+- **WorkManager no garantiza la hora**: válido para un ciclo EOD tolerante a huecos, no para nada sensible al tiempo; hoy un hueco rompe el informe de riesgo (#212).
+- **Datos**: solo EOD; cotizaciones paper solo XNAS/XNYS en USD; cobertura europea sin validar (#78).
+- **Sin fiscalidad** por decisión.
+- **Tests locales en Windows**: 4 tests de Room sobre fichero fallan con `SQLITE_CANTOPEN` (#278).
 
 ## Backlog
+Fuente única: GitHub Issues. `gh issue list --label epic` para las épicas; `gh api repos/kanijoman/AportIQ/issues/<N>/sub_issues` para sus hijos. Aquí no se duplica.
 
-[Consultar las GitHub Issues de AportIQ](https://github.com/kanijoman/AportIQ/issues). Cada tarea incluye fase, prioridad y criterios de aceptación.
+## Hecho (resumen)
+Construido entre el 04/12 y el 09/12/2026 (#1–#200): arquitectura y dominio v0.1; Foundation Android con Room; ledger multicartera y por cuenta con transferencias y correcciones; instrumentos, listings y mapeos de proveedor; FX BCE + Frankfurter; precios EOD EODHD con calendario y overrides; TWR/MWR y benchmarks; perfiles de riesgo y guardas preoperación; snapshots e informe de riesgo; informes periódicos con CSV; paper broker persistente con aprobación y auditoría; backtesting point-in-time con costes, corporate actions, universo PIT, walk-forward y métricas. Historia detallada en `docs/evaluaciones/2026-12-09_historia-*.md`.

@@ -2,67 +2,49 @@
 
 **Herramienta privada de análisis, seguimiento y gestión asistida de inversiones.**
 
-AportIQ nace como una aplicación de uso personal y, eventualmente, de un grupo reducido de personas de confianza. Su objetivo es analizar mercados, gestionar varias carteras, evaluar estrategias y preparar operaciones con controles explícitos. No se plantea inicialmente como producto comercial.
+App Android local-first y monousuario por instancia: cada propietario gestiona sus carteras y cuentas de broker en su propio dispositivo. Universo: acciones y exposición a metales mediante instrumentos cotizados. No es un producto comercial ni ofrece asesoramiento.
 
-> **Estado del proyecto:** arquitectura y dominio v0.1 cerrados; implementación inicial de Foundation Android en curso. No existe todavía una estrategia validada ni ejecución real conectada a un broker. Toda estrategia deberá demostrar su comportamiento antes de utilizar capital real.
+> **Estado (diciembre de 2026):** contabilidad multicartera (ledger, efectivo, coste medio, FX), valoración EOD, controles de riesgo, paper trading supervisado, backtesting walk-forward e informes. **Ninguna estrategia está validada** y no hay conexión con un broker real: la ejecución será manual y asistida (AportIQ prepara y aprueba la orden; el usuario la ejecuta en su broker). AportIQ no hace cálculos fiscales.
 
-## Objetivos
+La documentación técnica está en [`docs/`](docs/); el índice y las reglas de trabajo están en [CLAUDE.md](CLAUDE.md). El backlog vive en [GitHub Issues](https://github.com/kanijoman/AportIQ/issues), organizado en épicas.
 
-- Analizar oportunidades de inversión en acciones y exposición a metales, con posibilidad de ampliar el universo de instrumentos.
-- Gestionar varias carteras independientes dentro de una instancia monousuario, con sus posiciones, efectivo, flujos, operaciones, costes y divisa base.
-- Reconstruir posiciones y coste medio desde un libro de operaciones verificable.
-- Evaluar señales de compra y venta, perfiles de riesgo y objetivos configurables.
-- Validar estrategias con datos históricos y simulación en papel antes de operar.
-- Exigir aprobación humana explícita para toda operación real en la primera etapa.
-- Comparar la rentabilidad de cada cartera con benchmarks apropiados para distinguir resultados propios de la evolución general del mercado.
+## Requisitos
 
-## Principios de diseño
+- JDK 17 (bytecode del dominio) y **JDK 21** para ejecutar Gradle y los tests (Robolectric con SDK 36 exige Java 21).
+- Android SDK con `platforms;android-36` y `build-tools;36.0.0` (basta con las command-line tools; Android Studio es opcional).
+- `local.properties` con `sdk.dir=...` (no se versiona).
+- Python 3.10+ solo para los scripts de `scripts/` y la PoC de `tools/data-provider-poc`.
 
-1. **Primero la contabilidad, después las señales.** El ledger y los movimientos de efectivo son la fuente de verdad.
-2. **La seguridad prevalece sobre la oportunidad.** Datos obsoletos, costes desconocidos o controles incumplidos bloquean la operación.
-3. **Simulación antes de dinero real.** Backtesting y paper trading son fases de validación obligatorias.
-4. **Control humano por defecto.** Ninguna orden real se envía sin aprobación vigente y ligada a la versión exacta de la orden.
-5. **Trazabilidad completa.** Se debe poder reconstruir qué datos, reglas y aprobaciones llevaron a cada decisión.
-6. **Decisiones técnicas basadas en evidencia.** Stack, proveedores y broker se evaluarán; no se presuponen.
+Instalación paso a paso, incluido Windows con rutas de usuario con espacios: [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
-## Alcance inicial a estudiar
+## Arrancar
 
-El universo inicial comprende acciones y metales. Se investigarán vehículos negociables concretos (acciones, ETF/ETC u otros instrumentos disponibles), sin asumir que una referencia spot sea directamente invertible. EOD será el candidato natural para la primera operativa; intradía queda como posible evolución condicionada a datos, costes, latencia, liquidez y validación.
+```powershell
+.\gradlew.bat :app:assembleDebug        # APK debug en app/build/outputs/apk/debug/
+```
 
-## Foundation Android
+El token de EODHD se introduce en la propia app y se guarda cifrado con Android Keystore; nunca en el repositorio.
 
-Foundation es una aplicación Android local-first, monousuario por instalación y con soporte para múltiples carteras. El estado, módulos, modelo Room, ledger y estrategia de pruebas están descritos en [docs/FOUNDATION.md](docs/FOUNDATION.md). La validación instrumentada de persistencia Room sigue pendiente de resolver el entorno de emulación (Issue #48).
+## Tests
 
-## Documentación
+```powershell
+.\gradlew.bat :core:domain:test :core:data:testDebugUnitTest :app:testDebugUnitTest
+```
 
-| Documento | Contenido |
-|---|---|
-| [CLAUDE.md](CLAUDE.md) | Contexto de trabajo y reglas para asistentes |
-| [Arquitectura](docs/ARCHITECTURE.md) | Componentes, flujos y alternativas técnicas |
-| [Hoja de ruta](docs/ROADMAP.md) | Fases, dependencias y estado |
-| [Decisiones](docs/DECISIONS.md) | Decisiones confirmadas y cuestiones abiertas |
-| [Estrategias](docs/STRATEGY.md) | Hipótesis y señales |
-| [Carteras](docs/PORTFOLIOS.md) | Ledger, posiciones y costes |
-| [Riesgo](docs/RISK.md) | Límites y controles |
-| [Fuentes de datos](docs/DATA_SOURCES.md) | Calidad, cobertura, coste y licencias |
-| [Brokers](docs/BROKERS.md) | Evaluación e integración |
-| [Backtesting](docs/BACKTESTING.md) | Validación histórica |
-| [Ejecución](docs/EXECUTION.md) | Paper trading, aprobaciones y órdenes |
-| [Informes](docs/REPORTING.md) | Rentabilidad y benchmarks |
-| [Testing](docs/TESTING.md) | Estrategia de pruebas |
-| [Operaciones](docs/OPERATIONS.md) | Configuración, secretos y recuperación |
-| [Evaluaciones](docs/evaluaciones/README.md) | Registro de estudios cerrados |
+Todo cambio de código empieza por un test que falla (TDD). Antes de abrir un PR: `python scripts/pre_pr.py`. Detalle en [docs/TESTING.md](docs/TESTING.md).
 
-## Desarrollo
+## Principios
 
-El backlog vive en **GitHub Issues**. Las tareas iniciales están organizadas por fases y prioridad P0/P1/P2. Antes de empezar una funcionalidad, revisar issues abiertos y los documentos especializados.
+1. **Primero la contabilidad, después las señales**: el ledger es la fuente de verdad.
+2. **La seguridad prevalece sobre la oportunidad**: datos obsoletos, costes desconocidos o controles incumplidos bloquean la operación.
+3. **Simulación antes de dinero real**: backtesting y paper trading son obligatorios.
+4. **Control humano**: ninguna orden sin aprobación vigente y ligada a su versión exacta.
+5. **Trazabilidad completa** de datos, reglas y aprobaciones.
 
-No añadir al repositorio credenciales de broker, tokens, extractos, saldos reales ni datos personales. Cada instancia corresponde a un único propietario; otras personas utilizan sus propias instancias independientes. Los datos financieros privados deben permanecer fuera de Git y separados por instancia/cartera.
+## Privacidad
+
+No se suben al repositorio credenciales, tokens, extractos, saldos ni datos personales. Los datos financieros viven solo en el dispositivo del propietario.
 
 ## Aviso
 
-AportIQ es una herramienta personal de análisis y gestión. Sus cálculos y señales no garantizan resultados ni sustituyen el criterio del titular. Antes de cualquier operación real deben verificarse el software, los datos, los costes, los controles de riesgo y las condiciones del broker. La decisión final de inversión corresponde siempre al usuario.
-
-## Backlog
-
-El seguimiento del trabajo se realiza en [GitHub Issues](https://github.com/kanijoman/AportIQ/issues), organizado por fases y prioridades.
+AportIQ es una herramienta personal. Sus cálculos y señales no garantizan resultados ni sustituyen el criterio del titular; la decisión de inversión corresponde siempre al usuario.

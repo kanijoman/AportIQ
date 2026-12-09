@@ -1,83 +1,123 @@
-# Arquitectura
+# Arquitectura (para Claude)
 
-## Objetivo
+Cómo está construido AportIQ hoy: módulos, mapa de código, persistencia, ledger y flujos de datos; las reglas de negocio viven en [PORTFOLIOS](PORTFOLIOS.md), [RISK](RISK.md), [EXECUTION](EXECUTION.md), [BACKTESTING](BACKTESTING.md), [REPORTING](REPORTING.md) y [DATA_SOURCES](DATA_SOURCES.md); entorno y CI en [OPERATIONS](OPERATIONS.md).
 
-Mantener separadas las responsabilidades de datos, contabilidad de cartera, estrategias, riesgo, ejecución y reporting. La arquitectura debe permitir comenzar con análisis EOD y paper trading, sin bloquear una posible evolución intradía ni depender prematuramente de un broker.
+## Mapa del documento
 
-## Modelo de instancia
+- Modelo de instancia y principios -> qué es la app y qué fronteras no se cruzan
+- Stack -> versiones fijadas y dónde se declaran
+- Módulos y dependencias -> `:app`, `:core:domain`, `:core:data` y dirección de dependencias
+- Mapa de código -> qué fichero hace qué, agrupado por área
+- Persistencia Room -> las tres bases, versiones, migraciones y semántica point-in-time
+- Ledger y contabilidad -> invariantes del ledger, cuentas, transferencias y correcciones
+- Flujos de datos -> precios, FX, valoración/snapshots, paper e informes
+- Composición y concurrencia -> DI manual, singletons, workers e hilos
+- Modelo canónico de mercado -> instrument, listing, mapping, observaciones y calendario
+- Límites conocidos -> deuda y huecos con issue
 
-La primera versión es monousuario por instancia: cada despliegue pertenece a un único propietario y puede gestionar varias carteras y una o varias cuentas de broker de esa persona. No se implementa multi-tenancy, invitaciones, roles internos ni autorización usuario-cartera en el MVP. El modo de despliegue (local o remoto) determinará cómo proteger el acceso a la instancia y los secretos. Esta simplificación no elimina la necesidad de controles de seguridad ni de separar los entornos paper y real.
+## Modelo de instancia y principios
 
-## Componentes lógicos
+- App Android local-first, monousuario por instalación; un propietario gestiona varias carteras y varias cuentas de broker por cartera. Sin servidor, multi-tenancy, roles ni invitaciones.
+- El ledger es la fuente de verdad: efectivo, posiciones y coste medio se reconstruyen desde eventos append-only.
+- Señal, riesgo y ejecución separados: una estrategia nunca envía órdenes ni salta el riesgo; el broker no modifica la cartera, los fills alimentan el ledger.
+- Solo existe ejecución paper (simulador local). No hay adaptador de broker real; la ejecución real es manual-asistida fuera de la app (ver [BROKERS](BROKERS.md) y [DECISIONS](DECISIONS.md)).
+- Dinero y cantidades en `BigDecimal`; instantes en epoch millis UTC; zona IANA explícita por listing.
+- Fail closed: un dato ausente, obsoleto, ambiguo o inconsistente bloquea la operación en lugar de degradarla.
 
-1. **Ingesta de datos:** conectores a fuentes de mercado, FX, calendarios, instrumentos y acciones corporativas.
-2. **Normalización y calidad:** identificadores canónicos, monedas, timestamps, sesiones, precios ajustados/no ajustados, huecos, duplicados y frescura.
-3. **Dominio de cartera:** cuentas, propietario, carteras, efectivo, instrumentos, operaciones, fills, comisiones y movimientos.
-4. **Motor de estrategias:** cálculo reproducible de indicadores y señales versionadas; no ejecuta órdenes.
-5. **Motor de riesgo:** validación independiente de límites, liquidez, exposición, datos y órdenes duplicadas.
-6. **Orquestador de ejecución:** propuesta, aprobación, envío, seguimiento, cancelación y reconciliación.
-7. **Reporting:** rentabilidad neta, flujos, benchmarks, riesgo y trazabilidad.
-8. **Interfaz:** consulta de carteras, revisión de señales, aprobación y visualización de informes.
+## Stack
 
-## Flujo de decisión
+- Kotlin 2.5.0, AGP 8.13.2, Gradle 8.14.3 (wrapper), KSP 2.3.15, Compose BOM 2025.10.01, Room 2.8.5, WorkManager 2.12.0, Robolectric 4.18.1, JUnit4.
+- compile/target SDK 36, minSdk 26; bytecode y toolchain JDK 17. Ejecutar los tests Gradle requiere JDK 21 (ver [OPERATIONS](OPERATIONS.md)).
+- Versiones en `gradle/libs.versions.toml`; módulos en `settings.gradle.kts`. Sin versiones dinámicas.
 
-Datos observados → validación de calidad → estado de cartera → estrategia → señal explicable → controles de riesgo → propuesta de orden → aprobación humana → adaptador paper/broker → fills → ledger → informes.
+## Módulos y dependencias
 
-La estrategia no puede saltarse el motor de riesgo. El adaptador de broker no modifica la cartera directamente: los fills y movimientos confirmados alimentan el ledger.
+| Módulo | Tipo | Contenido | Depende de |
+|---|---|---|---|
+| `:core:domain` | Kotlin/JVM puro (`core/domain/build.gradle.kts`) | contabilidad, valoración, FX, riesgo, paper broker, backtesting, informes, contrato de señales | nada (solo JUnit en test) |
+| `:core:data` | Android library (`core/data/build.gradle.kts`) | Room, repositorios, adaptadores HTTP de proveedores, codecs | `:core:domain`; expone Room como `api` |
+| `:app` | Android application (`app/build.gradle.kts`) | Activity, Compose, ViewModel, workers, credenciales, runtime paper | `:core:domain`, `:core:data`, WorkManager, Compose |
 
-## Fronteras y contratos de datos
+- Dirección única `app -> data -> domain`. `:core:domain` no importa Android ni Room; la lógica financiera nueva va allí, con TDD.
+- `tools/data-provider-poc/` es un arnés Python aislado para la PoC de proveedores (#5); no forma parte del build Gradle.
 
-Separar los siguientes conceptos aunque el primer almacenamiento pueda implementarlos en menos tablas:
+## Mapa de código
 
-- **Instrument:** identidad económica estable, clase/tipo, ISIN u otro identificador, emisor y subyacente.
-- **Listing:** cotización de un instrumento en un venue concreto; MIC, símbolo local, moneda de negociación, unidad, zona IANA y calendario.
-- **Provider mapping:** símbolo/identificador externo y exchange code de cada proveedor, con vigencia y verificación. El ticker nunca es clave primaria global.
-- **Market observation:** OHLCV, moneda/unidad, tipo de precio, intervalo/sesión, proveedor, hora efectiva de mercado y hora de recepción.
-- **FX observation:** par base/cotizada, tasa y tipo (reference, mid, bid/ask o execution), fuente y timestamps.
-- **Corporate action:** dividendos, splits y otros eventos separados de la serie de precios.
-- **Market calendar:** sesiones, zona horaria IANA, festivos, cierres anticipados y excepciones con vigencia.
+Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/data/src/main/kotlin/com/aportiq/core/data/` y `app/src/main/java/com/aportiq/app/`.
 
-Una misma acción puede tener varios listings, monedas y calendarios. ISIN identifica el instrumento cuando existe, pero no sustituye al MIC/listing. Los alias de broker/proveedor son referencias externas.
+| Área | `:core:domain` | `:core:data` | `:app` |
+|---|---|---|---|
+| Ledger y contabilidad | `Accounting.kt` (`LedgerEvent`, `LedgerProjector`, `Position`) | `PortfolioDatabase.kt` (entidades, `PortfolioDao`, migraciones), `PortfolioRepository.kt`, `LedgerTransferPairValidator.kt`, `PortfolioDataMappers.kt` | `PortfolioOperationUseCase.kt` |
+| Instrumentos, listings, clasificación | `InstrumentReference.kt`, `AssetClassExposure.kt`, `VerifiedAssetClassificationValidation.kt` | `PortfolioDatabase.kt`, `PortfolioDataMappers.kt` | — |
+| Precios de mercado | `PortfolioPerformance.kt` (`MarketPriceObservation`, `MarketSessionOverride`) | `MarketPriceObservationStore.kt`, `MarketPriceObservationSync.kt`, `ListingMarketPriceSyncTargetResolver.kt`, `EodhdMarketPriceProvider.kt`, `EodhdMarketPriceSyncUseCase.kt`, `UrlConnectionTextHttpClient.kt` | `EodhdMarketPriceWorker.kt`, `EodhdCredentialStore.kt` |
+| FX | `PortfolioPerformance.kt` (`FxObservation`, `FxRateSelectionPolicy`) | `EcbFxProvider.kt` (incluye `EcbFxSync`), `DailyFxRateProvider.kt` (Frankfurter y fallback), `FxObservationStore.kt` | `EcbFxWork.kt` |
+| Valoración y snapshots | `PortfolioPerformance.kt`, `PortfolioValuationSnapshot.kt` | `PortfolioPerformanceSnapshotCodec.kt`, `PortfolioValuationSnapshotProvenance.kt` | `PortfolioRiskSnapshotCapture.kt`, `PortfolioRiskSnapshotWork.kt` |
+| Riesgo | `RiskProfile.kt`, `RiskProfileResolver.kt`, `PreTradeRiskEvaluator.kt`, `PortfolioRiskMetrics.kt`, `PortfolioRiskReportBuilder.kt` | — | informe de riesgo en `PortfolioViewModel.kt` |
+| Paper y ejecución | `BrokerPort.kt`, `PaperBroker.kt`, `ExecutionAuditEvent.kt` | `PaperTradingRepository.kt`, `PaperExecutionLedgerMapper.kt`, `ExecutionAuditRepository.kt`, `EodhdPaperQuoteProvider.kt`, `EodhdPaperSessionCalendar.kt` | `PaperTradingRuntime.kt`, `PaperTradingSession.kt`, `PaperBrokerPersistence.kt`, `PaperBrokerStateCodec.kt`, `PaperExecutionPolicyStore.kt`, `MutablePaperMarketDataSource.kt` |
+| Backtesting | `BacktestExecutionEngine.kt`, `BacktestDatasetIntegrity.kt`, `BacktestWalkForwardPlanner.kt`, `BacktestWalkForwardEvaluator.kt`, `BacktestRiskMetrics.kt`, `BacktestEquityCurveSampler.kt` | `BacktestExperimentRunner.kt`, `BacktestExperimentDao.kt`, `BacktestDatasetDao.kt`, `BacktestExperimentPayloadCodec.kt`, `BacktestWalkForwardEvaluationDao.kt`, `BacktestWalkForwardEvaluationPayloadCodec.kt`, `BacktestWalkForwardEvaluationStore.kt` | — |
+| Informes | `PortfolioReturns.kt`, `PortfolioPeriodicReport.kt`, `BenchmarkReporting.kt`, `BenchmarkSelectionPolicy.kt` | — | exportación CSV en `PortfolioViewModel.kt` |
+| Contrato de estrategia | `StrategySignal.kt` | — | — |
+| UI y arranque | — | — | `MainActivity.kt`, `PortfolioScreen.kt`, `PortfolioViewModel.kt`, `AportIqApplication.kt` |
 
-### Precio y calidad
+- Existen solo en dominio/datos y pruebas, sin UI ni flujo productivo: evaluador preoperación y perfiles de riesgo (el gate no está conectado a paper, #201), contrato de señales, backtesting y walk-forward, selección y comparación de benchmarks.
 
-- Conservar precios raw y adjusted diferenciados. Raw para cotización y reconstrucción económica; adjusted para análisis/retorno según metodología documentada. Los fills reales y sus costes proceden del broker, no de precios EOD.
-- No aplicar corporate actions dos veces. Registrar si volumen está ajustado por splits.
-- Las series adjusted pueden cambiar retroactivamente; versionar snapshots usados en backtesting.
-- Deduplicar por proveedor + listing/símbolo externo + intervalo + event_time + price_basis + sesión.
-- Distinguir día sin sesión, sesión sin negociación, dato pendiente y fallo de ingesta.
-- Marcar frescura, huecos, OHLC imposible, outliers y correcciones; no borrar automáticamente movimientos extremos.
-- No hacer fallback entre proveedores sin validar mapping, moneda, sesión y metodología. Un fallback no equivalente debe quedar visible y puede bloquear señales.
-- En backtesting solo consumir datos y acciones corporativas disponibles en el instante simulado.
+## Persistencia Room
 
-## Calendarios y frecuencia
+| Fichero | Clase | Versión | Contenido |
+|---|---|---|---|
+| `aportiq.db` | `PortfolioDatabase` en `core/data/src/main/kotlin/com/aportiq/core/data/PortfolioDatabase.kt` | 10 | carteras, cuentas, instrumentos, clasificaciones, listings, mappings, ledger, snapshots de valoración, estado/propuestas/órdenes/ejecuciones paper, auditoría de ejecución, experimentos, datasets y evaluaciones walk-forward de backtest |
+| `aportiq-market-prices.db` | `MarketPriceObservationDatabase` en `core/data/src/main/kotlin/com/aportiq/core/data/MarketPriceObservationStore.kt` | 3 | `market_price_observations`, `market_session_overrides` |
+| `aportiq-fx.db` | `FxObservationDatabase` en `core/data/src/main/kotlin/com/aportiq/core/data/FxObservationStore.kt` | 1 | `fx_observations` |
 
-La primera versión se orienta a EOD. EOD significa cierre de la sesión de cada mercado, no una hora global. El procesamiento se activa por cierre y disponibilidad efectiva del dato; ambos instantes se conservan por separado. Los calendarios deben contemplar zona IANA, festivos, sesiones especiales y cambios de horario de verano.
+- Migraciones explícitas y no destructivas. `PortfolioDatabase`: 1→2 atribución por cuenta en `ledger_events` (filas antiguas como `LEGACY_UNATTRIBUTED`, sin inferir cuenta), 2→3 `listings`, `provider_instrument_mappings` y `listingId` en el ledger, 3→4 clasificaciones, 4→5 snapshots de valoración, 5→6 estado y órdenes paper, 6→7 auditoría de ejecución, 7→8 experimentos de backtest, 8→9 datasets de backtest, 9→10 evaluaciones walk-forward. La lista única `PORTFOLIO_DATABASE_MIGRATIONS` la usan la app y los tests de migración. Precios: 1→2 añade `listingId`, 2→3 overrides de sesión.
+- Las tres bases declaran `exportSchema = true` hacia `core/data/schemas/`, pero solo están comprometidos los esquemas 1–3 y 10 de `PortfolioDatabase`; faltan v4–v9 y los de precios y FX (#229). CI publica los esquemas generados como artefacto.
+- Observaciones de precio y FX append-only con revisiones: la clave incluye `receivedAtEpochMillis`; repetir un valor idéntico es no-op y un valor distinto para el mismo instante de mercado se guarda como revisión.
+- Consultas point-in-time: solo devuelven observaciones con `observedAt <= asOf` y `receivedAt <= asOf`, la última revisión recibida hasta ese instante y dentro de la antigüedad máxima pedida.
+- Las escrituras del ledger se validan dentro de una transacción Room (existencia, moneda, pertenencia de cuenta, compensaciones y proyección completa) antes de insertar; si algo falla no se persiste nada.
 
-La valoración por instrumento conserva la hora efectiva de su último precio. Una valoración consolidada usa el último dato disponible por listing y FX aplicable, pero muestra la antigüedad de cada componente. ECB puede ser referencia EOD informativa, no tipo de cambio de ejecución.
+## Ledger y contabilidad
 
-Intradía se reconsiderará únicamente cuando una estrategia concreta lo requiera y haya demostrado ventaja neta fuera de muestra incluyendo spread, comisiones, slippage, FX, latencia, fills parciales y coste/licencia de datos.
+- Tipos: `DEPOSIT`, `WITHDRAWAL`, `BUY`, `SELL`, `TRANSFER_OUT`, `TRANSFER_IN`. Atribución: `ACCOUNT`, `PORTFOLIO` o `LEGACY_UNATTRIBUTED` (solo datos migrados; las escrituras nuevas no pueden usarla).
+- Orden contable: fecha efectiva y, en empate, orden de inserción (`rowid`); nunca por ID.
+- `DEPOSIT`/`WITHDRAWAL` solo mueven efectivo. `BUY`/`SELL` exigen cuenta vinculada, instrumento, cantidad y precio positivos; el efectivo debe cuadrar exactamente con bruto ± comisión.
+- Posiciones por listing (o por instrumento en eventos históricos sin listing); el P&L mantiene el coste separado por cuenta de broker. `Position.averageCost` a 16 decimales `HALF_EVEN`; la liquidación total elimina el residuo exacto.
+- Correcciones: nuevo evento con `reversesEventId` que repite los campos económicos del original; no se compensa dos veces ni se compensa una compensación; se rechaza si el historial resultante deja efectivo o posiciones inválidos. El original nunca se modifica.
+- Transferencias internas: una operación transaccional (`appendTransfer`) con dos patas, mismo `transferId`, dos cuentas distintas de la misma cartera, misma moneda, importe y fecha. Se corrigen con una pareja inversa (`reversesTransferId`), una sola vez y solo si la cuenta receptora conserva saldo. Sin transferencias entre carteras ni con FX.
+- Conciliación por divisa: consolidado = suma de cuentas + nivel cartera + legado.
+- Cada cartera tiene una cuenta reservada «Manual», creada de forma idempotente.
+- Reglas contables, costes y FX de operaciones: [PORTFOLIOS](PORTFOLIOS.md). Valoración y rentabilidad: [REPORTING](REPORTING.md).
 
-La comparativa de proveedores, alcance propuesto y reglas completas están en [Evaluación de proveedores, universo y modelo de datos](evaluaciones/2026-12-data-providers-universe-design.md).
+## Flujos de datos
 
-## Candidatos tecnológicos por evaluar
+- **Precios EOD:** `EodhdMarketPriceWorker` o el botón manual -> `EodhdMarketPriceSyncUseCase` resuelve listings activos con mapping EODHD verificado -> `MarketPriceObservationSync` (hasta 3 intentos si el fallo es reintentable) -> `EodhdMarketPriceProvider` -> validación del lote completo -> inserción atómica.
+- **FX:** `EcbFxSyncWorker` -> `EcbFxSync` con `FallbackFxRateProvider(ECB, Frankfurter)` -> `FxObservationRepository`.
+- **Valoración y snapshots:** ledger + precios `RAW` + FX elegibles en el instante -> `PortfolioPerformanceCalculator`; `PortfolioRiskSnapshotWorker` guarda un snapshot completo por cartera y día UTC con su procedencia codificada; si falta un insumo se omite (nunca snapshot parcial ni relleno con datos posteriores).
+- **Paper:** propuesta -> aprobación persistida -> `PaperTradingSession` -> `PaperBroker` con la última cotización bid/ask retrasada (`EodhdPaperQuoteProvider`, caché en proceso) -> ejecución y evento de ledger en una transacción Room (`PaperExecutionLedgerMapper`) -> snapshot del simulador en `paper_trading_state`. La auditoría se añade fuera de esa transacción (#214).
+- **Informes:** periódicos por cartera y globales, informe de riesgo a partir de snapshots y CSV compartido con `FileProvider` (`app/src/main/res/xml/file_paths.xml`).
+- **Señal -> riesgo -> orden:** el contrato existe en dominio, pero ninguna estrategia está integrada (#269).
 
-| Capa | Candidatos | Criterios |
-|---|---|---|
-| Motor cuantitativo | Python | ecosistema científico, pruebas, rendimiento suficiente |
-| Persistencia transaccional | PostgreSQL / Supabase | integridad, transacciones, RLS, coste y simplicidad operativa |
-| Históricos | PostgreSQL, ficheros Parquet u object storage | volumen, consultas, coste y reproducibilidad |
-| Frontend | React + TypeScript u opción equivalente | velocidad de desarrollo y experiencia de revisión |
-| Ejecución programada | procesos/jobs gestionados | fiabilidad, idempotencia, observabilidad y coste |
-| Broker | API oficial o flujo supervisado | mercados, costes, sandbox, términos y seguridad |
+## Composición y concurrencia
 
-No existe decisión de stack tomada. Supabase es candidato, no requisito.
+- Sin framework de DI. `PortfolioViewModel` (`AndroidViewModel`) es la raíz de composición de la UI: obtiene las bases con `get(context)` y construye repositorios, proveedores, runtime paper y casos de uso. Los workers construyen sus dependencias en `doWork()` y exponen lambdas `internal` para sustituirlas en tests.
+- Una sola `MainActivity` con Compose (`PortfolioScreen`); el estado se publica como `StateFlow`.
+- `AportIqApplication` programa al arrancar tres trabajos periódicos únicos (`KEEP`, 24 h con flex de 6 h, backoff exponencial): FX y precios EOD (ambos con red `CONNECTED`) y snapshot diario de riesgo. WorkManager no garantiza ejecutar a la hora de cierre.
+- Bases Room como singletons por proceso. HTTP bloqueante (`HttpURLConnection`) despachado a `Dispatchers.IO`; nada de red en el hilo principal.
+- El tiempo se lee de `System.currentTimeMillis()` o de lambdas `now` inyectables; falta un `Clock` común (#234).
 
-## Principios
+## Modelo canónico de mercado
 
-- La base transaccional no sustituye al almacenamiento histórico analítico si el volumen lo aconseja.
-- Evitar acoplar la lógica de negocio a un proveedor de datos o broker.
-- Una única fuente de verdad para operaciones y efectivo.
-- Separar entornos de desarrollo, paper y real, con credenciales distintas.
-- Toda tarea programada debe ser idempotente, observable y recuperable.
-- La seguridad debe aplicarse en servidor y en persistencia; la UI no es una frontera de autorización.
+- **Instrument** (`instruments`): identidad económica; el ticker no es clave global.
+- **Listing** (`listings`): instrumento en un venue con MIC, símbolo local, moneda de negociación, zona IANA, calendario, estado y vigencia. Un instrumento puede tener varios.
+- **ProviderInstrumentMapping** (`provider_instrument_mappings`): símbolo y exchange del proveedor por listing, con estado, vigencia y método de verificación. Como máximo un mapping verificado y vigente por listing y proveedor; la ambigüedad falla cerrado.
+- **MarketPriceObservation**: listing, moneda, precio, `basis` (`UNKNOWN` nunca se persiste), `source`, `observedAt` (cierre efectivo de la sesión) y `receivedAt`. Hoy solo se persiste el cierre `RAW`, no OHLCV.
+- **FxObservation**: par, tasa (unidades de moneda cotizada por unidad de base), `rateType` (`REFERENCE`, `MID`, `BID`, `ASK`, `EXECUTION`), `source`, `observedAt`, `receivedAt`.
+- **MarketSessionOverride**: cierre total, cierre anticipado o suspensión por mercado y fecha, con enlace al boletín del operador; prevalece sobre el calendario del proveedor.
+- Acciones corporativas: solo modeladas en datasets de backtesting; el ledger aún no registra dividendos ni splits (#261).
+
+## Límites conocidos
+
+- `PortfolioViewModel.kt` (1360 líneas), `PortfolioDatabase.kt` (960) y `PortfolioScreen.kt` concentran demasiadas responsabilidades, con reglas de negocio dentro de DAO (#234, #235, #238).
+- UI y repositorios aún intercambian entidades Room en lugar de tipos de dominio (#240).
+- Esquemas Room incompletos (#229).
+- Paper y real no tienen un modo de cuenta explícito que los aísle en datos e informes (#202).
+- Historia (stack candidato previo y evolución de Foundation): [historia de ARCHITECTURE](evaluaciones/2026-12-09_historia-architecture.md).

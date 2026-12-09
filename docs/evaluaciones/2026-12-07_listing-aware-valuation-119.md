@@ -1,7 +1,7 @@
-# Valoración de cartera por listing (IP-58)
+# Valoración de cartera por listing (IP-58, #119)
 
 **Fecha:** 2026-12-07  
-**Estado:** implementación en revisión — PR #136
+**Estado:** integrado en `main` (PR #138; cobertura posterior en PR #140).
 
 ## Hallazgo
 
@@ -22,7 +22,7 @@ Esto provocaba dos riesgos:
 
 ## Ajuste tras CI inicial
 
-El primer CI completo encontró un error de compilación Kotlin al validar el identificador nullable entre módulos. Se corrigió capturando la propiedad en una variable local antes de comprobarla. La siguiente ejecución debe validar el head actualizado.
+El primer CI completo encontró un error de compilación Kotlin al validar el identificador nullable entre módulos. Se corrigió capturando la propiedad en una variable local antes de comprobarla. La ejecución posterior validó el head actualizado antes de integrar PR #138.
 
 ## TDD y validación
 
@@ -38,7 +38,9 @@ También se cubren:
 
 No se afirma RED observado para el commit de tests: el workflow no se inició para el primer commit test-only. La ejecución CI se valida sobre el head que contiene tests e implementación.
 
-## Límites pendientes
+## Límites pendientes (en la fecha del estudio)
+
+> Nota 2026-12-09: la resolución de mappings verificados por listing, el adaptador EOD (EODHD) y la integración con snapshots/reporting se completaron después (PR #141, #142, #168, #178). El estado vigente está en `docs/DATA_SOURCES.md` y `docs/REPORTING.md`.
 
 - La sincronización aún recibe un conjunto de instrumentIds y no resuelve mappings de proveedor a listing por sí misma.
 - No hay adaptador EOD real que descargue barras usando mappings verificados.

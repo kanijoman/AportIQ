@@ -1,4 +1,4 @@
-# IP-52 — Matriz de cobertura de índices y vehículos cotizados
+# IP-52 (#78) — Matriz de cobertura de índices y vehículos cotizados
 
 **Fecha de corte:** 2026-12-06  
 **Estado:** evaluación documental inicial; no equivale a PoC autenticada.

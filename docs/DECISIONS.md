@@ -1,53 +1,49 @@
-# Decisiones y cuestiones abiertas
+# Decisiones tomadas (para Claude)
 
-Registrar aquí las decisiones que condicionan el diseño. Cada entrada debe incluir fecha, decisión, motivo, alternativas consideradas y consecuencias. No convertir hipótesis en decisiones confirmadas.
+Lo decidido y no re-debatible, con su razón, fecha y excepciones; [CLAUDE.md](../CLAUDE.md) lleva una línea por decisión y apunta aquí. Una decisión nueva se añade aquí (la más reciente primero dentro de cada sección) y su línea allí. Si la evidencia cambia, se reabre explícitamente («Sustituye a …»), no se mantiene una convención obsoleta.
 
-## Decisiones confirmadas
+## Mapa del documento
+- Producto y alcance -> qué es AportIQ, qué no hace y cómo opera (ejecución, fiscalidad, estrategias).
+- Stack y arquitectura -> plataforma, persistencia, proveedores.
+- Contabilidad -> modelo del ledger y atribución a cuentas.
+- Datos -> frecuencia, proveedores, FX, universo.
+- Proceso de desarrollo -> modelo de trabajo, ramas, calidad, revisión.
+- Cuestiones abiertas -> lo que aún no está decidido (con issue).
 
-- **Nombre del proyecto:** AportIQ.
-- **Uso previsto:** herramienta privada, inicialmente personal y potencialmente para un grupo reducido; no se plantea inicialmente como producto comercial.
-- **Universo a estudiar:** acciones y metales. La vía de exposición a metales deberá concretarse por instrumento negociable.
-- **Instancia monousuario con múltiples carteras (04/12/2026, Issue #1):** cada instancia de AportIQ corresponde a un único propietario, que gestiona sus propias cuentas y activos. Dentro de la instancia puede mantener varias carteras independientes. No se implementan usuarios adicionales, invitaciones, compartición ni roles/permisos multiusuario en el MVP. Si la instancia es accesible por red, el acceso a la instancia y sus secretos debe protegerse según su modo de despliegue. Una eventual evolución multiusuario se reconsiderará cuando exista una necesidad real.
-- **Aprobación:** toda operación real requiere aprobación humana explícita en la primera etapa.
-- **Despliegue progresivo:** investigación → paper trading → real supervisado → posible autonomía limitada, sujeta a decisión posterior.
-- **Informes:** comparación de rentabilidad de cartera frente a benchmarks pertinentes es una funcionalidad central.
+## Producto y alcance
+- **Estrategias: objetivo batir al mercado con criterio estadístico fijado de antemano (09/12/2026, #270).** El éxito es el exceso frente al benchmark de la cartera, tras costes reales (comisión del broker, spread, FX) y fuera de muestra. Una estrategia se aprueba solo si cumple a la vez: Deflated Sharpe Ratio ≥ 0,95 sobre el exceso, límite inferior del IC 95 % por block bootstrap del exceso anualizado > 0 y SPA de Hansen p < 0,05 contando todas las variantes probadas. Si ninguna pasa, se documenta y el motor se reorienta a riesgo y asignación. Razón: con datos EOD y costes minoristas el sobreajuste es el riesgo dominante. Descartado al inicio: aprendizaje automático (sobreajuste, explicabilidad). Investigación en Kotlin (`:tools:backtest-cli` sobre `:core:domain`), una sola implementación compartida con la app; descartado Python + port (dos implementaciones). Excepción: ninguna; el criterio no se relaja a posteriori.
+- **Ejecución manual asistida; API real y autonomía diferidas (09/12/2026, #262, #273).** AportIQ propone, evalúa riesgo y registra la aprobación; el usuario ejecuta en su broker; el fill se importa y se concilia. Razón: Trade Republic (broker del usuario) no tiene API oficial de trading y prohibimos scraping o APIs no autorizadas; IBKR tiene API pero exige un gateway siempre encendido, incompatible con una app solo Android. Se investiga primero Trade Republic y después alternativas (#272); la ejecución por API se reabre solo con una decisión go/no-go basada en esa investigación.
+- **Sin fiscalidad (09/12/2026).** AportIQ es solo gestión: no calcula ganancias patrimoniales ni genera información para la declaración. El coste medio del ledger no es coste fiscal (el IRPF usa FIFO por lotes). Se reabre solo si el usuario lo pide.
+- **Instancia monousuario con varias carteras (04/12/2026, #1, #10).** Un propietario por instancia; varias carteras y cuentas de broker; sin usuarios, invitaciones ni roles. Otras personas usan instancias independientes. Se reabre con una necesidad real de compartir.
+- **Aprobación humana obligatoria** para toda operación real en la primera etapa, ligada a la versión exacta de la orden.
+- **Despliegue progresivo**: investigación → paper → real supervisado → posible autonomía limitada, cada paso con decisión explícita.
+- **Informes frente a benchmarks** son funcionalidad central.
 
-## Propuestas derivadas de la evaluación de datos (05/12/2026)
+## Stack y arquitectura
+- **Android nativo, local-first, Kotlin + Jetpack Compose + Room + WorkManager (12/2026, #2, #31).** Sustituye a los candidatos iniciales (Python, PostgreSQL/Supabase, React), que nunca se implementaron. Razón: uso personal en el móvil, datos solo en el dispositivo, sin servidor que operar. Módulos `:core:domain` (Kotlin puro) ← `:core:data` ← `:app`; DI manual. Consecuencias conocidas: sin copia de seguridad hoy (`allowBackup=false`; copia cifrada en #256); WorkManager no garantiza horas exactas; la ejecución por API de broker no cabe sin un componente siempre encendido.
+- **Modernización coordinada del stack (09/12/2026, #255).** AGP 9.5 + Gradle 9.9 + Kotlin integrado + Compose BOM reciente + SDK 37 en un único cambio, después de la épica de integridad y antes de la de deuda. Razón: AGP 9 exige Gradle ≥ 9.6 y retirar el plugin `kotlin-android`; subir paquetes sueltos rompe el CI (Dependabot #39, #104, #107). Room 3 no se adopta por ahora (librería nueva, sin beneficio inmediato); se estudia junto con KMP.
 
-Estas propuestas se documentan para revisión y no fijan todavía proveedor, contrato ni listings concretos. El análisis y sus fuentes están en [Evaluación de proveedores, universo y modelo de datos](evaluaciones/2026-12-data-providers-universe-design.md).
+## Contabilidad
+- **Ledger por cuenta de broker con transferencias de dos patas (05/12/2026, #51).** Cada evento lleva `brokerAccountId`, `accountAttribution` (`ACCOUNT`/`PORTFOLIO`/`LEGACY_UNATTRIBUTED`), `transferId` y `reversesTransferId`; BUY/SELL y transferencias exigen `ACCOUNT`; `PORTFOLIO` solo para depósitos y retiradas. Transferencias como dos patas atómicas en la misma cartera y moneda, sin comisión; se valida la pareja exacta `(portfolioId, brokerAccountId)`; ledger append-only y una transferencia se corrige con una pareja inversa, nunca una pata suelta. Razón: la cartera consolida, pero conciliar con el broker exige efectivo y posiciones por cuenta. Persistencia (Room v2, 05/12/2026): migración explícita que marca el histórico como `LEGACY_UNATTRIBUTED` sin tocar importes, FK compuesta hacia `portfolio_broker_accounts`, alta manual sin cuenta en la cuenta local `MANUAL`, y proyección completa antes de insertar (una transferencia inválida no persiste ninguna pata). Descartadas: inferir la cuenta del histórico, relación 1:N, reparto porcentual de una cuenta entre carteras, transferencia como depósito + retirada, descontar comisión, revertir una pata, `fallbackToDestructiveMigration`. Excepción: transferencias con FX o entre carteras, fuera de alcance. Detalle vigente: [PORTFOLIOS.md](PORTFOLIOS.md).
+- **Ledger como fuente de verdad** con eventos compensatorios; BigDecimal en todo importe; sin redondeo implícito (la política por divisa está pendiente, #210).
 
-| ID | Propuesta | Motivo / condición |
-|---|---|---|
-| DATA-01 | Adoptar EOD por mercado como frecuencia inicial; no usar una hora global. | Menor complejidad y coste; intradía solo si una estrategia validada lo exige y mantiene ventaja neta tras costes y latencia. |
-| DATA-02 | Comparar EODHD EOD All-World como primer candidato PoC con Twelve Data Grow como alternativa. | Planes gratuitos insuficientes para el universo global; verificar listings, procedencia, ajustes, licencia y límites antes de elegir. |
-| DATA-03 | Usar ECB como referencia diaria de FX para reporting EOD cuando exista cobertura. | Publicación informativa diaria; no sustituye al cambio ni a los costes reales del broker. |
-| DATA-04 | Limitar el primer universo a acciones líquidas US/Europa seleccionada y ETC/ETP cotizados de oro/plata. | Evitar “todo el mundo” sin datos y broker confirmados; posponer futuros, CFD, mineras, spot como posición y otros metales. |
-| DATA-05 | Separar Instrument, Listing, ProviderMapping, MarketObservation, FXObservation, CorporateAction y MarketCalendar. | Evitar colisiones de ticker, mezclar moneda/sesión/precio adjusted y perder procedencia/frescura. |
-| DATA-06 | Tratar LBMA como benchmark con licencia, no como activo negociable. | Las tablas históricas y el uso de benchmark requieren revisar licencia IBA. |
+## Datos
+- **EOD por mercado como frecuencia inicial (05/12/2026).** Intradía solo si una estrategia validada lo exige y conserva ventaja tras costes y latencia. Evaluación: [2026-12-05_data-providers-universe-design.md](evaluaciones/2026-12-05_data-providers-universe-design.md).
+- **EODHD como proveedor de precios EOD y de cotizaciones retrasadas para paper (12/2026).** Integrado en `core/data` (barras EOD, bid/ask retrasado, calendario de bolsa). La PoC comparativa con Twelve Data sigue abierta (#5); hasta entonces no se contrata plan anual. Cotizaciones paper limitadas a XNAS/XNYS en USD.
+- **BCE como FX de referencia con Frankfurter como respaldo (12/2026).** Solo informativo/contable; nunca sustituye el cambio y coste efectivos del broker.
+- **Modelo de datos separado**: Instrument, Listing, ProviderMapping, observaciones de mercado y FX, acciones corporativas y calendario (#7, #119).
+- **Universo inicial**: acciones líquidas US/Europa seleccionadas y ETC/ETP de oro y plata; LBMA es benchmark con licencia, no activo (#6, #8).
 
-## Propuesta de diseño de ledger por cuenta (05/12/2026, Issue #51)
-
-Propuesta pendiente de validación e implementación; detalle en [Diseño de atribución del ledger a cuentas de broker](decisions/2026-12-broker-account-ledger-attribution.md).
-
-- BUY/SELL nuevos requieren una cuenta vinculada a la cartera.
-- DEPOSIT/WITHDRAWAL pueden atribuirse a una cuenta o quedar explícitamente a nivel de cartera. Los eventos históricos se marcan LEGACY_UNATTRIBUTED durante la migración; no se infiere su cuenta.
-- Las transferencias entre cuentas se registran como dos patas atómicas (salida/entrada), con importe y moneda iguales, mismo portfolio y cuentas distintas. El efecto consolidado es cero; cada cuenta refleja su movimiento.
-- Se conserva la relación cartera-cuenta actual; cada evento valida la asociación exacta.
-- La implementación exige migración Room v1 → v2, proyecciones por cuenta y cartera y pruebas de atomicidad/conciliación.
+## Proceso de desarrollo
+- **Modelo de trabajo de BasketLab (09/12/2026, #233).** CLAUDE.md terso + docs «para Claude» con «Mapa del documento» y estado vigente (historia en `evaluaciones/`), TDD con prueba de rojo, umbrales de calidad (300/500 líneas, 40 por función, anidación 3), backlog en épicas con sub-issues nativos y etiquetas `area:*`, un PR por bloque con un commit por issue, limpieza obligatoria tras integrar. Auditoría de partida: [2026-12-09_auditoria-toma-de-control.md](evaluaciones/2026-12-09_auditoria-toma-de-control.md).
+- **Integración con merge commit; ramas borradas al integrar (09/12/2026).** Squash y rebase desactivados para conservar un commit por issue. `main` protegido por ruleset (sin borrado ni force-push; check requerido con #228).
+- **Calidad con herramientas y baseline (09/12/2026, #224, #225, #226).** detekt (+ formatting), Kover y Android lint; la deuda existente queda en baseline y solo falla lo nuevo. Descartado: solo convención (BasketLab), porque Kotlin permite automatizarlo barato.
+- **CodeRabbit bajo demanda (09/12/2026, #223).** El repositorio no recibe revisiones automáticas (<10 estrellas); `auto_review` desactivado y un `@coderabbitai review` por PR de complejidad media o alta (OPERATIONS).
+- **Entorno local por línea de comandos (09/12/2026).** JDK 17 + JDK 21 y Android SDK con cmdline-tools; Android Studio opcional; el APK de release se genera en Actions.
 
 ## Cuestiones abiertas
-
-- Broker y listings exactos que puede negociar la cuenta.
-- Resultado de la PoC autenticada EODHD vs Twelve Data sobre 15–25 instrumentos reales; ningún proveedor queda seleccionado todavía.
-- Confirmación de cobertura de BME y LSE en función del broker y de la calidad/licencia de los datos.
-- Identificación de ETC/ETP concretos por ISIN y listing, tras verificar estructura, gastos, spread, proveedor y broker.
-- Contrato definitivo del calendario de mercado y estrategia de actualización de festivos/sesiones especiales.
-- Stack y persistencia (Python, PostgreSQL/Supabase y almacenamiento histórico son candidatos).
-- Método de cálculo de coste medio y tratamiento fiscal según jurisdicción.
-- Reglas de estrategia: la caída frente al coste medio es una hipótesis de señal, no una justificación suficiente para comprar.
-- Perfiles de riesgo y límites cuantitativos.
-- Benchmarks por clase de activo, geografía, divisa y estrategia.
-
-## Cómo registrar una nueva decisión
-
-Añadir fecha, contexto, decisión, alternativas descartadas, riesgos, impacto documental y condiciones de revisión. Si la evidencia cambia, reabrir la decisión en lugar de mantener una convención obsoleta.
+- Proveedor definitivo de datos tras la PoC (#5) y cobertura europea/BME/LSE (#78).
+- ETC/ETP concretos por ISIN y listing (#6, #8).
+- Broker: formatos de exportación de Trade Republic y alternativas (#272).
+- Límites cuantitativos pendientes y kill switch completo (#16).
+- Benchmarks por clase de activo, geografía y divisa más allá de la política actual.

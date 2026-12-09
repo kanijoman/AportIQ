@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit (plan de código abierto): revisión SOLO bajo demanda (docs/OPERATIONS.md, «CodeRabbit»).
+# Un único comentario `@coderabbitai review` en PRs de código de complejidad media o alta; docs, tests, config y arreglos pequeños no se revisan.
+language: es-ES
+early_access: false
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  auto_review:
+    enabled: false          # el repo no recibe revisiones automáticas (<10 estrellas); y con más, revisaría cada push
+    drafts: false
+  path_filters:
+    - "!docs/**"
+    - "!**/*.md"
+    - "!core/data/schemas/**"
+    - "!gradle/wrapper/**"
+    - "!**/*.csv"
+  path_instructions:
+    - path: "core/domain/**"
+      instructions: |
+        Kotlin puro, sin dependencias de Android. Dinero, precios y cantidades con BigDecimal (nunca Double/Float), con
+        MathContext/RoundingMode explícitos y comparación con compareTo. Tiempo con Clock inyectado o epoch UTC explícito.
+        Fail closed: dato ausente, obsoleto o inconsistente => rechazo, nunca un valor por defecto. Una estrategia no puede
+        saltarse riesgo ni ejecutar. Sin look-ahead: nada observado o recibido después del instante evaluado.
+        Un concepto, una implementación (FX, eventos efectivos/reversiones, métricas): señala duplicaciones.
+    - path: "core/data/**"
+      instructions: |
+        Room: todo cambio de esquema necesita migración en la lista única de la BD, esquema N.json exportado y test de
+        migración. Reglas de negocio en dominio, no en DAOs. Escrituras relacionadas (fila de negocio + auditoría) en una
+        sola transacción. Proveedores: sin secretos en URLs que puedan acabar en logs o excepciones; errores tipados.
+    - path: "app/**"
+      instructions: |
+        Textos de UI en español. El ViewModel orquesta casos de uso; no calcula dominio ni conoce entidades Room.
+        Corrutinas: relanzar CancellationException (nada de runCatching/catch(Exception) que la trague); I/O fuera del hilo
+        principal. Paper y real aislados: ninguna ruta paper puede escribir en libros o cuentas reales.
+    - path: "**/src/test/**"
+      instructions: |
+        TDD: cada bugfix con su test de regresión. Estados alcanzables (construidos con tipos de dominio o eventos del
+        ledger), importes esperados calculados de forma independiente, assertThrows comprobando el motivo, fakes solo en
+        fronteras (red, BD), sin librerías de mocks ni tiempo real. Sin tests de constantes sueltas.
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  opt_out: false
