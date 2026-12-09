@@ -1,0 +1,21 @@
+# Umbrales de calidad de CLAUDE.md («Calidad»). Se aplica sobre la configuración por defecto de detekt
+# (buildUponDefaultConfig); aquí solo van las diferencias. La deuda existente está en detekt-baseline.xml de cada módulo.
+complexity:
+  LongMethod:
+    active: true
+    allowedLines: 40
+    excludes: ['**/test/**', '**/androidTest/**']
+  LargeClass:
+    active: true
+    allowedLines: 500
+  NestedBlockDepth:
+    active: true
+    allowedDepth: 3
+    excludes: ['**/test/**', '**/androidTest/**']
+  ComplexCondition:
+    active: true
+    allowedConditions: 5
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 14
+    excludes: ['**/test/**', '**/androidTest/**']
