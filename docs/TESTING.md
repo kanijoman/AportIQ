@@ -49,8 +49,10 @@ Entorno (JDK 21 para Gradle, SDK 36, `local.properties`): [OPERATIONS.md](OPERAT
 - `connectedDebugAndroidTest` (2 tests en `core/data/src/androidTest`) necesita emulador o dispositivo; hoy no corre en ningún workflow (#48).
 
 ## Antes del PR
-- `python scripts/pre_pr.py` (llega con #227). Bloquea: rama `main`, rama sin rebase sobre `origin/main`, detekt en rojo, docs inconsistentes. Avisa: cambios sin commit y prueba de rojo sin rojo.
-- `python scripts/red_proof.py`: ejecuta los tests nuevos o modificados de la rama contra la base en un `git worktree`; deben fallar (rojo). Compara commits.
+- `python scripts/pre_pr.py` (`--no-gradle` salta detekt y la prueba de rojo). Bloquea: rama `main`, rama sin rebase sobre `origin/main`, otro PR abierto, detekt en rojo, docs inconsistentes. Avisa: cambios sin commit y prueba de rojo sin rojo.
+- `python scripts/red_proof.py`: ejecuta los tests unitarios nuevos o modificados de la rama (por módulo Gradle, filtrando por clase) contra la base en un `git worktree` (copia `local.properties`); deben fallar o no compilar. Compara commits. No cubre `androidTest`.
+- `python scripts/size_report.py`: ficheros de `main` por encima de 300/500 líneas y cuánto los hace crecer la rama.
+- Los scripts tienen tests: `python -m unittest discover -s scripts/tests`.
 - Hook opcional (lo activa el usuario; un agente no se concede permisos ni hooks): en `.claude/settings.local.json`, `PreToolUse` con matcher `Bash|PowerShell` y comando `python "$CLAUDE_PROJECT_DIR/scripts/pre_pr.py" --hook`, que bloquea `gh pr create` si falla algo bloqueante.
 
 ## Mapa de tests
@@ -64,15 +66,17 @@ Entorno (JDK 21 para Gradle, SDK 36, `local.properties`): [OPERATIONS.md](OPERAT
 Contratos compartidos: `BrokerPortContractTest` (fake de broker reutilizable por adaptadores reales).
 
 ## CI
-- **`android-foundation.yml` («Android CI»)**: en push a `main` y en PRs. Ubuntu, Java 21, SDK 36. Compila y prueba la PoC de Python, ejecuta `./gradlew test :app:assembleDebug` y sube informes de tests y los esquemas Room. Hoy sin `concurrency` (cada push a un PR corre dos veces) y ejecuta tests debug y release; lo sustituye `ci.yml` con job requerido, detekt, lint, Kover y prueba de rojo informativa (#228).
-- **`android-nightly.yml`**: manual; el emulador falla en `macos-15` ARM (#48).
+- **`ci.yml` («CI»)**: en PRs a `main`, push a `main` y manual; `concurrency` cancela el run anterior de un PR.
+  - Job requerido **«Android (tests + detekt + lint)»**: tests de scripts y `docs_consistency`; si el PR no es solo documentación, PoC de Python, `detekt`, tests unitarios debug de los tres módulos, lint de `app` y `core:data`, `assembleDebug` y esquemas Room como artefacto. En `main` y en runs manuales, además Kover con umbral.
+  - Informativos (solo PRs): «Prueba de rojo» (`red_proof.py`) y «Tamaño de ficheros» (`size_report.py`).
+- **`android-nightly.yml`**: manual; Java 21; el emulador falla en `macos-15` ARM (#48).
 - **`android-release.yml`**: manual o al publicar release; AAB firmado si hay secretos (OPERATIONS).
-- `main` está protegido por el ruleset «Protect main» (sin borrado ni force-push); el check requerido se añade con #228.
+- `main` está protegido por el ruleset «Protect main»: sin borrado ni force-push y con el check «Android (tests + detekt + lint)» requerido.
 
 ## Cobertura y huecos
-Sin medición automática todavía (Kover llega con #225). Huecos conocidos, cada uno con issue:
+Kover agrega la cobertura de líneas de los tests unitarios (debug en Android, JVM en dominio; excluye `@Composable`). Medida el 09/12/2026: **84,8 %** global (domain 89,0 %, data 87,6 %, app 35,6 %). El CI exige **≥ 82 %** en `main` (`koverVerifyUnit`); el umbral solo sube. Local: `.\gradlew.bat koverLogUnit` (o `koverHtmlReportUnit`). Huecos conocidos, cada uno con issue:
 - `PortfolioViewModel` (1360 líneas) sin tests (#234); UI Compose en cuarentena (#230).
-- Esquemas Room v4–v8 y de las BD de FX y precios sin exportar; `MigrationTestHelper` no usable (#229).
+- Esquemas Room v4–v8 de `PortfolioDatabase` sin exportar; `MigrationTestHelper` no usable para esas versiones (#229).
 - Sin builders compartidos (#231); sin tests de propiedades (#253).
 - Validación manual en dispositivo pendiente (#232); journeys E2E (#154) e integración entre capas (#153).
 - Auditoría retrospectiva de cobertura (#80): `docs/evaluaciones/2026-12-06_test-coverage-audit-80.md`.

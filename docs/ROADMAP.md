@@ -26,7 +26,7 @@ Orden acordado el 09/12/2026; una fase no empieza hasta cerrar la épica activa 
 | Fichero | Líneas | Problema | Issue |
 |---|---|---|---|
 | `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt` | 1360 | god class: construye BD y colaboradores, calcula, exporta | #234 |
-| `core/data/src/main/kotlin/com/aportiq/core/data/PortfolioDatabase.kt` | 960 | 16 entidades, DAOs con reglas de negocio, migraciones | #235 |
+| `core/data/src/main/kotlin/com/aportiq/core/data/PortfolioDatabase.kt` | 989 | 16 entidades, DAOs con reglas de negocio, migraciones | #235 |
 | `core/domain/src/main/kotlin/com/aportiq/core/domain/BacktestExecutionEngine.kt` | 785 | `run` ≈ 494 líneas; validación triplicada | #236 |
 | `core/domain/src/main/kotlin/com/aportiq/core/domain/PaperBroker.kt` | 742 | `submitOrder` ≈ 99 líneas; claves por instrumento | #237 |
 | `app/src/main/java/com/aportiq/app/PortfolioScreen.kt` | 714 | un composable de 617 líneas | #238 |

@@ -29,6 +29,7 @@ Cómo está construido AportIQ hoy: módulos, mapa de código, persistencia, led
 - Kotlin 2.5.0, AGP 8.13.2, Gradle 8.14.3 (wrapper), KSP 2.3.15, Compose BOM 2025.10.01, Room 2.8.5, WorkManager 2.12.0, Robolectric 4.18.1, JUnit4.
 - compile/target SDK 36, minSdk 26; bytecode y toolchain JDK 17. Ejecutar los tests Gradle requiere JDK 21 (ver [OPERATIONS](OPERATIONS.md)).
 - Versiones en `gradle/libs.versions.toml`; módulos en `settings.gradle.kts`. Sin versiones dinámicas.
+- Calidad: detekt 2.0.0-alpha.7 (aplicado en la raíz), Kover 0.9.9 (agregado en la raíz) y Android lint con baseline; foojay aprovisiona el toolchain.
 
 ## Módulos y dependencias
 
@@ -70,7 +71,7 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 | `aportiq-fx.db` | `FxObservationDatabase` en `core/data/src/main/kotlin/com/aportiq/core/data/FxObservationStore.kt` | 1 | `fx_observations` |
 
 - Migraciones explícitas y no destructivas. `PortfolioDatabase`: 1→2 atribución por cuenta en `ledger_events` (filas antiguas como `LEGACY_UNATTRIBUTED`, sin inferir cuenta), 2→3 `listings`, `provider_instrument_mappings` y `listingId` en el ledger, 3→4 clasificaciones, 4→5 snapshots de valoración, 5→6 estado y órdenes paper, 6→7 auditoría de ejecución, 7→8 experimentos de backtest, 8→9 datasets de backtest, 9→10 evaluaciones walk-forward. La lista única `PORTFOLIO_DATABASE_MIGRATIONS` la usan la app y los tests de migración. Precios: 1→2 añade `listingId`, 2→3 overrides de sesión.
-- Las tres bases declaran `exportSchema = true` hacia `core/data/schemas/`, pero solo están comprometidos los esquemas 1–3 y 10 de `PortfolioDatabase`; faltan v4–v9 y los de precios y FX (#229). CI publica los esquemas generados como artefacto.
+- Las tres bases declaran `exportSchema = true` hacia `core/data/schemas/`, con los esquemas comprometidos: `PortfolioDatabase` 1–3, 9 y 10, precios v3 y FX v1; faltan v4–v8 de `PortfolioDatabase` (#229). `docs_consistency.py` exige el de la versión vigente de cada base. CI publica los esquemas generados como artefacto.
 - Observaciones de precio y FX append-only con revisiones: la clave incluye `receivedAtEpochMillis`; repetir un valor idéntico es no-op y un valor distinto para el mismo instante de mercado se guarda como revisión.
 - Consultas point-in-time: solo devuelven observaciones con `observedAt <= asOf` y `receivedAt <= asOf`, la última revisión recibida hasta ese instante y dentro de la antigüedad máxima pedida.
 - Las escrituras del ledger se validan dentro de una transacción Room (existencia, moneda, pertenencia de cuenta, compensaciones y proyección completa) antes de insertar; si algo falla no se persiste nada.
@@ -118,6 +119,6 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 
 - `PortfolioViewModel.kt` (1360 líneas), `PortfolioDatabase.kt` (960) y `PortfolioScreen.kt` concentran demasiadas responsabilidades, con reglas de negocio dentro de DAO (#234, #235, #238).
 - UI y repositorios aún intercambian entidades Room en lugar de tipos de dominio (#240).
-- Esquemas Room incompletos (#229).
+- Esquemas Room v4–v8 de `PortfolioDatabase` sin exportar (#229).
 - Paper y real no tienen un modo de cuenta explícito que los aísle en datos e informes (#202).
 - Historia (stack candidato previo y evolución de Foundation): [historia de ARCHITECTURE](evaluaciones/2026-12-09_historia-architecture.md).

@@ -44,7 +44,7 @@ Los docs no se leen enteros: `grep -n '^#' docs/X.md` da el índice (cada uno em
 1. Test que describe el comportamiento (`<Clase>Test.kt` en el módulo del código).
 2. Ejecutarlo y confirmar **rojo** (un error de compilación por API inexistente cuenta como rojo).
 3. Mínimo código para pasar → **verde**. Refactor con el test en verde.
-4. **Prueba de rojo**: los tests nuevos deben fallar contra la base; `python scripts/red_proof.py` lo comprueba (compara commits: commitea antes). Llega con #227; mientras, enlaza en el PR el run de CI en rojo.
+4. **Prueba de rojo**: los tests nuevos deben fallar contra la base; `python scripts/red_proof.py` lo comprueba (compara commits: commitea antes); el CI la repite como job informativo.
 5. Estado de test **alcanzable**: constrúyelo con los builders de dominio o jugando eventos por el ledger, no con entidades a mano que el sistema no puede producir.
 **Bug → test de regresión** (`<síntoma>Regression` o el bug en el KDoc) que reproduce el fallo exacto y va en el mismo commit. No existe «fix pequeño» sin test.
 
@@ -61,7 +61,8 @@ Los docs no se leen enteros: `grep -n '^#' docs/X.md` da el índice (cada uno em
 | `core/data` | `.\gradlew.bat :core:data:testDebugUnitTest --tests "*<Clase>*"` |
 | `app` | `.\gradlew.bat :app:testDebugUnitTest --tests "*<Clase>*"` |
 | entidad/migración Room | lo anterior + `*Migration*` y commitear `core/data/schemas/**/N.json` |
-| docs o `CLAUDE.md` | `python scripts/docs_consistency.py` (llega con #227) |
+| docs o `CLAUDE.md` | `python scripts/docs_consistency.py` |
+| `scripts/` | `python -m unittest discover -s scripts/tests` |
 
 ## Calidad (antes de escribir y cada ~100 líneas)
 | Comprobación | Umbral | Acción |
@@ -70,7 +71,7 @@ Los docs no se leen enteros: `grep -n '^#' docs/X.md` da el índice (cada uno em
 | Longitud de función | >40 | dividir antes de seguir |
 | Duplicación | similar existente | reutilizar/extraer |
 | Anidación / condicionales | >3 niveles o >5 | refactorizar |
-**Refactor ANTES, no después.** Si el archivo ya supera límites (lista en ROADMAP «Deuda»), no añadas código sin avisar: *"Antes de implementar X, [archivo] tiene [problema]. ¿Procedo con 1) refactor + feature (recomendado) 2) solo feature (deuda) 3) solo refactor?"* detekt hará cumplir los umbrales con baseline (#224).
+**Refactor ANTES, no después.** Si el archivo ya supera límites (lista en ROADMAP «Deuda»), no añadas código sin avisar: *"Antes de implementar X, [archivo] tiene [problema]. ¿Procedo con 1) refactor + feature (recomendado) 2) solo feature (deuda) 3) solo refactor?"* detekt (`config/detekt/detekt.yml`, baseline en `config/detekt/baseline.xml`) hace cumplir función/anidación/condiciones; `python scripts/size_report.py` lista los ficheros grandes. **Nunca regeneres una baseline para tapar un hallazgo nuevo.**
 
 ## Backlog = GitHub Issues
 **Antes de proponer o elegir tarea**: `gh issue list --state open --label bug --json number,title,createdAt`, luego `--label epic` y `--search "created:>=AAAA-MM-DD"` desde la última vez; `gh issue view N` de los candidatos. Prioridad: `bug` > bloqueantes del trabajo en curso > `prioridad:alta` > resto; avisa de issues nuevos. Referencia el issue en rama/commit/PR (`Closes #N`). **Épicas** (`epic`, sub-issues nativos de GitHub, etiquetas `area:*` y de tipo): una funcionalidad no está resuelta hasta cerrar sus sub-issues; no saltes de épica sin cerrar la activa (salvo acuerdo; `deferred` para lo aplazado). Hallazgo nuevo → **issue** (con `archivo:línea`, efecto y corrección), no una nota en docs.
@@ -79,8 +80,8 @@ Los docs no se leen enteros: `grep -n '^#' docs/X.md` da el índice (cada uno em
 1. Antes de crear rama: `git fetch && git checkout main && git merge --ff-only origin/main`. Rama `tipo/<issue>-<slug>` (`feat`, `fix`, `test`, `refactor`, `docs`, `ci`). `main` protegido (ruleset): solo PRs; se integra con **merge commit**.
 2. **Un bloque de funcionalidad = un único PR**, agrupado por naturaleza (misma épica/área/ficheros) con **un commit por issue** (`Closes #N` en cada uno, Conventional Commits en español: `fix(riesgo): …`) con su ciclo TDD y la sincronización de docs; propón el bloque antes de empezar y ábrelo al terminarlo. Pocos PRs, completos (~8-12 issues como máximo).
 3. No mezcles naturalezas: bug urgente o cambio de CI van aparte; un cambio de reglas o docs viaja **dentro** del PR del bloque como un commit más.
-4. No abras otro PR mientras haya uno pendiente que toque los mismos ficheros (sobre todo `docs/*` y `CLAUDE.md`).
-5. **Checklist previa al PR**: `python scripts/pre_pr.py` (llega con #227): rama ≠ main, rebase sobre `origin/main`, detekt, docs; avisa de árbol sucio y prueba de rojo.
+4. **Nunca abras un PR mientras haya otro abierto** (cualquiera, no solo el que toca tus ficheros): prepara la rama y espera; `pre_pr.py` lo bloquea.
+5. **Checklist previa al PR**: `python scripts/pre_pr.py`: rama ≠ main, rebase sobre `origin/main`, ningún otro PR abierto, detekt, docs; avisa de árbol sucio y prueba de rojo.
 6. **Commit, push y PR sin preguntar si no hay ningún PR abierto** (`gh pr list`); con uno abierto, esperar a que se integre o a que se pida. Pie: `Co-Authored-By: Claude …`. PR de complejidad media/alta (lógica nueva, varias capas, contratos): **un** `@coderabbitai review` al completarlo (auto-review desactivado), vigilado con `Monitor`; aplica lo pertinente sin más rondas (OPERATIONS «CodeRabbit»). Nunca en docs, tests, config o arreglos pequeños.
 7. Fallo de CI ajeno al código (red, runner): `gh run rerun --failed` y una línea al usuario. Un fallo real se arregla en el mismo PR.
 
@@ -135,6 +136,8 @@ Android/Kotlin/Room local-first · EODHD (EOD y cotizaciones paper) · BCE + Fra
 ```powershell
 .\gradlew.bat :core:domain:test :core:data:testDebugUnitTest :app:testDebugUnitTest   # suite unitaria (JDK 21)
 .\gradlew.bat :app:assembleDebug                                                       # APK debug
+.\gradlew.bat detekt :app:lintDebug :core:data:lintDebug                              # calidad (como el CI)
+python scripts/pre_pr.py                                                               # antes de gh pr create
 gh issue list --label epic                                                             # épicas abiertas
 ```
 Entorno (JDK 17/21, SDK 36, `local.properties`, rutas con espacios): docs/OPERATIONS.md. CI y cobertura: docs/TESTING.md.

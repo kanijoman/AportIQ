@@ -19,12 +19,14 @@ Cómo se prepara el entorno, se compila, se publica y se protege AportIQ (app An
 ## Entorno local
 
 - **JDK 21** como JDK de Gradle (`JAVA_HOME`): Robolectric con SDK 36 exige Java 21; CI usa Temurin 21.
-- **JDK 17** instalado y detectable por Gradle: `:core:domain` usa `jvmToolchain(17)` y no hay plugin foojay para autoaprovisionarlo. Si Gradle no lo encuentra, declarar `org.gradle.java.installations.paths` en `~/.gradle/gradle.properties`.
+- **JDK 17** para `jvmToolchain(17)` de `:core:domain`: si no está instalado, el plugin foojay de `settings.gradle.kts` lo descarga.
 - **Android SDK** con cmdline-tools: `sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"`.
-- **`local.properties`** en la raíz con `sdk.dir=<ruta al SDK>` (en Windows, escapar `:` y `\`), o `ANDROID_HOME`. No se versiona; hoy `.gitignore` no lo excluye, ver límites.
+- **`local.properties`** en la raíz con `sdk.dir=<ruta al SDK>` (en Windows, escapar `:` y `\`), o `ANDROID_HOME`. No se versiona (`.gitignore`).
 - Python 3.10+ solo para el arnés `tools/data-provider-poc/`.
 - Comandos desde la raíz:
-  - `./gradlew test` -> tests unitarios de dominio, Room bajo Robolectric y app.
+  - `./gradlew :core:domain:test :core:data:testDebugUnitTest :app:testDebugUnitTest` -> tests unitarios (lo que ejecuta el CI).
+  - `./gradlew detekt :app:lintDebug :core:data:lintDebug` -> calidad con baseline (`config/detekt/`, `*/lint-baseline.xml`).
+  - `./gradlew koverLogUnit` -> cobertura agregada.
   - `./gradlew :app:assembleDebug` -> APK debug de validación.
   - `./gradlew :app:bundleRelease` -> AAB de distribución.
   - `./gradlew :core:data:connectedDebugAndroidTest` -> tests instrumentados de Room (dispositivo o emulador).
@@ -40,20 +42,21 @@ Cómo se prepara el entorno, se compila, se publica y se protege AportIQ (app An
 
 | Workflow | Fichero | Disparo | Hace |
 |---|---|---|---|
-| Android CI | `.github/workflows/android-foundation.yml` | push a `main`, `feature/**`, `fix/**`, `ci/**`; PR a `main` | JDK 21, SDK 36; PoC Python; `./gradlew test :app:assembleDebug`; sube informes de test (7 días) y esquemas Room (30 días) |
+| CI | `.github/workflows/ci.yml` | PR a `main`, push a `main`, manual | job requerido «Android (tests + detekt + lint)», prueba de rojo y tamaño informativos; Kover en `main` (detalle en [TESTING](TESTING.md)) |
 | Android Release Validation | `.github/workflows/android-release.yml` | manual o GitHub Release publicado | tests, debug y `bundleRelease`; sube el AAB (30 días) y esquemas |
 | Android Nightly | `.github/workflows/android-nightly.yml` | solo manual | tests, `connectedDebugAndroidTest` en emulador (macOS, API 35), AAB; entorno de emulador pendiente (#48) |
 
 - La persistencia instrumentada no se considera validada hasta que `connectedDebugAndroidTest` pase en CI.
 - Ningún workflow publica en Play Console ni tiene permisos de escritura (`contents: read`).
-- Rediseño previsto de CI (concurrency, job requerido, lint/detekt, Kover): #228, #224, #225, #226.
+- Si cambia el nombre del job requerido, actualizar el ruleset «Protect main» en el mismo PR.
+- Baselines (detekt, lint): solo se regeneran al reducir deuda, nunca para admitir un hallazgo nuevo.
 
 ## Release y firma
 
 - Entregable: AAB (`app/build/outputs/bundle/release/*.aab`), subido a mano a Play Console. No se distribuye APK.
 - Firma por variables de entorno leídas en `app/build.gradle.kts`: `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Todas o ninguna: una configuración parcial hace fallar el build; sin ninguna se genera un AAB sin firmar, útil solo para validar.
 - En GitHub Actions, el secreto `ANDROID_KEYSTORE_BASE64` se decodifica en `$RUNNER_TEMP` y define `ANDROID_KEYSTORE_PATH`; los otros tres vienen de secretos homónimos. El keystore nunca entra en el repositorio.
-- `VERSION_CODE` = número de ejecución del workflow (por defecto 1); `VERSION_NAME` = `0.1.<run>` (por defecto `0.1.0`). Nightly y release pueden colisionar en `versionCode` (#228).
+- `VERSION_CODE` = hora UTC de la build en formato `yyDDDHHmm` (única y creciente entre nightly y release; 1 en local); `VERSION_NAME` = `0.1.<run>` (nightly con sufijo `-nightly`; `0.1.0` en local).
 
 ## Secretos y datos privados
 
@@ -77,9 +80,8 @@ Cómo se prepara el entorno, se compila, se publica y se protege AportIQ (app An
 
 ## Dependabot
 
-- Configuración: `.github/dependabot.yml`. Ecosistemas `gradle` (catálogo `gradle/libs.versions.toml`, plugins y wrapper Gradle) y `github-actions`; los lunes a las 08:00 `Europe/Madrid`; máximo 5 PRs abiertos por ecosistema; prefijos `chore(deps)` y `chore(ci)`.
+- Configuración: `.github/dependabot.yml`. Ecosistemas `gradle` (catálogo `gradle/libs.versions.toml`, plugins y wrapper Gradle) y `github-actions`; los lunes a las 08:00 `Europe/Madrid`; máximo 2 PRs de Gradle y 1 de Actions; `rebase-strategy: disabled` (pedir `@dependabot rebase` al ir a integrar); prefijos `chore(deps)` y `chore(ci)`.
 - Política: agrupar minor/patch en un PR por ecosistema e ignorar las versiones mayores. Las mayores (AGP, Gradle, Kotlin, Compose, compileSdk, Room…) se hacen a propósito como migración coordinada en un PR propio (#250, #251, #255).
-- Estado del fichero: hoy solo agrupa minor/patch de Actions; agrupar Gradle e ignorar mayores está pendiente de aplicar (#228).
 - Revisión: Dependabot propone, no aprueba. CI en verde no basta: leer notas de versión y valorar el riesgo sobre persistencia, contabilidad y Robolectric. Versiones siempre explícitas, sin rangos dinámicos.
 
 ## CodeRabbit: revisión de PRs bajo demanda
@@ -98,6 +100,6 @@ Cómo se prepara el entorno, se compila, se publica y se protege AportIQ (app An
 
 ## Límites conocidos
 
-- `.gitignore` no excluye `local.properties`, `build/`, `.gradle/` ni `.kotlin/` (hoy solo por exclusión local de Git) e ignora `*.csv` globalmente (#228).
-- Release Validation y Nightly siguen con JDK 17 y ejecutan `test`, que requiere JDK 21; no se han ejecutado desde que CI pasó a JDK 21 y previsiblemente fallarán hasta alinearlos (#228).
+- `.gitignore` ignora `*.csv` salvo fixtures sintéticos en `src/test/resources` y el universo público de la PoC: los extractos reales nunca se versionan.
+- detekt 2.0 es alpha (única línea compatible con Kotlin 2.5) y se aplica desde la raíz, no por módulo (DECISIONS).
 - Historia (supuestos de despliegue en servidor previos): [historia de OPERATIONS](evaluaciones/2026-12-09_historia-operations.md).

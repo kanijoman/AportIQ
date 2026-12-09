@@ -36,8 +36,10 @@ Lo decidido y no re-debatible, con su razón, fecha y excepciones; [CLAUDE.md](.
 
 ## Proceso de desarrollo
 - **Modelo de trabajo de BasketLab (09/12/2026, #233).** CLAUDE.md terso + docs «para Claude» con «Mapa del documento» y estado vigente (historia en `evaluaciones/`), TDD con prueba de rojo, umbrales de calidad (300/500 líneas, 40 por función, anidación 3), backlog en épicas con sub-issues nativos y etiquetas `area:*`, un PR por bloque con un commit por issue, limpieza obligatoria tras integrar. Auditoría de partida: [2026-12-09_auditoria-toma-de-control.md](evaluaciones/2026-12-09_auditoria-toma-de-control.md).
-- **Integración con merge commit; ramas borradas al integrar (09/12/2026).** Squash y rebase desactivados para conservar un commit por issue. `main` protegido por ruleset (sin borrado ni force-push; check requerido con #228).
-- **Calidad con herramientas y baseline (09/12/2026, #224, #225, #226).** detekt (+ formatting), Kover y Android lint; la deuda existente queda en baseline y solo falla lo nuevo. Descartado: solo convención (BasketLab), porque Kotlin permite automatizarlo barato.
+- **Integración con merge commit; ramas borradas al integrar (09/12/2026).** Squash y rebase desactivados para conservar un commit por issue. `main` protegido por ruleset (sin borrado ni force-push; check requerido «Android (tests + detekt + lint)»).
+- **Calidad con herramientas y baseline (09/12/2026, #224, #225, #226).** detekt, Kover y Android lint; la deuda existente queda en baseline y solo falla lo nuevo; Kover exige ≥ 82 % de líneas en `main` (medido 84,8 %). Descartado: solo convención (BasketLab), porque Kotlin permite automatizarlo barato.
+  - detekt `dev.detekt` 2.0.0-alpha.7: la 1.23 no soporta Kotlin 2.5. Se aplica en el proyecto raíz sobre las fuentes de los tres módulos porque, aplicado por módulo, lee los source sets de Kotlin Android y Kotlin 2.5 lo rechaza como error de configuración. Solo reglas de estructura y complejidad (sin type resolution).
+  - Sin ktlint/formatting: el wrapper de detekt 2.0 alpha falla con finales de línea CRLF en Windows. El estilo lo fija `.editorconfig`; reevaluar con detekt 2.0 estable.
 - **CodeRabbit bajo demanda (09/12/2026, #223).** El repositorio no recibe revisiones automáticas (<10 estrellas); `auto_review` desactivado y un `@coderabbitai review` por PR de complejidad media o alta (OPERATIONS).
 - **Entorno local por línea de comandos (09/12/2026).** JDK 17 + JDK 21 y Android SDK con cmdline-tools; Android Studio opcional; el APK de release se genera en Actions.
 
