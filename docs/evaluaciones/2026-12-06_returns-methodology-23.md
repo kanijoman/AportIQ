@@ -1,6 +1,7 @@
 # Metodología de rentabilidad TWR y MWR
 
-**Estado:** implementación inicial en revisión (IP-23).
+**Fecha:** 2026-12-06  
+**Estado:** integrado en `main` (IP-23 = #23, commit `a300c18`; cobertura ampliada en PR #79 y #100). Vigente en `docs/REPORTING.md`.
 
 ## Convenciones
 

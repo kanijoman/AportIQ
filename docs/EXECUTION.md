@@ -1,76 +1,118 @@
-# Ejecución y ciclo de órdenes
+# Ejecución y ciclo de órdenes (para Claude)
 
-## Etapas
+Cómo se proponen, aprueban y ejecutan órdenes hoy (solo paper) y cuál es el siguiente paso decidido; el contrato de broker está en [BROKERS.md](BROKERS.md), los controles en [RISK.md](RISK.md), el ledger en [PORTFOLIOS.md](PORTFOLIOS.md) y los datos de mercado en [DATA_SOURCES.md](DATA_SOURCES.md).
 
-1. **Research:** generación de señales sin órdenes.
-2. **Paper:** simulación completa con fills y costes modelados; sin conectividad real.
-3. **Real supervisado:** adaptador de broker separado; cada orden requiere aprobación humana vigente.
-4. **Autonomía limitada:** fuera del alcance inicial y solo tras decisión documentada.
+## Mapa del documento
 
-## Ciclo y estados
+- Etapas y decisión vigente -> paper hoy, ejecución manual asistida a continuación, real por API diferida
+- Flujo paper -> propuesta, aprobación humana, envío, persistencia y sincronización con el ledger
+- Simulador PaperBroker -> tipos de orden, cotización, liquidez, costes, reservas e idempotencia
+- Política de ejecución paper -> supuestos por defecto y dónde se guardan
+- Cotizaciones EODHD retrasadas -> cobertura, validaciones y calendario de sesión
+- Sesión paper y reconciliación -> una sesión por cartera/cuenta, semilla desde el ledger y bloqueo ante descuadres
+- Persistencia y recuperación -> tablas Room, snapshot-first y replay idempotente
+- Auditoría -> eventos registrados y cobertura pendiente
+- Ejecución manual asistida -> flujo decidido para operar con el broker real sin API
+- Reglas para ejecución real -> requisitos que debe cumplir cualquier vía real futura
+- Límites conocidos -> bugs abiertos y supuestos no modelados
 
-Una orden propuesta pasa por validación de riesgo, espera de aprobación, envío, aceptación/rechazo, fills parciales o completos, cancelación/expiración y reconciliación. Distinguir aceptación por broker de ejecución real.
+## Etapas y decisión vigente
 
-## Idempotencia y fallos
+1. **Research**: señales sin órdenes ([STRATEGY.md](STRATEGY.md)); no hay estrategia implementada.
+2. **Paper** (implementado): simulación local con aprobación humana, sin conectividad con brokers reales.
+3. **Manual asistida** (decidida el 09/12/2026, no implementada): orden aprobada en AportIQ → ejecución manual en el broker → importación del extracto → conciliación.
+4. **Real por API** (diferida, #29): pendiente de la investigación de brokers ([BROKERS.md](BROKERS.md)); Trade Republic, el broker del usuario, no tiene API oficial de trading.
+5. **Autonomía limitada** (fuera de alcance, #30): solo tras decisión documentada, pruebas y revisión de seguridad.
 
-Cada orden tiene identificador interno estable y clave idempotente. Ante timeout o resultado incierto, consultar primero al broker; no repetir a ciegas. Registrar la intención y la respuesta externa. Un fill parcial actualiza ledger como evento independiente.
+## Flujo paper
 
-## Aprobación humana
+Código en `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`, `app/src/main/java/com/aportiq/app/PaperTradingSession.kt` y `core/data/src/main/kotlin/com/aportiq/core/data/PaperTradingRepository.kt`.
 
-Mostrar cartera, instrumento, lado, cantidad, tipo, límite, precio observado, caducidad, comisión/spread/FX estimados, impacto y resultado de controles. La aprobación se liga a esa versión exacta y se invalida si cambian condiciones materiales. Rechazo o timeout nunca ejecuta.
+- **Propuesta**: MARKET o LIMIT sobre el listing seleccionado, en su moneda de negociación, siempre GTC, con `clientOrderId` UUID. Se guarda como `PENDING` con el payload exacto de la orden; no envía nada.
+- **Aprobación**: exige propuesta `PENDING` y una cotización en caché del listing exacto. Marca `APPROVED` (aprobador fijo `local-user`) y envía en el mismo paso. Rechazar marca `REJECTED` y nunca ejecuta.
+- **Envío** (`submitApprovedProposalToBroker`): exige `APPROVED`, payload idéntico al aprobado, cuenta/instrumento/listing/moneda coherentes y un broker con `paperTrading=true` y `liveTrading=false`. Consulta antes por `clientOrderId` y reutiliza la orden si ya existe.
+- **Persistencia**: si el broker acepta, se guarda primero el snapshot del simulador y después la orden y sus fills; cada fill se escribe junto con su evento de ledger (`paper-fill-<executionId>`, `PaperExecutionLedgerMapper`) en una misma transacción Room.
+- Si el simulador rechaza, la propuesta queda `APPROVED` y puede reintentarse mientras no tenga orden persistida.
+- Las órdenes LIMIT en reposo se procesan a petición contra una cotización nueva del mismo listing; si la cotización es de otro listing, falla. Las órdenes abiertas se pueden cancelar.
 
-## Motor paper implementado (IP-20, primera entrega)
+## Simulador PaperBroker
 
-`PaperBroker` implementa `BrokerPort` en `core/domain` sin cliente HTTP, URL, credenciales ni ruta de ejecución real. Su `capabilities()` declara `paperTrading=true` y `liveTrading=false`. Solo acepta mercados incluidos explícitamente en su allowlist y cuentas/monedas configuradas.
+`PaperBroker` (`core/domain/src/main/kotlin/com/aportiq/core/domain/PaperBroker.kt`) implementa `BrokerPort` sin HTTP, URL ni credenciales; `providerId = aportiq-paper`, `paperTrading=true`, `liveTrading=false`.
 
-- Acepta órdenes MARKET y LIMIT; STOP y replace se rechazan explícitamente.
-- Usa cotización local con bid/ask, liquidez disponible por lado, moneda, mercado, timestamp y sesión. Rechaza cotizaciones ausentes, futuras, stale, fuera de orden, de otra moneda/mercado o fuera de sesión. La liquidez de cada snapshot de cotización se comparte entre todas las órdenes y se consume una sola vez; una cotización con timestamp anterior al último observado se rechaza.
-- BUY se ejecuta contra ask y SELL contra bid, aplicando slippage adverso configurable en bps. LIMIT nunca ejecuta peor que su precio límite.
-- Cada fill aplica comisión fija + tasa proporcional al nominal. Los supuestos se inyectan como `PaperExecutionPolicy`; no se infieren del broker real. La simulación liquida efectivo/posiciones inmediatamente y no modela latencia, prioridad de cola, impacto de mercado, impuestos, custodia, FX ni settlement diferido; la liquidez disponible procede solo de la cotización inyectada y la comisión fija se aplica por fill.
-- Admite fills parciales y completa órdenes resting al volver a procesar liquidez. IOC cancela el remanente; FOK rechaza sin fill parcial; las órdenes MARKET no dejan remanente resting.
-- DAY expira al cierre efectivo de sesión; GTC permanece abierta hasta cancelación. La última cotización actualiza el cierre de sesión, por lo que un cierre anticipado comunicado por la capa de mercado acorta la expiración.
-- Las órdenes BUY LIMIT abiertas reservan buying power; las SELL abiertas reservan cantidad disponible. Cancelación/expiración libera la reserva.
-- La clave `clientOrderId` es idempotente por cuenta. El estado de cuenta, las ejecuciones y la reconciliación se calculan con `BigDecimal`.
+- MARKET y LIMIT; STOP y replace se rechazan como `UNSUPPORTED_OPERATION`. Cantidades fraccionarias admitidas.
+- Mercados en allowlist explícita (la app usa `XNAS`, `XNYS`); la moneda de la orden debe ser la de la cuenta (cuenta monodivisa).
+- Cotización inyectada (`PaperMarketQuote`): bid/ask, liquidez por lado, mercado, moneda, timestamp, sesión abierta y cierre. Se rechaza si falta, es futura, obsoleta, anterior a la última vista, de otro mercado/moneda, con ask < bid o con la sesión cerrada.
+- BUY contra ask y SELL contra bid con slippage adverso en pb; un LIMIT nunca ejecuta peor que su límite.
+- Liquidez por snapshot de cotización compartida entre todas las órdenes y consumida una sola vez.
+- Comisión fija + proporcional por fill. Las compras incorporan la comisión al coste medio, igual que el ledger.
+- Fills parciales; MARKET e IOC cancelan el remanente; FOK se rechaza si no se llena completo; DAY expira con el cierre de sesión de la última cotización (incluye cierres anticipados); GTC permanece abierta.
+- Reservas: BUY LIMIT abiertas reservan efectivo y SELL abiertas reservan cantidad; se liberan al cancelar o expirar.
+- `clientOrderId` idempotente por cuenta; el mismo ID con otro payload es `IDEMPOTENCY_CONFLICT`.
+- Liquidación inmediata; sin latencia, cola, impacto de mercado, impuestos, custodia, FX ni settlement diferido.
 
-**Evolución tras PR #182/#183:** Room v6 almacena snapshots versionados del estado del simulador, propuestas, órdenes y ejecuciones. Los fills se convierten en eventos del ledger dentro de la misma transacción de Room; las repeticiones exactas son idempotentes y las colisiones económicas se rechazan. El snapshot incluye saldos, posiciones, órdenes, requests idempotentes, fills, reservas, expiraciones y liquidez consumida.
+## Política de ejecución paper
 
-PR #184 añade un codec JSON lossless (decimales como texto), helpers de guardado/restauración y una sesión que coordina propuestas aprobadas, ejecución paper, snapshot durable y sincronización de fills con ledger. También incorpora una pantalla de propuestas MARKET/LIMIT con aprobación/rechazo y consulta de órdenes/fills.
+- `PaperExecutionPolicy`: antigüedad máxima de cotización, slippage (pb), comisión fija y tasa proporcional.
+- Por defecto (`app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`): 20 min, 10 pb, 0 y 0,10 %. Se muestra en pantalla.
+- Se guarda en SharedPreferences con `PaperExecutionPolicyStore` (`app/src/main/java/com/aportiq/app/PaperExecutionPolicyStore.kt`), que valida antigüedad entre 1 s y 1 h, slippage < 10 000 pb y tasa entre 0 y 1.
+- Son supuestos de simulación, no costes reales del broker.
 
-## Cotizaciones y ejecución paper EODHD
+## Cotizaciones EODHD retrasadas
 
-`EodhdPaperQuoteProvider` consume el endpoint oficial `/api/us-quote-delayed`, que entrega bid/ask, tamaños y timestamps independientes para acciones y ETF de EE. UU. La respuesta se contrasta contra el símbolo EODHD, MIC y moneda del listing seleccionado. Cada lado debe tener precio positivo, tamaño positivo y timestamp no futuro ni obsoleto; los spreads cruzados se rechazan.
+- `EodhdPaperQuoteProvider` (`core/data/src/main/kotlin/com/aportiq/core/data/EodhdPaperQuoteProvider.kt`) usa `/api/us-quote-delayed` ([documentación](https://eodhd.com/financial-apis/live-v2-for-us-stocks-extended-quotes-2025)).
+- Cobertura: solo listings `XNAS`/`XNYS` en USD con mapping EODHD `US` verificado; nada de Europa, metales, FX ni otros MIC.
+- Valida símbolo, MIC y moneda; bid/ask y tamaños positivos sin spread cruzado; timestamps no futuros, dentro de la antigüedad máxima y dentro de la sesión.
+- La sesión viene de `EodhdPaperSessionCalendar` (`core/data/src/main/kotlin/com/aportiq/core/data/EodhdPaperSessionCalendar.kt`), con festivos y cierres anticipados del proveedor más overrides oficiales del usuario; sin ventana autoritativa, falla. No deduce horarios del reloj del teléfono.
+- Datos retrasados e indicativos; la liquidez simulada se limita a los tamaños bid/ask.
+- `MutablePaperMarketDataSource` (`app/src/main/java/com/aportiq/app/MutablePaperMarketDataSource.kt`) guarda la cotización con su listing; cambiar de instrumento, listing o cartera invalida la anterior.
 
-- Cobertura habilitada inicialmente: solo listings XNAS/XNYS en USD, mapeados a EODHD `US`. No se extrapola cobertura a Europa, metales, FX ni otros MIC.
-- Los datos son retrasados, no un feed de ejecución ni una garantía de precio disponible. La liquidez simulada se limita al tamaño bid/ask reportado por el proveedor.
-- La sesión de mercado debe proceder de una ventana autoritativa inyectada por el calendario. Si no está disponible, el adaptador falla cerrado; no deduce horarios ni festivos de la hora del teléfono.
-- La pantalla consulta y muestra el bid/ask retrasado del listing seleccionado solo con un mapping EODHD verificado y vigente. La caché conserva el ID exacto del listing junto a la cotización; cambiar de instrumento, listing o cartera invalida la cotización anterior.
-- PaperTradingRuntime crea/restaura una sesión por cartera/cuenta desde el ledger y el snapshot Room. La cuenta paper sigue siendo monodivisa; las cuentas con posiciones ambiguas o varias listings del mismo instrumento se bloquean.
-- La aprobación humana envía únicamente el payload exacto aprobado al PaperBroker local. El flujo persiste primero el snapshot del simulador y después sincroniza orden, fills y ledger. Tras reinicio, la recuperación correlaciona las órdenes del snapshot con propuestas aprobadas por clientOrderId y reproduce los fills de forma idempotente.
-- Las órdenes LIMIT resting se procesan explícitamente contra una cotización nueva del mismo listing. Si la cotización disponible pertenece a otro listing del instrumento, el procesamiento falla cerrado. Las órdenes pueden cancelarse desde la pantalla.
-- Política paper inicial visible y persistida: antigüedad máxima 20 min, slippage adverso 10 pb, comisión fija 0 y comisión proporcional 0,10 %. El coste medio de adquisición incluye las comisiones de compra, igual que el ledger. Puede sustituirse por una política guardada mediante PaperExecutionPolicyStore; estos son supuestos de simulación, no costes reales del proveedor o broker.
-- Antes de devolver una sesión, el runtime reconcilia efectivo y posiciones del simulador con el ledger de esa cuenta. Un movimiento manual posterior que no exista en el simulador bloquea nuevas operaciones en vez de alterar saldos silenciosamente. Además, una vez existe snapshot paper, la pantalla bloquea operaciones manuales y transferencias sobre esa cuenta; las correcciones de transferencias se bloquean en carteras con estado paper persistido. Para nuevos movimientos manuales se debe utilizar otra cuenta.
-- Cobertura habilitada inicialmente: solo listings XNAS/XNYS en USD, mapeados a EODHD US. No se extrapola cobertura a Europa, metales, FX ni otros MIC.
-- Los datos son retrasados, no un feed de ejecución ni una garantía de precio disponible. La liquidez simulada se limita al tamaño bid/ask reportado por el proveedor.
-- Fuente: [EODHD Live v2 for US Stocks: Extended Quotes](https://eodhd.com/financial-apis/live-v2-for-us-stocks-extended-quotes-2025).
+## Sesión paper y reconciliación
 
-**Límites pendientes:** la secuencia de memoria del broker, snapshot Room y ledger no es una única transacción física. El snapshot-first + replay cubre el corte entre snapshot y sincronización; si el proceso muere antes de guardar el snapshot, no existe orden durable y la propuesta aprobada puede reintentarse con la misma clave idempotente al reconstruir la sesión. La validación manual en dispositivo Android sigue siendo obligatoria antes de considerar IP-20 cerrada.
+`PaperTradingRuntime` (`app/src/main/java/com/aportiq/app/PaperTradingRuntime.kt`) mantiene una sesión por (cartera, cuenta de broker) durante la vida del proceso.
 
-## Auditoría de decisiones y órdenes (IP-21)
+- La cuenta debe estar enlazada a una sola cartera.
+- La semilla del simulador se proyecta desde el ledger de esa cuenta: debe ser monodivisa y con un único listing por instrumento.
+- Antes de devolver la sesión se exige igualdad exacta de efectivo y posiciones entre simulador y ledger; un movimiento manual no reflejado bloquea nuevas operaciones en lugar de ajustar saldos.
+- Con snapshot paper persistido, la app bloquea operaciones manuales y transferencias sobre esa cuenta, y correcciones de transferencias en esa cartera.
 
-ExecutionAuditEvent conserva hechos estructurados del ciclo de operación: identidad del evento, correlación con la propuesta, cartera/cuenta, orden/fill, instante, secuencia por cartera, resultado, códigos de motivo y versión del perfil de riesgo cuando existe. No admite payloads arbitrarios de petición/respuesta ni mensajes externos sin filtrar, para reducir el riesgo de persistir credenciales o datos sensibles.
+## Persistencia y recuperación
 
-La tabla Room execution_audit_events se incorpora en la migración v6→v7. La API de persistencia es append-only: impone secuencia contigua por cartera, evita reutilizar un ID de evento con contenido distinto y permite recuperar el historial cronológico por cartera o por correlación.
+- Room (`core/data/src/main/kotlin/com/aportiq/core/data/PortfolioDatabase.kt`): `paper_trading_state` (snapshot por cuenta, codec JSON v1 con decimales como texto en `app/src/main/java/com/aportiq/app/PaperBrokerStateCodec.kt`), `paper_order_proposals`, `paper_order_records` y `paper_execution_records` (migración 5→6).
+- El snapshot incluye saldos, posiciones, solicitudes idempotentes, órdenes, ejecuciones, reservas, cierres de sesión, últimas cotizaciones y liquidez consumida.
+- Snapshot-first + replay: tras reiniciar, `recoverLedgerFromRestoredState` correlaciona cada orden del snapshot con su propuesta aprobada por `clientOrderId` y reproduce sus fills de forma idempotente. Una orden en Room ausente del snapshot bloquea la sesión.
+- Si el proceso muere antes de guardar el snapshot no hay orden durable; la propuesta aprobada se reintenta con la misma clave.
 
-La primera conexión registra:
-- creación de propuestas;
-- aprobación o rechazo humano;
-- resultado de envío al broker paper (aceptado, rechazado o incierto);
-- fills sincronizados con el ledger.
+## Auditoría
 
-La correlación inicial usa el ID de propuesta; cada fill conserva además los IDs de orden y ejecución. Los códigos de motivo son identificadores estables, nunca mensajes libres del proveedor.
+- `ExecutionAuditEvent` (`core/domain/src/main/kotlin/com/aportiq/core/domain/ExecutionAuditEvent.kt`): hechos estructurados (IDs de correlación, cartera, cuenta, propuesta, orden y ejecución; tipo; resultado; instante; secuencia por cartera; códigos de motivo; versión de perfil de riesgo). Sin payloads libres para no persistir credenciales ni datos sensibles.
+- Tabla `execution_audit_events` (migración 6→7), append-only con secuencia contigua por cartera; `ExecutionAuditRepository` (`core/data/src/main/kotlin/com/aportiq/core/data/ExecutionAuditRepository.kt`).
+- Se registran: propuesta creada, aprobada y rechazada; envío aceptado, rechazado o incierto; fill sincronizado.
+- El vocabulario incluye riesgo, cancelación, llamadas externas, conciliación y kill switch, pero esos eventos no se emiten todavía.
 
-**Cobertura pendiente:** registrar de forma completa las evaluaciones de riesgo y sus snapshots, cancelaciones, llamadas de proveedor, reconciliaciones, activación/desactivación del kill switch y eventos de recuperación. También queda por reforzar la atomicidad entre cada mutación del ciclo paper y su evento de auditoría, y por añadir verificación criptográfica/exportación del historial. La auditoría inicial no se presenta todavía como reconstrucción completa de todas las decisiones.
+## Ejecución manual asistida
 
-## Paper broker
+Decisión del 09/12/2026 para operar con dinero real sin API de broker:
 
-Debe ser imposible que el modo paper alcance endpoint, token o cuenta real. Los supuestos de fill, slippage, spread y latencia deben ser visibles y parametrizables. Probar rechazos, parciales, errores y cancelaciones.
+1. AportIQ genera la orden y el usuario la aprueba (con los controles de riesgo del gate preoperación).
+2. El usuario la ejecuta a mano en su broker (Trade Republic).
+3. Se importa el extracto del broker al ledger como eventos idempotentes con procedencia (#257, #258).
+4. Se concilia extracto ↔ ledger y se muestran discrepancias, sin ajustar saldos en silencio (#259).
+
+Nada de esto está implementado. AportIQ nunca transmite órdenes al broker en este modo.
+
+## Reglas para ejecución real
+
+- Aprobación humana obligatoria, ligada a la versión exacta de la orden y con caducidad ante cambios materiales (#17, #246). La pantalla debe mostrar cartera, instrumento, lado, cantidad, tipo, límite, precio observado, costes y FX estimados, impacto y resultado de los controles.
+- Rechazo o timeout nunca ejecutan. Cada orden tiene ID interno estable y clave idempotente; ante resultado incierto se consulta por `clientOrderId` antes de reintentar.
+- Aceptación por el broker ≠ ejecución; cada fill parcial es un evento de ledger independiente; reconciliar siempre.
+- Paper y real aislados: credenciales, endpoints, cuentas y ledger separados (#202).
+
+## Límites conocidos
+
+- El gate de riesgo (`PreTradeRiskEvaluator`, `RiskProfileResolver`, `StrategySignalValidator`) no está conectado al flujo paper: `approvePaperProposal` aprueba y envía sin kill switch ni límites (#201).
+- Los fills paper se escriben en el mismo ledger y cuentas que los movimientos reales; no existe modo de cuenta PAPER/REAL y entran en valoraciones e informes (#202).
+- Las aprobaciones no caducan ni se ligan a la cotización usada (#246).
+- La auditoría se añade fuera de la transacción de negocio (#214); cancelaciones, recuperaciones y conciliaciones no se auditan.
+- Broker en memoria, snapshot Room y ledger no son una única transacción física; el replay cubre el corte entre snapshot y sincronización.
+- La app solo crea órdenes GTC y no invoca `expireDayOrders`.
+- Falta la validación manual en dispositivo (#232).

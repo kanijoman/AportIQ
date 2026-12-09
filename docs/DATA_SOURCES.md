@@ -1,71 +1,116 @@
-# Fuentes de datos
+# Fuentes de datos (para Claude)
 
-## Objetivo
+Qué proveedores de mercado y FX usa AportIQ, cómo se integran, sincronizan y validan, y qué evaluación sigue abierta; modelo y persistencia en [ARCHITECTURE](ARCHITECTURE.md), uso en valoración en [REPORTING](REPORTING.md), en paper en [EXECUTION](EXECUTION.md) y en simulación en [BACKTESTING](BACKTESTING.md).
 
-Seleccionar fuentes con cobertura adecuada, calidad, coste y condiciones de uso compatibles con una herramienta privada. La gratuidad por sí sola no es criterio suficiente. AportIQ debe conservar independencia respecto al proveedor y poder contrastar o sustituir fuentes.
+## Mapa del documento
 
-La evaluación detallada, comparativa, fuentes y decisiones propuestas están en [Evaluación de proveedores, universo y modelo de datos](evaluaciones/2026-12-data-providers-universe-design.md).
+- Decisión vigente -> proveedores elegidos y alcance
+- Contratos del código -> interfaces neutrales, objetivos de sincronización y semántica de precios
+- Precios EOD (EODHD) -> endpoint, timestamp de cierre, validaciones
+- Cotizaciones paper (EODHD) -> bid/ask retrasado XNAS/XNYS
+- Calendario y excepciones de sesión -> exchange-details y overrides oficiales
+- FX de referencia -> ECB SDMX con fallback Frankfurter
+- Sincronización programada -> workers, ventanas y estado
+- Errores, reintentos y cuotas -> qué se reintenta y qué falla cerrado
+- Calidad y procedencia -> campos conservados y controles
+- Evaluación abierta de proveedores -> shortlist y PoC (#5)
+- Metales -> vehículos estudiados y LBMA
+- Datos en backtesting -> reglas de uso
+- Límites conocidos -> bugs y huecos con issue
 
-## Tipos de datos
+## Decisión vigente
 
-- Precios e históricos OHLCV, distinguiendo raw y adjusted.
-- Cotizaciones y, si existe, bid/ask y profundidad.
-- FX de referencia y FX efectivo de ejecución.
-- Calendarios, horarios, festivos y sesiones especiales por mercado.
-- Instrumentos, listings, identificadores y datos de mercado.
-- Acciones corporativas y distribuciones.
-- Benchmarks de metales y datos de los instrumentos cotizados usados para exponerse a ellos.
+- **EODHD** para cierres EOD y para cotizaciones bid/ask retrasadas del modo paper (solo XNAS/XNYS en USD). Decisión del 09/12/2026 en [DECISIONS](DECISIONS.md).
+- **ECB** (SDMX EXR) como FX de referencia diario EUR, con **Frankfurter** como fallback. Solo para valoración y reporting; nunca es un tipo de ejecución: el FX de una operación real es el que aplica el broker.
+- Universo cubierto hoy: listings con mapping EODHD verificado introducido por el usuario; divisas FX sincronizadas: USD y GBP frente a EUR.
+- Sin SDK de proveedor: HTTP + JSON/CSV con `UrlConnectionTextHttpClient` (`core/data/src/main/kotlin/com/aportiq/core/data/UrlConnectionTextHttpClient.kt`) para poder sustituir adaptadores.
+- Nunca se envían a un proveedor datos de cartera ni órdenes.
 
-## Shortlist inicial (2026-12-05)
+## Contratos del código
 
-| Fuente | Uso propuesto | Límites / cautelas |
-|---|---|---|
-| EOD Historical Data (EODHD) | Primer candidato PoC EOD global | Gratis: 20 llamadas/día y 1 año. EOD All-World publicado a 19,99 USD/mes. Procedencia heterogénea: fuentes directas para algunos mercados y CFD/market makers para otras series; validar cada listing. |
-| Twelve Data | Alternativa PoC | Basic: 8 créditos/minuto, 800/día y tres mercados. Grow desde 29 USD/mes incorpora EOD global de acciones/ETF y commodities. Planes individuales para uso personal/interno, no redistribución pública. |
-| Alpha Vantage | Prototipo y contraste puntual | 25 llamadas/día; daily gratuito compacto de 100 observaciones; histórico full y datos US realtime/delayed son premium. |
-| LSEG Delayed Market Data | Contraste para LSE/Turquoise | Datos de venue con 15 minutos de retraso; archivos específicos, no feed universal; términos y ausencia de garantía de exactitud. |
-| ECB | FX de referencia EOD | Gratuito y programático; publicación normalmente alrededor de 16:00 CET en días TARGET. Solo informativo, no sustituye al FX de ejecución. |
+- `MarketPriceDataProvider` (`core/data/src/main/kotlin/com/aportiq/core/data/MarketPriceObservationSync.kt`): `sourceId` estable y `fetch(MarketPriceSyncRequest)` -> `List<MarketPriceObservation>` normalizadas con timestamps originales y procedencia.
+- `MarketPriceSyncTarget` (`core/data/src/main/kotlin/com/aportiq/core/data/ListingMarketPriceSyncTargetResolver.kt`): listing, instrumento, moneda de negociación, proveedor, símbolo, exchange del proveedor, zona y calendario. Se resuelve solo desde listings activos y mappings `VERIFIED` vigentes; dos mappings verificados para el mismo listing y proveedor fallan cerrado.
+- `DailyFxRateProvider` (`core/data/src/main/kotlin/com/aportiq/core/data/DailyFxRateProvider.kt`): `fetchDailyReferenceRates(currencies, startDate, endDate)`; implementado por `EcbFxProvider`, `FrankfurterFxProvider` y `FallbackFxRateProvider`.
+- Repositorios neutrales: `MarketPriceObservationRepository` y `FxObservationRepository` validan y persisten sin conocer al proveedor. FX ofrece consulta por fuente y tipo, consulta transversal de candidatos de todas las fuentes y tipos (la prioridad la decide `FxRateSelectionPolicy` en dominio, versión `fx-selection-v1`) y `observationsReceivedBy` con todas las revisiones recibidas hasta un instante.
+- Semántica de `MarketPriceBasis`: `RAW` (sin ajuste; valoración y reconstrucción económica), `SPLIT_ADJUSTED`, `TOTAL_RETURN_ADJUSTED` (solo análisis compatible) y `UNKNOWN` (nunca se persiste ni se promueve a una base conocida). Hoy solo se ingiere `RAW`.
+- El símbolo del proveedor nunca se infiere del ticker: el mapping lo registra el usuario (`USER_CONFIRMED_EODHD_SYMBOL_AND_EXCHANGE`) y queda como procedencia.
 
-No se considera que un plan gratuito sea automáticamente adecuado para producción. La shortlist no constituye una selección definitiva: EODHD y Twelve Data deben superar una prueba comparativa con los listings que finalmente permita el broker. No contratar plan anual antes de completar la prueba.
+## Precios EOD (EODHD)
 
-## Evaluación de proveedores
+- Adaptador: `core/data/src/main/kotlin/com/aportiq/core/data/EodhdMarketPriceProvider.kt` (`sourceId = "EODHD"`).
+- `GET /api/eod/{SYMBOL.EXCHANGE}?from&to&period=d&fmt=json` por listing; solo se usa `close` como precio `RAW` en la moneda de negociación del listing. `adjusted_close` y OHLV se descartan.
+- `observedAt` = fecha de sesión a la hora de cierre del mercado en la zona del listing (no medianoche): cierre regular de `GET /api/v2/exchange-details/{EXCHANGE}`, cierre anticipado del proveedor u override oficial; los festivos `Official` y los cierres totales no generan observación.
+- Validaciones: zona del listing igual a la del exchange en EODHD, fechas sin duplicar, cierre positivo, cierre no futuro respecto a la recepción (la barra del día en curso se ignora), observación dentro de la ventana pedida, lote completo validado antes de una inserción atómica.
 
-Para cada proveedor registrar: mercados y activos, granularidad, profundidad histórica, retraso, límites de API, disponibilidad, estabilidad, ajustes, zona horaria, identificadores, términos/licencia, atribución, límites de almacenamiento/redistribución, plan gratuito real y coste al escalar.
+## Cotizaciones paper (EODHD)
 
-Separar explícitamente fuentes oficiales, gratuitas con retraso, planes de prueba y servicios de pago. Verificar los términos y la documentación del proveedor antes de integrar. No depender de scraping o endpoints no oficiales como fuente de producción.
+- Adaptador: `core/data/src/main/kotlin/com/aportiq/core/data/EodhdPaperQuoteProvider.kt`, `GET /api/us-quote-delayed?s={SYMBOL}`. Bajo demanda desde la UI; no se persiste, se guarda en caché de proceso para el simulador.
+- Solo listings con MIC `XNAS`/`XNYS`, exchange EODHD `US`, USD y `America/New_York`.
+- Exige símbolo, MIC y moneda coincidentes, bid y ask positivos y no cruzados, tamaños positivos, timestamps no futuros, antigüedad ≤ 20 min y eventos dentro de la sesión regular resuelta. Cualquier fallo bloquea la cotización.
 
-## PoC obligatoria antes de elegir
+## Calendario y excepciones de sesión
 
-Comparar EODHD y Twelve Data sobre el mismo conjunto de 15–25 instrumentos: acciones US, acciones Xetra/Euronext, LSE si procede, ETC de oro/plata y monedas EUR/USD/GBP.
+- `core/data/src/main/kotlin/com/aportiq/core/data/EodhdPaperSessionCalendar.kt` resuelve apertura/cierre regular, días laborables, festivos y cierres anticipados desde exchange-details (en caché por proceso). Solo XNAS/XNYS.
+- `MarketSessionOverride` (cierre total, cierre anticipado, suspensión) se registra desde la UI con enlace HTTPS obligatorio al boletín del operador (y opcional al decreto) y se guarda en `aportiq-market-prices.db`. Prevalece sobre el calendario del proveedor. Criterio: [excepciones de sesión](evaluaciones/2026-12-08_eod-market-session-overrides.md).
 
-Validar:
-- resolución exacta de símbolo, listing y MIC;
-- OHLCV raw, moneda, unidad y timestamps;
-- al menos cinco años de histórico útil, sujeto a disponibilidad y licencia;
-- dividendos, splits y semántica de precios ajustados;
-- hora de sesión y disponibilidad real del dato;
-- huecos, duplicados, correcciones y comparación independiente;
-- límites al refrescar el universo completo;
-- derechos de almacenamiento, backtesting y uso privado.
+## FX de referencia
 
-No aceptar una fuente que mezcle CFD/indicativos con precios de bolsa sin señalarlos, falle en un instrumento necesario o no permita el uso requerido. Si ambas fallan, reducir universo o evaluar otro proveedor; nunca degradar calidad silenciosamente.
+- `core/data/src/main/kotlin/com/aportiq/core/data/EcbFxProvider.kt`: `https://data-api.ecb.europa.eu/service/data/EXR/D.{CUR+CUR}.EUR.SP00.A?format=csvdata`, `source = ECB_EXR`, `rateType = REFERENCE`, par EUR -> divisa. Obtiene la versión publicada actual, sin historial de revisiones previas a la primera descarga.
+- `FrankfurterFxProvider`: `https://api.frankfurter.dev/v2/rates.csv?base=EUR&quotes=…`, `source = FRANKFURTER_BLEND`, `REFERENCE`.
+- `FallbackFxRateProvider`: usa Frankfurter si ECB devuelve vacío o falla de forma transitoria; un fallo permanente de ECB se propaga. Nunca mezcla fuentes en una misma descarga.
+- Sin pares sintéticos ni triangulación; máximo 25 divisas por petición; `receivedAt` se toma tras recibir la respuesta.
+- `observedAt` se fija a las 00:00 UTC de la fecha publicada (ver límites).
+
+## Sincronización programada
+
+| Trabajo | Worker | Cadencia | Ventana |
+|---|---|---|---|
+| `ecb-fx-reference-sync` | `EcbFxSyncWorker` en `app/src/main/java/com/aportiq/app/EcbFxWork.kt` | 24 h, flex 6 h, red requerida | 7 días naturales UTC hasta hoy; USD y GBP |
+| `eodhd-market-price-sync` | `EodhdMarketPriceWorker` en `app/src/main/java/com/aportiq/app/EodhdMarketPriceWorker.kt` | 24 h, flex 6 h, red requerida | últimos 30 días |
+
+- Programados al arrancar la app con `KEEP` y backoff exponencial; WorkManager puede aplazarlos, no son un disparador al cierre. La sincronización EOD también se lanza a mano desde la pantalla.
+- Sin token EODHD, el worker termina como `NOT_CONFIGURED` sin reintentar.
+- El estado EODHD (último intento, último éxito, nº de cierres, resultado, tipo de error) se guarda saneado y se muestra en la UI. Detalle: [sincronización EOD programada](evaluaciones/2026-12-08_eod-scheduled-sync-169.md).
+- Replays idempotentes: mismo valor y mismo instante de mercado no se duplica; un valor distinto se guarda como revisión con su `receivedAt`.
+
+## Errores, reintentos y cuotas
+
+- Reintentables: errores de red, HTTP 408, 429 y 5xx. No reintentables: otros HTTP, esquema o datos inválidos, mapping ausente o ambiguo, zona inconsistente.
+- EOD: hasta 3 intentos dentro de una ejecución (`MarketPriceObservationSync`) y luego `Result.retry()` de WorkManager. FX: `Result.retry()` directo.
+- Un fallo permanente se registra y no se reintenta; la valoración sigue usando solo observaciones ya válidas y frescas.
+- No se interpreta `Retry-After` ni se limita la tasa por plan; necesario antes de ampliar el universo con cuotas estrictas.
+- Nunca registrar tokens ni respuestas completas del proveedor.
 
 ## Calidad y procedencia
 
-Cada observación conservará proveedor, símbolo externo, instrumento/listing canónico, hora de mercado, hora de ingesta, moneda, unidad, tipo de precio (raw/split-adjusted/total-return-adjusted), sesión y estado de calidad. Distinguir hora de cierre de hora de publicación/recepción. Detectar huecos, duplicados, outliers, datos obsoletos y correcciones retrospectivas.
+- Cada precio conserva listing, instrumento, moneda, `basis`, `source`, `observedAt` y `receivedAt`; cada FX, par, tasa decimal exacta, `rateType`, `source`, `observedAt` y `receivedAt`.
+- Lecturas point-in-time: nada observado o recibido después del instante valorado; antigüedad máxima de 7 días para precios y FX en snapshots.
+- Valoración y snapshots leen solo la fuente `EODHD`; no hay fallback de precios entre proveedores. Cualquier fallback futuro exige mapping independiente y equivalencia validada de listing, moneda, sesión y basis, y debe quedar visible.
+- Pendiente: detección de huecos, outliers y correcciones retroactivas más allá de las revisiones, y acciones corporativas del proveedor.
 
-Mantener las acciones corporativas como eventos separados. Los históricos ajustados pueden cambiar retroactivamente; versionar snapshots usados en cada backtest y registrar el instante de descarga.
+## Evaluación abierta de proveedores
 
-## FX
-
-Usar ECB como referencia EOD para reporting y conversión histórica consistente cuando exista la divisa. Registrar tipo de tasa y fecha/hora de publicación. Para una operación real, usar el cambio y coste efectivamente aplicado por el broker; ECB no es un tipo de ejecución. AportIQ conserva observaciones normalizadas con proveedor, tipo (`REFERENCE`, `MID`, `BID`, `ASK`, `EXECUTION`), hora de mercado y hora de recepción; las consultas históricas no usan datos recibidos después del instante valorado. `EcbFxProvider` ya consulta la API SDMX oficial del ECB para tasas diarias de referencia frente al EUR y `EcbFxSync` persiste las observaciones en la base FX aislada. El adaptador consulta la versión actualmente publicada y registra el momento real de descarga. Las revisiones se conservan únicamente desde que AportIQ observa cada nueva versión en sincronizaciones sucesivas; no se reconstruye el historial de revisiones anterior a la primera descarga. ECB no proporciona tipo de ejecución. La política de fallback y la planificación periódica de sincronización siguen pendientes.
+- La PoC comparativa EODHD vs Twelve Data (#5) sigue abierta: misma muestra de 15–25 instrumentos (US, Xetra/Euronext, LSE si procede, ETC de oro/plata), validando mapping/MIC, OHLCV raw, moneda, timestamps, ≥ 5 años útiles, dividendos/splits, huecos, cuotas y derechos de uso privado y backtesting.
+- Arnés: `tools/data-provider-poc/` (lee tokens del entorno, no escribe en Room, no elige ganador). CI solo ejecuta sus comprobaciones locales.
+- Shortlist (05/12/2026): EODHD, Twelve Data, Alpha Vantage (contraste puntual), LSEG delayed (contraste LSE), ECB (FX). Planes, límites y fuentes: [evaluación de proveedores](evaluaciones/2026-12-05_data-providers-universe-design.md).
+- No aceptar una fuente que mezcle precios CFD o indicativos con precios de bolsa sin señalarlo. No contratar plan anual antes de cerrar la PoC.
+- Cobertura de índices de referencia: #78. Universo inicial: #8.
 
 ## Metales
 
-No confundir spot de oro/plata con ETF, ETC, futuros, acciones mineras u otros vehículos. Para la primera fase se propone estudiar ETC/ETP cotizados de oro y plata, identificados por ISIN y listing, sujetos a disponibilidad del broker y cobertura del proveedor. Platino/paladio, futuros, CFD, mineras y metal físico quedan fuera del primer universo.
+- No confundir spot con ETC/ETP, ETF, futuros, mineras o metal físico. Primera fase: ETC/ETP cotizados de oro y plata identificados por ISIN y listing, sujetos a disponibilidad en el broker y cobertura del proveedor (#6).
+- Fuera del primer universo: platino/paladio, futuros, CFD, mineras y metal físico.
+- LBMA es benchmark, no instrumento; usar sus históricos exige revisar la licencia IBA. No construir series a partir de tablas web.
 
-LBMA es benchmark, no instrumento negociable. El acceso a históricos y el uso de datos LBMA para valoración/productos requiere revisar la licencia IBA. No construir históricos reutilizables a partir de tablas visibles en web sin comprobar derechos.
+## Datos en backtesting
 
-## Uso de datos en backtesting
+- Datasets versionados y sellados por contenido; raw y ajustado no son intercambiables ni se ajustan dos veces.
+- Solo datos y acciones corporativas disponibles en el instante simulado; incluir delistings y universo point-in-time para evitar look-ahead y survivorship bias. Detalle: [BACKTESTING](BACKTESTING.md).
 
-Versionar snapshots/datasets usados en cada experimento y conservar los ajustes por corporate actions. Raw y adjusted no son intercambiables ni deben ajustarse dos veces. No mezclar series con metodologías incompatibles ni usar datos publicados después del instante simulado. Incluir correcciones, delistings disponibles y controles contra look-ahead/survivorship bias.
+## Límites conocidos
+
+- FX: `observedAt` a las 00:00 UTC en lugar de la hora de publicación, y la conversión de operaciones exige `receivedAt <= eventTime` sin backfill, de modo que una operación en divisa anterior a la primera sincronización bloquea su valoración (#208).
+- Overrides de sesión buscados por código EODHD (`US`) en el camino EOD y por MIC (`XNYS`) en el paper: una excepción solo afecta a uno de ellos (#204).
+- El token EODHD viaja en la query string y puede filtrarse en mensajes de excepción (#216).
+- Un precio duplicado bloquea toda la valoración (#215). Transportes FX y calendario EODHD duplicados (#242).
+- Historia (contrato propuesto antes de la integración): [historia de DATA_SOURCES](evaluaciones/2026-12-09_historia-data-sources.md).

@@ -1,4 +1,4 @@
-# IP-16 — Límites de exposición por dimensiones
+# IP-16 (#16) — Límites de exposición por dimensiones
 
 ## Objetivo
 
@@ -44,7 +44,7 @@ Completar los controles preoperación con límites agregados por moneda de cotiz
 ## Estado de implementación
 
 - **Etapa 1 — moneda de cotización: implementada e integrada.** PR #110; CI del PR y CI de `main` en verde (run 47804433299, commit `d7d293b`).
-- **Etapa 2 — clase de activo: en implementación.** Se ha fijado la taxonomía canónica `aportiq-1` y la entrada exigirá clasificación verificada con procedencia y fecha; el PR actual añade la guarda fail-closed y sus pruebas. No se considera completada hasta integrar el cambio y confirmar CI de `main`.
+- **Etapa 2 — clase de activo: implementada e integrada.** PR #111: taxonomía canónica `aportiq-1` y guarda fail-closed con clasificación verificada (procedencia y fecha). Persistencia bitemporal de clasificaciones en PR #174.
 - **Etapa 3 — exposición económica real: posterior**, pendiente de datos fundamentales verificables y metodología reproducible.
 
 ## Secuencia TDD y evidencia

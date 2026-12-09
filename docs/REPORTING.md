@@ -1,95 +1,78 @@
-# Informes y rentabilidad
+# Informes y rentabilidad (para Claude)
 
-## Objetivo principal
+Rentabilidad TWR/MWR, benchmarks, snapshots diarios, informes periódicos con CSV e informe de riesgo de cartera; la valoración, el P&L y el FX contable están en [PORTFOLIOS.md](PORTFOLIOS.md), los límites preoperación en [RISK.md](RISK.md) y las métricas de backtesting en [BACKTESTING.md](BACKTESTING.md).
 
-Determinar si el resultado de una cartera se explica por la estrategia o por la evolución general del mercado. Presentar comparaciones netas, en fechas y moneda coherentes, sin afirmar causalidad ni alfa no demostrado.
+## Mapa del documento
+- Principios -> qué responde un informe y qué no afirma
+- Rentabilidad -> TWR y MWR: convenciones, precisión y uso
+- Benchmarks -> selección versionada por composición y comparación con la cartera
+- Snapshots diarios -> captura point-in-time, procedencia e inmutabilidad
+- Informe periódico -> informe por cartera, colección global y CSV
+- Informe de riesgo -> volatilidad, drawdown, concentración y requisitos del histórico
+- Límites conocidos -> bugs y huecos abiertos
 
-## Rentabilidad de cartera
+## Principios
+- Objetivo: saber si el resultado se explica por la estrategia o por el mercado, con comparaciones netas en fechas y moneda coherentes; sin afirmar causalidad ni alfa.
+- Aportaciones y retiradas no son rentabilidad. Los traspasos entre cuentas no son flujos del propietario.
+- Todo informe se calcula sobre snapshots completos y verificables; si falta un dato, el informe (o su sección) no se presenta. Nunca hay métricas parciales.
+- Sin fiscalidad: no se calculan ganancias patrimoniales, retenciones ni rendimientos a efectos de IRPF ([PORTFOLIOS.md](PORTFOLIOS.md)).
+- Instancia monousuario: todas las carteras son del mismo propietario; el informe global no consolida porque las monedas base pueden diferir, no por permisos.
 
-Distinguir:
-- P&L realizado y no realizado;
-- rentabilidad ponderada por tiempo (TWR), para medir el rendimiento de la cartera independientemente del momento de los flujos externos;
-- rentabilidad ponderada por dinero (MWR/IRR), para reflejar la experiencia del titular según importes y fechas;
-- dividendos, intereses, comisiones, impuestos y FX.
-
-Las aportaciones y retiradas no son beneficios ni pérdidas de inversión.
+## Rentabilidad
+Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioReturns.kt` (`PortfolioReturnsCalculator`).
+- Entradas en una única moneda (la base de la cartera); el FX se resuelve antes ([PORTFOLIOS.md](PORTFOLIOS.md)).
+- **TWR** (`calculateTwr`): enlaza subperiodos entre valoraciones; factor = (valor final − flujo externo del subperiodo) / valor inicial, es decir, el flujo se considera al final del subperiodo. Requisitos: ≥ 2 valoraciones, instantes crecientes, sin flujo antes de la primera, patrimonio inicial de cada subperiodo > 0, flujo ≤ valor final. Cada factor se redondea a escala 16 `HALF_EVEN`; el producto acumulado no usa `MathContext` (#211).
+- En la app, el flujo de cada subperiodo es la diferencia entre los `externalFlowsBase` acumulados de dos snapshots consecutivos (depósitos y retiradas convertidos al FX de su fecha).
+- **MWR** (`calculateMwr`): XIRR anualizado desde la perspectiva del propietario (depósitos negativos; retiradas y valor terminal positivos), días reales / 365. Exige exactamente un cambio de signo; los flujos del mismo instante se agregan; resolución por bisección en `Double` tras normalizar importes. Solo existe en dominio: ninguna pantalla ni informe lo muestra.
+- Rentabilidades como fracción decimal (`0.05` = 5 %).
 
 ## Benchmarks
+Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/BenchmarkSelectionPolicy.kt`, `BenchmarkReporting.kt`.
+- Selección (`BenchmarkSelectionPolicySelector.select`) a partir de exposiciones y una `BenchmarkSelectionPolicy` inmutable (id, versión, moneda base, horizonte `SHORT_TERM`/`MEDIUM_TERM`/`LONG_TERM`, taxonomía, referencias).
+- Cada `BenchmarkExposure` aporta clase `aportiq-1`, base geográfica explícita (`LISTING_MARKET`, `ISSUER_DOMICILE`, `REVENUE_EXPOSURE`, `COMMODITY_MARKET`, `CASH_CURRENCY_AREA`, `USER_DEFINED`), región, fuente e instante de conocimiento de la geografía, moneda de cotización y valor en moneda base. Nada se infiere.
+- Salvo `CASH`, cada exposición exige `VerifiedAssetClassification` del mismo instrumento, conocida y efectiva en el instante de selección; `CASH` no admite clasificación de instrumento.
+- Emparejamiento exacto por (clase, base geográfica, región, moneda) con referencias del mismo horizonte; sin fallback a índice global, otra moneda, otro horizonte ni a un ETF por replicar un índice. Una exposición sin referencia invalida toda la selección.
+- `BenchmarkReference` guarda un `seriesId` neutral al proveedor y la variante `PRICE_RETURN`/`TOTAL_RETURN`/`NET_RETURN`. Disponibilidad, licencia y equivalencia de metodología de la serie se verifican aparte (#78).
+- Pesos = valor de las exposiciones de cada referencia / total; suman exactamente 1 (el residuo de redondeo va al mayor componente). La selección se fija al inicio del periodo comparado.
+- Versión de `BenchmarkDefinition` = `versión de política@instante-huella`, con huella SHA-256 de política, exposiciones, clasificaciones, referencias y pesos: un cambio de composición crea otra identidad y no altera comparaciones pasadas.
+- Composición (`BenchmarkCompositeCalculator`): retorno de cada periodo = suma ponderada de los retornos de sus componentes (pesos objetivo constantes en cada periodo); exige observación de todos los componentes en todos los periodos.
+- Comparación (`BenchmarkComparisonCalculator`): los finales de periodo del benchmark deben coincidir con cada valoración de la cartera; `excessReturn` = TWR − rentabilidad acumulada del benchmark (diferencia aritmética, no atribución).
+- Comparabilidad: misma moneda base y mismas fechas; no comparar una cartera en EUR con un índice en USD sin explicar el efecto divisa. Efectivo y metales necesitan referencias propias; no se asigna rentabilidad cero al efectivo.
+- Estado en la app: no hay series de índice verificadas persistidas, así que el informe muestra el benchmark como «no disponible».
 
-Elegir referencias coherentes con clase de activo, geografía, divisa, exposición y horizonte. Las carteras diversificadas pueden necesitar benchmark compuesto y pesos versionados. El efectivo y las exposiciones a metales requieren referencias específicas.
+## Snapshots diarios
+Código: `app/src/main/java/com/aportiq/app/PortfolioRiskSnapshotCapture.kt`, `PortfolioRiskSnapshotWork.kt`; `core/data/src/main/kotlin/com/aportiq/core/data/PortfolioValuationSnapshotProvenance.kt`, `PortfolioPerformanceSnapshotCodec.kt`; tabla `portfolio_valuation_snapshots`.
+- Trabajo periódico único `portfolio-risk-daily-snapshot` (WorkManager, 24 h con flex de 6 h, `KEEP`, backoff exponencial, sin requisito de red), registrado en `AportIqApplication`. Best-effort: no es un reloj exacto ni un cierre de mercado.
+- Un snapshot por cartera y fecha de calendario UTC (índice único); incluye fines de semana y festivos. Una fecha capturada no se sobrescribe.
+- Datos: ledger real; precios RAW de EODHD observados y recibidos antes del instante de valoración, con antigüedad ≤ 7 días; FX recibido hasta ese instante ([PORTFOLIOS.md](PORTFOLIOS.md)).
+- Cada posición debe tener una clasificación verificada conocida y efectiva en el instante de valoración. Si falta precio, FX o clasificación, o el patrimonio no es positivo, se omite la cartera entera: no hay snapshot parcial ni relleno posterior.
+- Contenido: totales reconciliados (patrimonio = valor de mercado + efectivo), flujos externos acumulados, versión de política FX, instantes de valoración y captura, antigüedad máxima y payload versionado `APORTIQ-PERFORMANCE-V1` con importes `BigDecimal`, exposiciones por instrumento/listing, efectivo por moneda, precios y FX usados (fuente, tipo, observado/recibido). Agregado y payload se guardan en una transacción y se validan con `CompletePortfolioValuationSnapshotValidator`.
+- Procedencia: `provenanceDigest` = SHA-256 de cartera, instante, eventos del ledger con fecha efectiva ≤ valoración y payload. Se recalcula al construir cada informe; si un evento retroactivo cambia ese ledger, el snapshot deja de ser verificable y el informe se bloquea. No hay recaptura.
 
-## Política de selección y versionado de benchmarks (IP-22)
+## Informe periódico
+Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioPeriodicReport.kt`; uso en `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`.
+- Por cartera (`PortfolioPeriodicReportCalculator`): ≥ 2 snapshots cuyos instantes coinciden con los límites del periodo; en la app el periodo va del primer al último snapshot disponible, tras verificar el digest de todos.
+- Contenido: patrimonio inicial y final, TWR, flujos externos netos por moneda original, comisiones de BUY/SELL por moneda original, recuento y detalle de operaciones del periodo. Los traspasos aparecen como operaciones, no como flujos. Un evento y su reversión se excluyen ambos.
+- No se convierten ni suman importes de monedas distintas sin FX explícito; flujos y comisiones no se comparan con el patrimonio en moneda base.
+- Secciones opcionales: benchmark (mismo periodo, moneda y TWR) y riesgo (mismo periodo y moneda). En la app el riesgo se adjunta solo si el informe de riesgo se puede calcular; si no, figura como no disponible.
+- Global (`PortfolioPeriodicReportCollectionCalculator`): colección de informes independientes con las mismas fechas UTC de inicio y fin, ordenados por `portfolioId`. La app usa las fechas UTC comunes a todas las carteras (WorkManager captura cada cartera con segundos de diferencia; cada una conserva sus instantes reales). Menos de dos fechas comunes o una cartera sin snapshots → rechazo del informe global completo. No consolida patrimonio ni flujos.
+- CSV (`PortfolioPeriodicReportCsvExporter`): columnas `portfolio_id, portfolio_name, base_currency, period_start_epoch_ms, period_end_epoch_ms, section, metric, currency, occurred_at_epoch_ms, detail, value`; secciones `equity`, `return`, `cash_flow`, `cost`, `operations`, `operation`, `benchmark`, `risk`. Sin total global. Se escribe en la caché privada de la app y se comparte con el selector estándar de Android (`FileProvider`); no se sube a ningún servicio.
 
-La selección se realiza mediante `BenchmarkSelectionPolicySelector` a partir de exposiciones completas de cartera y una política inmutable:
+## Informe de riesgo
+Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioRiskMetrics.kt` (`PortfolioRiskMetricsCalculator`, `PortfolioRiskReportCalculator`), `PortfolioRiskReportBuilder.kt`.
+- Requisitos del histórico (`PortfolioRiskReportBuilder`): ≥ 3 snapshots; misma moneda base y versión de política FX; instantes crecientes y no posteriores al instante de conocimiento; cada intervalo a ±25 % del anterior; desgloses de posiciones y efectivo que reconcilian con los totales; una observación RAW por listing mantenida, recibida antes de la valoración y con antigüedad ≤ máximo; FX directo o inverso fresco para cada moneda con exposición no nula (un FX histórico usado para contabilizar operaciones antiguas no basta).
+- Volatilidad anualizada: desviación estándar **muestral** de los retornos de subperiodo ajustados por flujos (mismo factor que TWR) × √`periodsPerYear`. Se calcula en `Double`; las agregaciones monetarias, en `BigDecimal`.
+- Drawdown máximo: mayor caída desde un máximo del índice de riqueza enlazado (fracción positiva, `DECIMAL128`), con fechas de máximo, valle y recuperación (primera valoración posterior que iguala el máximo). Sin recuperación en la muestra → fecha y duración nulas; sin caída → fechas nulas.
+- Concentración (último snapshot): pesos e HHI (suma de pesos al cuadrado) por activo (varias listings del mismo instrumento cuentan como un activo), por clase verificada y por moneda de cotización (listings separadas). El efectivo entra como exposición explícita de clase `CASH` por moneda; un instrumento no puede clasificarse `CASH`.
+- Clasificaciones: conocidas en el instante del informe y efectivas en la última valoración.
+- En la app: `periodsPerYear = 365` (histórico diario de calendario) y el último snapshot debe tener ≤ 36 h. Con menos de 3 snapshots se muestra «histórico insuficiente»; cualquier fallo de validación muestra la causa y ninguna métrica.
+- Interpretación: describe la muestra; no predice pérdidas ni calcula VaR/CVaR, beta o correlación. Porcentajes como fracción (`0.2` = 20 %).
 
-- Cada exposición aporta clase de activo canónica, región geográfica explícita, base geográfica, fuente y fecha desde la que esa asignación era conocida, divisa de cotización y valor ya convertido a la moneda base.
-- La base geográfica no se infiere: puede representar mercado de cotización, domicilio del emisor, exposición de ingresos, mercado de la materia prima, área monetaria del efectivo o una asignación manual. Una misma etiqueta regional con bases distintas no se considera equivalente.
-- Para activos distintos de efectivo se exige `VerifiedAssetClassification` del mismo instrumento, compatible con `aportiq-1`, conocida y efectiva al inicio del periodo comparado. El efectivo se declara como clase `CASH` y necesita su propia referencia explícita.
-- La referencia debe coincidir exactamente por clase, base geográfica, región, divisa y horizonte. No hay fallback a un índice global, a la divisa base, a otro horizonte ni a un ETF/ETP por el mero hecho de replicar un índice. Si falta una referencia, se rechaza la selección completa.
-- Las referencias conservan un identificador de serie neutral al proveedor y su variante `PRICE_RETURN`, `TOTAL_RETURN` o `NET_RETURN`. La disponibilidad de la serie, sus derechos de uso y la equivalencia de metodología deben verificarse aparte.
-- El peso de cada componente es el valor de las exposiciones que representa dividido por el valor total de cartera; varias exposiciones que usan la misma referencia se agregan. Los pesos se ordenan de forma determinista y suman exactamente 1. La composición resultante aplica esos pesos objetivo a cada periodo de retorno del benchmark compuesto.
-- La selección debe fijarse al comienzo del periodo de comparación, no reconstruirse con posiciones de su fecha final. La política define un horizonte explícito (`SHORT_TERM`, `MEDIUM_TERM` o `LONG_TERM`); su rango temporal concreto debe documentarse en la configuración usada.
-
-La versión de `BenchmarkDefinition` incorpora la versión de política, el instante de selección y una huella SHA-256 de las exposiciones, clasificaciones, referencias, variantes y pesos. Por tanto, un cambio de composición o de política genera una identidad distinta y no modifica silenciosamente el benchmark de una comparación histórica. `BenchmarkComparisonResult` conserva esa versión. La selección exige valores en moneda base ya reconciliados: no realiza conversiones FX ni completa datos ausentes.
-
-Las referencias de efectivo deben representar una alternativa monetaria adecuada a su divisa y horizonte; las de metales/materias primas deben representar explícitamente la exposición elegida. No se asigna retorno cero al efectivo ni se presupone que una serie LBMA u otra referencia esté licenciada o disponible. La validación autenticada de series, variantes, símbolos y licencias de EODHD/Twelve Data sigue en IP-52 (#78).
-
-## Comparabilidad
-
-Alinear fechas, moneda, tratamiento de dividendos y flujos. Mostrar composición y limitaciones del benchmark. No comparar una cartera en EUR con un índice en USD sin explicar conversión y efecto divisa.
-
-## Métricas de riesgo
-
-El bloque de riesgo se calcula con `PortfolioRiskReportCalculator` y combina métricas temporales y concentración en una única moneda base:
-
-- volatilidad anualizada: desviación estándar **muestral** de retornos simples entre valoraciones consecutivas, multiplicada por la raíz cuadrada de `periodsPerYear` (252 por defecto). Se requieren al menos dos retornos; la frecuencia representa intervalos de observación, no días naturales;
-- drawdown máximo: mayor caída fraccional desde un máximo histórico observado hasta un valle posterior. La recuperación es la primera valoración posterior al valle que iguala o supera el máximo previo. Si no se recupera dentro de la muestra, fecha y duración de recuperación son nulas;
-- concentración: pesos por activo, clase verificada y moneda de cotización, además del índice HHI (suma de los cuadrados de los pesos) para cada dimensión;
-- periodo inicial/final y número de retornos observados se devuelven junto a las métricas. Sin al menos tres valoraciones no se presenta volatilidad.
-
-Las valoraciones deben ser positivas, estar ordenadas y expresadas en la misma moneda base. Las exposiciones deben estar convertidas previamente a esa moneda y contar con identificadores de activo, clasificación verificada y moneda de cotización; el cálculo no infiere clases ni realiza FX. El efectivo solo se incluye en concentración si el llamador lo aporta explícitamente como una exposición identificada. No se debe mezclar valoraciones incompletas, precios stale ni exposiciones parciales.
-
-La volatilidad anualizada presupone una cadencia coherente: cada intervalo consecutivo representa un periodo de la frecuencia indicada. El resultado depende del periodo y del tamaño de muestra; no es una predicción ni una medida de pérdida máxima futura. HHI cercano a 1 indica concentración elevada; cercano a 0, mayor dispersión. Los porcentajes se expresan como fracciones decimales (por ejemplo, `0.2` = 20%).
-
-## Informes periódicos por cartera y globales (IP-26)
-
-`PortfolioPeriodicReportCalculator` genera un informe para una sola cartera. Requiere al menos dos snapshots completos y verificables que coincidan exactamente con los límites del periodo; calcula TWR a partir de las valoraciones y de las diferencias entre los flujos externos acumulados de snapshots consecutivos. El ledger se obtiene mediante una consulta acotada al `portfolioId` seleccionado y se verifica su digest point-in-time antes de usarlo.
-
-El informe incluye patrimonio inicial/final, TWR, depósitos y retiradas netos por moneda original, comisiones de BUY/SELL por moneda original y recuento de operaciones. Los movimientos entre cuentas se muestran como operaciones pero no se consideran aportaciones/retiros del titular. Las parejas de evento y reversión ordinaria se excluyen de los totales del periodo. No se convierte ni suma efectivo/comisiones de monedas distintas sin una valoración FX específica.
-
-`PortfolioPeriodicReportCollectionCalculator` genera el informe global como una colección de informes independientes, con el mismo periodo y orden determinista por cartera. No consolida patrimonio ni flujos entre carteras: sus monedas base y titulares pueden diferir. La app alinea por fechas de calendario UTC comunes, no por milisegundos exactos de captura (WorkManager puede capturar cada cartera con segundos de diferencia); cada cartera conserva sus timestamps reales. Si no existen al menos dos fechas comunes o alguna cartera no tiene snapshots, el informe global se rechaza completo. El CSV conserva `portfolio_id`, nombre y moneda en cada fila; no incluye un total global ficticio.
-
-La exportación CSV incluye patrimonio, TWR, flujos, comisiones, operaciones y, cuando se dispone de ellos, benchmark y métricas de riesgo. El CSV se comparte mediante el mecanismo estándar de Android; no se guarda en una ubicación pública ni se sube a un servicio remoto. El informe de riesgo se adjunta solo cuando el histórico supera sus validaciones point-in-time y de cobertura. El informe de benchmark queda indicado como no disponible en la app hasta persistir y enlazar series de índice verificadas con las fechas del periodo; la política de composición IP-22 por sí sola no inventa rendimientos ni series.
-
-El cálculo TWR requiere que las valoraciones inicial/final estén expresadas en la moneda base y que el primer snapshot no incluya flujo previo. Flujos y comisiones se presentan en sus monedas originales; no se comparan directamente con el patrimonio base ni se convierten implícitamente. Un informe global nunca mezcla ni agrega importes de divisas distintas.
-
-## Informes
-
-Resumen por cartera y global autorizado, movimientos, costes, rendimiento frente a benchmark y riesgos. Respetar separación de titulares y permisos; no filtrar información de una cartera a otra.
-
-
-### Clasificación de activos (IP-25)
-
-La concentración por clase solo se calcula con `VerifiedAssetClassification` persistida y compatible con la versión de taxonomía `aportiq-1`. La confirmación manual queda identificada como `USER_CONFIRMED`; no equivale a una referencia oficial de emisor/proveedor. Las referencias oficiales y los contrastes de proveedor requieren evidencia HTTPS.
-
-La clasificación es bitemporal: `verifiedAtEpochMillis` indica cuándo AportIQ conoció la afirmación y `validFromEpochMillis/validToEpochMillis` cuándo resulta efectiva. La selección histórica debe fijar ambos instantes. No se convierten automáticamente los valores antiguos de `InstrumentEntity.assetType`; un instrumento sin clasificación verificada deja incompleta la concentración por clase y debe mostrarse como no disponible, nunca como `OTHER`.
-
-
-### Ensamblado de riesgo y flujos externos
-
-`PortfolioPerformanceSnapshot` incluye el desglose de valor de mercado por instrumento/listing y el efectivo por moneda original, todo convertido a moneda base con las mismas selecciones FX usadas para el patrimonio. La suma de cada desglose debe reconciliar exactamente con `marketValueBase` y `cashValueBase`.
-
-`PortfolioRiskReportBuilder` requiere snapshots completos, en una moneda base y con la misma versión de política FX, timestamps crecientes y cadencia regular. Comprueba que cada listing mantenida tiene exactamente una observación RAW y que la recepción no es posterior al instante de valoración. Las exposiciones extranjeras no nulas requieren FX directo o inverso fresco y conocido en ese instante; las observaciones históricas de FX usadas para contabilizar transacciones anteriores no satisfacen esa comprobación por sí solas.
-
-El riesgo se calcula con retornos subperiódicos ajustados por los flujos externos. El flujo de cada intervalo es la diferencia entre los acumulados `externalFlowsBase` de dos snapshots consecutivos; el primer snapshot no tiene flujo previo. Volatilidad usa la desviación estándar muestral de retornos TWR y drawdown se mide sobre el índice de riqueza TWR enlazado geométricamente. Los intervalos deben ser regulares para que `periodsPerYear` tenga sentido.
-
-La concentración por activo agrupa varias listings del mismo instrumento; la concentración por moneda conserva la moneda de cotización de cada listing. El efectivo se incluye como exposición explícita de clase CASH. Si faltan precios, FX, clasificación o reconciliación, el builder rechaza el informe completo en lugar de producir concentraciones parciales.
-
-
-### Captura diaria e histórico point-in-time (IP-25 / #177)
-
-La app captura un snapshot por cartera y fecha de calendario UTC mediante un trabajo periódico único de WorkManager (24 horas y ventana flexible de 6 horas, sin requisito de conectividad; usa los datos locales disponibles). Es una ejecución best-effort, no un reloj exacto ni una señal de cierre común a todas las bolsas. La política incluye sábados, domingos y festivos: se conserva la última observación RAW elegible dentro de siete días naturales, siempre que tanto su timestamp de mercado como el de recepción sean anteriores o iguales al instante de valoración. Si falta un precio o FX requerido, o una posición no tiene clasificación canónica verificada que sea efectiva y conocida en el instante de valoración, la captura de esa cartera se omite íntegramente; no se rellena con datos recibidos después ni se guarda un snapshot parcial. Una fecha ya capturada es inmutable y no se sobrescribe.
-
-Cada fila conserva los totales reconciliados, flujos externos acumulados, política FX, fecha de valoración/captura, límite de frescura y digest SHA-256 de ledger point-in-time + payload. Al construir el informe se recalcula contra el ledger actual filtrado por la fecha efectiva; un evento retroactivo añadido después invalida la procedencia y bloquea el informe. El payload APORTIQ-PERFORMANCE-V1 conserva sin pérdida los importes BigDecimal, exposiciones por instrumento/listing y efectivo por moneda, precios RAW usados y observaciones FX usadas, incluyendo fuente, tipo y timestamps de observación y recepción. El payload es versionado; una versión desconocida o corrupta invalida el snapshot. La persistencia del agregado y del payload se realiza en una sola transacción Room.
-
-La pantalla solo presenta métricas si existen al menos tres snapshots completos, el último no supera 36 horas de antigüedad, la cadencia es regular, la política/base son consistentes y el builder puede validar precios, FX y clasificación bitemporal. Si no, muestra histórico insuficiente o la causa de cobertura y no calcula métricas parciales. Para este histórico de calendario diario se anualiza con 365 periodos/año, incluidos fines de semana y festivos. WorkManager no garantiza ejecución exacta: el builder admite una variación máxima del 25% entre intervalos consecutivos (ventana compatible con la flexibilidad del trabajo); saltos mayores invalidan la cobertura y no se anualizan.
+## Límites conocidos
+- Un intervalo entre snapshots fuera de ±25 % del anterior (un día sin captura por doze o móvil apagado) invalida para siempre todo informe de riesgo que incluya ese tramo; `periodsPerYear` fijo en 365 (#212).
+- Una reversión registrada después del fin del periodo elimina el evento original de las cifras del periodo aunque las valoraciones lo incluyan: no es point-in-time (#213).
+- TWR multiplica factores sin `MathContext` (la escala crece unos 16 dígitos por periodo); el MWR no encuentra raíz con más de ~34 años o con ventanas cortas de rentabilidad muy alta (#211).
+- Dividendos registrados como `DEPOSIT` cuentan como aportación del propietario y distorsionan TWR y riesgo (#261).
+- Un evento retroactivo invalida los snapshots afectados sin forma de recapturarlos; un FX ausente para operaciones antiguas impide capturar snapshots (#208).
+- Paper y real no se distinguen en los informes (#202).
+- Drawdown de cartera positivo frente a drawdown de backtest negativo (#243).

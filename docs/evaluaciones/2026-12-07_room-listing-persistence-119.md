@@ -1,7 +1,7 @@
-# IP-58 — Persistencia Room de listings y mappings de proveedor
+# IP-58 (#119) — Persistencia Room de listings y mappings de proveedor
 
 **Fecha:** 2026-12-07  
-**Estado:** Etapa de persistencia en revisión mediante PR  
+**Estado:** integrado en `main` (PR #133).  
 **Issue:** #119  
 **Dependencia:** contrato de dominio integrado en PR #132
 

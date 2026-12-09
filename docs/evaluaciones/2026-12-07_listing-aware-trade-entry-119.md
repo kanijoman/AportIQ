@@ -1,7 +1,7 @@
-# IP-58 — Alta y registro de operaciones con listing explícito
+# IP-58 (#119) — Alta y registro de operaciones con listing explícito
 
 **Fecha:** 2026-12-07  
-**Estado:** Implementación en revisión  
+**Estado:** integrado en `main` (PR #135).  
 **Épica:** #119  
 **Dependencia:** Room v3 y proyección por listing (PR #133 y #134)
 

@@ -1,68 +1,49 @@
-# Evaluación e integración de brokers
+# Brokers e integraciones (para Claude)
 
-## Objetivo
+Contrato neutral de broker, implementaciones existentes y estado de la investigación de brokers; el ciclo de órdenes y el simulador paper están en [EXECUTION.md](EXECUTION.md), la seguridad y los secretos en [OPERATIONS.md](OPERATIONS.md) y las decisiones en [DECISIONS.md](DECISIONS.md).
 
-Comparar una lista acotada de brokers y empezar por opciones de bajo coste. Evaluar primero la viabilidad real de consulta de cartera y ejecución; no asumir que una aplicación popular dispone de API pública apta para automatización.
+## Mapa del documento
 
-## Matriz de evaluación
+- Contrato BrokerPort -> operaciones, tipos, estados, errores e idempotencia del puerto
+- Implementaciones -> PaperBroker (producto) y FakeBroker (pruebas)
+- Investigación de brokers -> Trade Republic primero, alternativas y criterios de evaluación
+- Reglas para futuras integraciones -> requisitos de cualquier adaptador real
 
-- países y residencia admitidos;
-- mercados, bolsas, instrumentos y divisas;
-- tarifas, comisiones, spread, cambio, custodia y otros costes;
-- tipos de órdenes, fracciones, horarios y restricciones;
-- calidad, retraso y licencia de los datos;
-- API oficial, autenticación, permisos, sandbox y límites;
-- documentación, estabilidad, disponibilidad y soporte;
-- términos que permitan el uso automatizado;
-- extractos, exportación y facilidad de reconciliación.
+## Contrato BrokerPort
 
-## Trade Republic y alternativas
+`BrokerPort` (`core/domain/src/main/kotlin/com/aportiq/core/domain/BrokerPort.kt`) es la frontera neutral del dominio: sin SDKs, URLs, autenticación ni modelos propietarios.
 
-Trade Republic es una opción a investigar, no una decisión. Distinguir acceso a través de su app, exportación de datos, APIs oficiales y soluciones no oficiales. No basar dinero real en scraping o APIs no autorizadas/inestables sin una revisión explícita de riesgo y términos.
+- Operaciones `suspend`: capacidades, cuentas, snapshot de cuenta (saldos y posiciones), órdenes (filtrables por estado), búsqueda por `clientOrderId`, envío, cancelación, reemplazo de precio límite, ejecuciones y conciliación.
+- `BrokerCapabilities`: `paperTrading`, `liveTrading`, soporte de MARKET/LIMIT/STOP, fracciones, reemplazo, TIF, monedas y mercados. Consultarlas antes de ofrecer una operación; no inferir soporte del tipo de orden.
+- `BrokerOrderRequest`: `clientOrderId` generado por AportIQ, cuenta, instrumento canónico, lado BUY/SELL, tipo MARKET/LIMIT/STOP, cantidad positiva, límite solo en LIMIT, stop solo en STOP, moneda ISO y TIF (DAY, GTC, IOC, FOK).
+- Estados: `PENDING_SUBMISSION`, `ACCEPTED`, `PARTIALLY_FILLED`, `FILLED`, `PENDING_CANCEL`, `CANCELLED`, `REJECTED`, `EXPIRED`, `UNKNOWN`. Aceptación ≠ ejecución.
+- Resultados explícitos: envío `Accepted`/`Rejected`/`Unknown`; cancelación `Cancelled`/`Rejected`/`Unknown`; reemplazo `Replaced`/`Rejected`. `Unknown` significa que la orden pudo llegar: consultar por `clientOrderId` antes de cualquier reenvío.
+- Errores tipados (`BrokerErrorCategory`): autenticación, autorización, rate limit, red transitoria, servicio no disponible, no encontrado, validación, operación no soportada, conflicto de idempotencia y permanente. Los tres transitorios son reintentables por defecto.
+- Las consultas fallan con `BrokerPortException`; nunca se convierten en listas vacías, saldo cero o posiciones inexistentes.
+- `BrokerReconciliation`: snapshot con timestamp, avisos y flag `complete`. El estado del broker no sustituye al ledger local.
+- Cantidades y precios en `BigDecimal`. El contrato transporta IDs canónicos de AportIQ; la resolución de listings y mappings es del subsistema de instrumentos.
+- Fuera del contrato: streaming/eventos push, acciones corporativas y transferencias de efectivo entre brokers.
 
-## Contrato de dominio implementado (IP-19)
+## Implementaciones
 
-El puerto neutral está definido en `core/domain/.../BrokerPort.kt`. El dominio no depende de SDKs, URLs, autenticación ni modelos propietarios. El contrato incluye:
+- `PaperBroker` (`core/domain/src/main/kotlin/com/aportiq/core/domain/PaperBroker.kt`): simulador de producto, sin red ni credenciales, siempre `liveTrading=false`; persistido y recuperable vía Room. Detalle en [EXECUTION.md](EXECUTION.md).
+- `FakeBroker` (privado en `core/domain/src/test/kotlin/com/aportiq/core/domain/BrokerPortContractTest.kt`): fake en memoria de pruebas de contrato, `paperTrading=true` y `liveTrading=false`. Comprueba idempotencia por cuenta, conflicto por reutilizar clave, cancelación idempotente, rechazo de cancelación tras fill, operación no soportada y resultado `Unknown` tras perder la respuesta. No simula fills, comisiones ni liquidez.
+- No existe ningún adaptador de broker real.
 
-- consulta de capacidades, cuentas, saldos, posiciones, órdenes y ejecuciones;
-- reconciliación explícita de una cuenta, con timestamp, warnings y flag de completitud;
-- tipos de orden MARKET/LIMIT/STOP, lados BUY/SELL, TIF y estados que distinguen aceptación, fill parcial/total, cancelación, rechazo, expiración y estado desconocido;
-- errores tipados, separando autenticación/autorización, validación, límites, red transitoria, servicio no disponible, operación no soportada y conflicto de idempotencia;
-- `clientOrderId` generado por AportIQ como clave de idempotencia, que debe reutilizarse sin cambiar el payload en reintentos;
-- resultado `Unknown` para un envío cuya respuesta se perdió: no equivale a rechazo y obliga a consultar por `clientOrderId` antes de considerar un nuevo envío;
-- cancelación/reemplazo con resultados explícitos, sin asumir que una orden terminal puede modificarse.
+## Investigación de brokers
 
-Las operaciones de red del puerto son suspendibles. Los adaptadores deben ejecutar I/O bloqueante fuera del hilo principal. Los errores de consulta deben propagarse como `BrokerPortException`; no se deben convertir en listas vacías, saldos cero o posiciones inexistentes.
-
-### Límites del contrato
-
-- Cantidades y precios usan `BigDecimal`; no convertir a `Double` en la frontera.
-- El contrato transporta identificadores canónicos AportIQ y no resuelve tickers ambiguos. La resolución de listings/mappings corresponde al subsistema de instrumentos.
-- Los estados reflejan el estado reportado por el broker; la reconciliación y el ledger local siguen siendo necesarios.
-- Las capacidades son por proveedor/instancia y deben consultarse antes de ofrecer una operación. No se debe inferir soporte a partir del tipo de orden.
-- Un adaptador real debe documentar garantías de idempotencia del proveedor. Si el proveedor no ofrece idempotencia, el adaptador debe resolver ambigüedades consultando órdenes por referencia externa; nunca reintentar a ciegas.
-- El contrato no incluye todavía streaming, eventos push, corporate actions ni transferencia de efectivo entre brokers.
-
-
-## Paper broker de dominio (IP-20, primera entrega)
-
-`PaperBroker` es una implementación concreta y aislada del puerto, no el fake de contrato. No contiene rutas de red ni credenciales y anuncia siempre `liveTrading=false`. La fuente de cotizaciones y la política de ejecución se inyectan, permitiendo tests deterministas y supuestos transparentes. La liquidez de cada snapshot de cotización se comparte entre todas las órdenes y se consume una sola vez; una cotización con timestamp anterior al último observado se rechaza. Los fills se reflejan en saldos/posiciones y aparecen en `listExecutions`; `reconcile` devuelve el snapshot local. La simulación liquida efectivo/posiciones inmediatamente y no modela latencia, prioridad de cola, impacto de mercado, impuestos, custodia, FX ni settlement diferido; la liquidez disponible procede solo de la cotización inyectada y la comisión fija se aplica por fill.
-
-La simulación incluye MARKET/LIMIT, liquidez bid/ask, slippage y comisión fija/proporcional, fills parciales, IOC/FOK, cancelación, expiración DAY y reservas de buying power/cantidad. STOP y replace no están soportados. Los IDs de cliente se deduplican por cuenta y un payload distinto con la misma clave se rechaza.
-
-La implementación actual es **en memoria**: el proceso mantiene el estado mientras vive, pero no hay recuperación tras reinicio ni integración Room/UI. No usarla como paper trading persistente hasta cerrar esa integración. No transmite órdenes reales bajo ninguna circunstancia.
-
-## Fake broker y seguridad
-
-Las pruebas de contrato incluyen un fake en memoria sin cliente HTTP, URL, credenciales ni ruta real. Expone `paperTrading=true` y `liveTrading=false`. Comprueba idempotencia, conflicto por reutilización de clave, cancelación idempotente, rechazo de cancelación tras fill, operación no soportada y resultado desconocido tras pérdida de respuesta.
-
-El fake es una herramienta de pruebas, no una simulación financiera completa ni un paper broker de producto. No calcula fills, comisiones, liquidez o impacto de mercado.
+- Ejecución real por API **diferida** (decisión del 09/12/2026); mientras tanto la vía real será manual asistida ([EXECUTION.md](EXECUTION.md)).
+- **Trade Republic** (broker del usuario), primero (#18): no tiene API oficial de trading. Se estudian sus exportaciones (#257) para importar extractos (#258) y conciliar (#259). Sin scraping ni APIs no oficiales para dinero real.
+- **Interactive Brokers**: tiene API, pero exige un gateway siempre encendido, incompatible con una app solo Android. Se reevaluará más adelante junto con otras alternativas.
+- Criterios de evaluación: residencia española admitida; mercados, instrumentos y divisas; comisiones, spread, cambio y custodia; tipos de orden, fracciones y horarios; datos (retraso y licencia); API oficial, autenticación, sandbox y límites; términos que permitan uso automatizado; estabilidad y soporte; extractos y exportación para conciliar.
+- Los resultados fechados van a `docs/evaluaciones/`.
 
 ## Reglas para futuras integraciones
 
-1. No guardar credenciales en código ni logs.
-2. Separar credenciales paper y real, endpoints y permisos.
-3. No permitir que el fake ni un adaptador paper compartan configuración/ruta de envío real.
-4. La primera etapa de producto no transmite órdenes reales sin aprobación humana vigente.
-5. Cada adaptador debe tener pruebas de contrato reutilizando los invariantes del fake y pruebas específicas de sus capacidades.
-6. Antes de seleccionar broker: verificar documentación oficial, residencia española, API autorizada, sandbox, mercados, costes y condiciones de uso.
+1. Credenciales nunca en código, logs ni fixtures ([OPERATIONS.md](OPERATIONS.md)).
+2. Credenciales, endpoints, permisos y cuentas paper y real separados; ni el fake ni un adaptador paper comparten configuración ni ruta de envío real.
+3. Ninguna orden real sin aprobación humana vigente ligada a la versión exacta ([EXECUTION.md](EXECUTION.md)).
+4. Cada adaptador pasa las pruebas de contrato del fake más pruebas específicas de sus capacidades.
+5. Documentar las garantías de idempotencia del proveedor; si no las ofrece, resolver ambigüedades consultando por referencia externa, nunca reintentar a ciegas.
+6. I/O bloqueante fuera del hilo principal.
+7. Antes de elegir broker: documentación oficial, API autorizada, sandbox, costes, términos y decisión registrada en [DECISIONS.md](DECISIONS.md).

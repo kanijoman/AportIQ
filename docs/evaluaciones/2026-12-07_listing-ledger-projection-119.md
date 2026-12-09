@@ -1,7 +1,7 @@
-# IP-58 — Proyección contable por listing
+# IP-58 (#119) — Proyección contable por listing
 
 **Fecha:** 2026-12-07  
-**Estado:** Implementación en revisión mediante PR  
+**Estado:** integrado en `main` (PR #134).  
 **Issue:** #119  
 **Dependencia:** Room v3 integrado en PR #133
 

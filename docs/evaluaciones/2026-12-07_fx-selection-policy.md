@@ -1,6 +1,7 @@
 # FX selection policy
 
-Status: PR #128 integrated; cross-provider persistence follow-up implemented in PR #129 (CI/review pending).
+**Fecha:** 2026-12-07  
+**Estado:** integrado en `main` (PR #128, política de selección; PR #129, recuperación point-in-time entre proveedores). Vigente en `docs/DATA_SOURCES.md` y `docs/PORTFOLIOS.md`.
 
 ## Purpose
 

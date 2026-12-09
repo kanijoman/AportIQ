@@ -1,4 +1,6 @@
-# Auditoría retrospectiva de tests — IP-53
+# Auditoría retrospectiva de tests — IP-53 (#80)
+
+> Equivalencias de identificadores internos: IP-53 = #80, IP-54 = #115, IP-55..IP-61 = #116..#122, IP-62..IP-65 = #152..#155, IP-48 = #48.
 
 **Fecha:** 2026-12-07  
 **Base auditada:** `main` tras integrar PR #113  
