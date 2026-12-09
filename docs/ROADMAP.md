@@ -31,7 +31,6 @@ Orden acordado el 09/12/2026; una fase no empieza hasta cerrar la épica activa 
 | `core/domain/src/main/kotlin/com/aportiq/core/domain/PaperBroker.kt` | 742 | `submitOrder` ≈ 99 líneas; claves por instrumento | #237 |
 | `app/src/main/java/com/aportiq/app/PortfolioScreen.kt` | 714 | un composable de 617 líneas | #238 |
 | `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioPerformance.kt` | 569 | mezcla rendimiento, overrides y valoración de mercado | #241, #243 |
-| `core/domain/src/main/kotlin/com/aportiq/core/domain/PreTradeRiskEvaluator.kt` | 496 | `evaluate` ≈ 316 líneas, ~60 ramas | #239 |
 Duplicaciones (mappers de ledger ×4, reversiones ×3, transportes FX ×2, calendario EODHD ×2, métricas de drawdown ×2, regex de divisa ×48): épica #245.
 
 ## Límites conocidos

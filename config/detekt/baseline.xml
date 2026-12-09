@@ -5,11 +5,6 @@
     <ID>ComplexCondition:Accounting.kt:LedgerProjector$correctionOut.brokerAccountId != originalIn.brokerAccountId || correctionIn.brokerAccountId != originalOut.brokerAccountId || correctionOut.currency != originalOut.currency || correctionIn.currency != originalIn.currency || correctionOut.cashAmount.compareTo(originalIn.cashAmount.negate()) != 0 || correctionIn.cashAmount.compareTo(originalOut.cashAmount.negate()) != 0</ID>
     <ID>ComplexCondition:Accounting.kt:LedgerProjector$reversal.type != original.type || reversal.currency != original.currency || reversal.cashAmount.compareTo(original.cashAmount) != 0 || reversal.instrumentId != original.instrumentId || reversal.quantity.compareTo(original.quantity) != 0 || reversal.unitPrice.compareTo(original.unitPrice) != 0 || reversal.fee.compareTo(original.fee) != 0 || reversal.brokerAccountId != original.brokerAccountId || reversal.accountAttribution != original.accountAttribution || reversal.listingId != original.listingId</ID>
     <ID>ComplexCondition:PaperBroker.kt:PaperBroker$quote.instrumentId != instrumentId || quote.marketId.isBlank() || quote.currency != currency || quote.marketId !in supportedMarkets || quote.bidPrice.signum() &lt;= 0 || quote.askPrice.signum() &lt;= 0 || quote.askPrice &lt; quote.bidPrice || quote.bidAvailableQuantity.signum() &lt; 0 || quote.askAvailableQuantity.signum() &lt; 0 || quote.observedAtEpochMillis &lt; 0L || quote.observedAtEpochMillis &gt; evaluatedAt || quote.sessionClosesAtEpochMillis &lt;= quote.observedAtEpochMillis</ID>
-    <ID>ComplexCondition:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$classification.instrumentId.isBlank() || classification.sourceId.isBlank() || classification.taxonomyVersion != ASSET_CLASS_TAXONOMY_VERSION || classification.verifiedAtEpochMillis &lt; 0L || classification.verifiedAtEpochMillis &gt; now || now - classification.verifiedAtEpochMillis &gt; maxAge || (assetClassPolicy != null &amp;&amp; classification.taxonomyVersion != assetClassPolicy.taxonomyVersion)</ID>
-    <ID>ComplexCondition:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$marketPolicy.policyId.isBlank() || marketPolicy.version &lt;= 0 || marketPolicy.sourceId.isBlank() || marketPolicy.expectedMarketDataSourceId.isBlank() || marketPolicy.maxSpreadBps &lt; zero || marketPolicy.minimumAverageDailyTradedValueBaseCurrency &lt;= zero</ID>
-    <ID>ComplexCondition:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$projectedExposure &gt;= zero &amp;&amp; state.equityBaseCurrency &gt; zero &amp;&amp; exposurePolicy != null &amp;&amp; exposurePolicy.maxQuoteCurrencyExposurePct &gt; zero &amp;&amp; exposurePolicy.maxQuoteCurrencyExposurePct &lt;= one &amp;&amp; projectedExposure &gt; state.equityBaseCurrency.multiply(exposurePolicy.maxQuoteCurrencyExposurePct)</ID>
-    <ID>ComplexCondition:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$proposal.proposalId.isBlank() || proposal.instrumentId.isBlank() || proposal.quantity &lt;= zero || proposal.limitPrice &lt;= zero || !currencyPattern.matches(proposal.currency) || proposal.orderValueBaseCurrency &lt;= zero || proposal.estimatedCostsBaseCurrency &lt; zero || proposal.estimatedLossBaseCurrency &lt;= zero</ID>
-    <ID>ComplexCondition:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$state.portfolioId.isBlank() || !currencyPattern.matches(state.baseCurrency) || state.equityBaseCurrency &lt;= zero || state.availableCashBaseCurrency &lt; zero || state.availableInstrumentQuantity &lt; zero || state.projectedInstrumentExposureBaseCurrency &lt; zero || state.projectedPortfolioExposureBaseCurrency &lt; zero || state.dailyLossBaseCurrency &lt; zero || state.drawdownFraction &lt; zero || state.drawdownFraction &gt; one || state.ordersInWindow &lt; 0</ID>
     <ID>CyclomaticComplexMethod:Accounting.kt:LedgerProjector$fun projectDetailed: PortfolioProjection</ID>
     <ID>CyclomaticComplexMethod:Accounting.kt:LedgerProjector$private fun projectEffective: PortfolioSnapshot</ID>
     <ID>CyclomaticComplexMethod:Accounting.kt:LedgerProjector$private fun validateAttribution</ID>
@@ -34,7 +29,6 @@
     <ID>CyclomaticComplexMethod:PortfolioValuationSnapshot.kt:CompletePortfolioValuationSnapshotValidator$fun validate</ID>
     <ID>CyclomaticComplexMethod:PortfolioViewModel.kt:PortfolioViewModel$fun refreshPaperQuote</ID>
     <ID>CyclomaticComplexMethod:PortfolioViewModel.kt:PortfolioViewModel$private suspend fun refreshLedger</ID>
-    <ID>CyclomaticComplexMethod:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$fun evaluate: PreTradeDecision</ID>
     <ID>CyclomaticComplexMethod:RiskProfile.kt:RiskProfileValidator$fun validate</ID>
     <ID>CyclomaticComplexMethod:StrategySignal.kt:StrategySignalValidator$fun validate</ID>
     <ID>FunctionNaming:PortfolioScreen.kt:@Composable fun PortfolioScreen</ID>
@@ -104,7 +98,6 @@
     <ID>LongMethod:PortfolioViewModel.kt:PortfolioViewModel$private suspend fun buildPeriodicReportInput: PortfolioPeriodicReportInput</ID>
     <ID>LongMethod:PortfolioViewModel.kt:PortfolioViewModel$private suspend fun buildRiskReportSummary: String</ID>
     <ID>LongMethod:PortfolioViewModel.kt:PortfolioViewModel$private suspend fun refreshLedger</ID>
-    <ID>LongMethod:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$fun evaluate: PreTradeDecision</ID>
     <ID>LongMethod:RiskProfile.kt:RiskProfileValidator$fun validate</ID>
     <ID>LongMethod:StrategySignal.kt:StrategySignalValidator$fun validate</ID>
     <ID>LongMethod:UrlConnectionTextHttpClient.kt:UrlConnectionTextHttpClient$suspend fun get: String</ID>
@@ -469,7 +462,6 @@
     <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val portfolioCash = projection.cashByCurrencyAtPortfolioLevel.entries.joinToString { "${it.key} ${it.value.toPlainString()}" }.ifBlank { "0" }</ID>
     <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val previousFlows = complete.getOrNull(index - 1)?.metadata?.externalFlowsBase ?: snapshot.metadata.externalFlowsBase</ID>
     <ID>MaxLineLength:PortfolioViewModel.kt:PortfolioViewModel$val session = paperTradingRuntime.sessionFor(portfolio.id, proposal.brokerAccountId, listing.tradingCurrency)</ID>
-    <ID>MaxLineLength:PreTradeRiskEvaluator.kt:PreTradeRiskEvaluator$}</ID>
     <ID>MaxLineLength:PreTradeRiskEvaluatorTest.kt:PreTradeRiskEvaluatorTest$projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("-1")) }</ID>
     <ID>MaxLineLength:PreTradeRiskEvaluatorTest.kt:PreTradeRiskEvaluatorTest$projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("6000")) }</ID>
     <ID>MaxLineLength:PreTradeRiskEvaluatorTest.kt:PreTradeRiskEvaluatorTest$projectedExposureByAssetClassBaseCurrency = state().projectedExposureByAssetClassBaseCurrency!!.toMutableMap().apply { put(AssetClass.EQUITY, bd("6001")) }</ID>
