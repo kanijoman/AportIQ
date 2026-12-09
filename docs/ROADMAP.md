@@ -25,12 +25,12 @@ Orden acordado el 09/12/2026; una fase no empieza hasta cerrar la épica activa 
 ## Deuda técnica (>500 líneas o funciones >40; dividir al tocarlos)
 | Fichero | Líneas | Problema | Issue |
 |---|---|---|---|
-| `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt` | 1348 | god class: construye BD y colaboradores, calcula, exporta | #234 |
-| `core/data/src/main/kotlin/com/aportiq/core/data/PortfolioDatabase.kt` | 989 | 16 entidades, DAOs con reglas de negocio, migraciones | #235 |
+| `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt` | 1438 | god class: construye BD y colaboradores, calcula, exporta | #234 |
+| `core/data/src/main/kotlin/com/aportiq/core/data/PortfolioDatabase.kt` | 1001 | 16 entidades, DAOs con reglas de negocio, migraciones | #235 |
 | `core/domain/src/main/kotlin/com/aportiq/core/domain/BacktestExecutionEngine.kt` | 785 | `run` ≈ 494 líneas; validación triplicada | #236 |
 | `core/domain/src/main/kotlin/com/aportiq/core/domain/PaperBroker.kt` | 742 | `submitOrder` ≈ 99 líneas; claves por instrumento | #237 |
-| `app/src/main/java/com/aportiq/app/PortfolioScreen.kt` | 714 | un composable de 617 líneas | #238 |
-| `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioPerformance.kt` | 569 | mezcla rendimiento, overrides y valoración de mercado | #241, #243 |
+| `app/src/main/java/com/aportiq/app/PortfolioScreen.kt` | 723 | un composable de 617 líneas | #238 |
+| `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioPerformance.kt` | 588 | mezcla rendimiento, overrides y valoración de mercado | #241, #243 |
 Duplicaciones (mappers de ledger ×4, reversiones ×3, transportes FX ×2, calendario EODHD ×2, métricas de drawdown ×2, regex de divisa ×48): épica #245.
 
 ## Límites conocidos
