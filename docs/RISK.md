@@ -94,7 +94,7 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/AssetClassExposure
 
 ## Aprobación humana y kill switch
 - Aprobación humana: obligatoria en paper y en real cuando exista, vinculada a la versión exacta de la orden (CLAUDE.md, regla 6). Detalle en [EXECUTION.md](EXECUTION.md).
-- Kill switch: hoy solo es un booleano de entrada (`PreTradePortfolioState.killSwitchActive`) y dos tipos de evento de auditoría (`KILL_SWITCH_ACTIVATED`/`KILL_SWITCH_DEACTIVATED` en `ExecutionAuditEvent.kt`). No hay interruptor persistido, global ni por cartera, ni UI (#16).
+- Kill switch (#293): interruptor **global** persistido como registro append-only (`core/data/src/main/kotlin/com/aportiq/core/data/KillSwitchStore.kt`, tabla `kill_switch_changes`: estado, instante y nota); decide el último cambio y el registro es su auditoría. Nunca activado = inactivo; si no se puede leer, la UI lo muestra activo (fail closed). Se maneja en la sección de riesgo de la UI y alimenta `PreTradePortfolioState.killSwitchActive` (`KILL_SWITCH_ACTIVE`). Los tipos `KILL_SWITCH_ACTIVATED`/`DEACTIVATED` de `ExecutionAuditEvent.kt` (por cartera) no se usan. Disparo automático, pendiente (#16).
 - Diseño objetivo: discrepancia de conciliación, datos obsoletos, errores repetidos o pérdida de conectividad suspenden la operativa; reactivar exige acción explícita auditada.
 
 ## Límites conocidos

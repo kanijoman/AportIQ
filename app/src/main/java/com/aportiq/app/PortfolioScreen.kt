@@ -127,7 +127,9 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                             RiskProfileSection(
                                 screenState.riskProfileForm,
                                 screenState.riskProfileSummary,
-                                portfolioViewModel::saveRiskProfile
+                                portfolioViewModel::saveRiskProfile,
+                                screenState.killSwitchActive,
+                                portfolioViewModel::setKillSwitch
                             )
 
                             HorizontalDivider()

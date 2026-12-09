@@ -14,6 +14,7 @@ import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.KillSwitchRepository
 import com.aportiq.core.data.RiskProfileRepository
 import com.aportiq.core.data.PaperTradingRepository
 import com.aportiq.core.data.PaperOrderProposalEntity
@@ -106,6 +107,7 @@ data class PortfolioScreenState(
     val paperQuoteInProgress: Boolean = false,
     val riskProfileForm: RiskProfileFormInput? = null,
     val riskProfileSummary: String = "Selecciona una cartera para configurar su perfil de riesgo.",
+    val killSwitchActive: Boolean = false,
     val message: String? = null
 ) {
     fun selectingPortfolio(portfolio: PortfolioEntity?): PortfolioScreenState = copy(
@@ -159,6 +161,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     private val repository = PortfolioRepository(portfolioDatabase.portfolioDao())
     private val paperTradingRepository = PaperTradingRepository(portfolioDatabase.portfolioDao())
     private val riskProfileRepository = RiskProfileRepository(portfolioDatabase.riskProfileDao())
+    private val killSwitchRepository = KillSwitchRepository(portfolioDatabase.killSwitchDao())
     private val snapshotDao = portfolioDatabase.portfolioValuationSnapshotDao()
     private val marketPriceDatabase = MarketPriceObservationDatabase.get(application)
     private val marketPriceRepository = MarketPriceObservationRepository(marketPriceDatabase.marketPriceObservationDao())
@@ -206,6 +209,18 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 paperExecutionPolicy.fixedFee + " + " +
                 paperExecutionPolicy.proportionalFeeRate.multiply(BigDecimal("100")) + "%"
         )
+        viewModelScope.launch {
+            try {
+                val isActive = killSwitchRepository.isActive()
+                mutableScreenState.value = mutableScreenState.value.copy(killSwitchActive = isActive)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // Fail closed: when its state cannot be read, the switch is shown and treated as active.
+                mutableScreenState.value = mutableScreenState.value.copy(killSwitchActive = true)
+                publishScreenError(failure, "No se pudo leer el interruptor de emergencia")
+            }
+        }
         viewModelScope.launch {
             repository.observePortfolios().collect { portfolios ->
                 mutableScreenState.value = mutableScreenState.value.copy(portfolios = portfolios)
@@ -457,6 +472,23 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 throw cancelled
             } catch (failure: Exception) {
                 publishScreenError(failure, "No se pudo guardar el perfil de riesgo")
+            }
+        }
+    }
+
+    /** Records a kill-switch change (#293); while active, every paper proposal is rejected. */
+    fun setKillSwitch(active: Boolean) {
+        viewModelScope.launch {
+            try {
+                val note = if (active) "Activado desde AportIQ" else "Desactivado desde AportIQ"
+                killSwitchRepository.set(active, System.currentTimeMillis(), note)
+                val isActive = killSwitchRepository.isActive()
+                mutableScreenState.value = mutableScreenState.value.copy(killSwitchActive = isActive)
+                publishMessage("Interruptor de emergencia " + if (active) "activado." else "desactivado.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo cambiar el interruptor de emergencia")
             }
         }
     }

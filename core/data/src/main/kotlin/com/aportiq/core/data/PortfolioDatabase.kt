@@ -961,7 +961,8 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
  */
 val PORTFOLIO_DATABASE_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11
+    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+    MIGRATION_11_12
 )
 
 @Database(
@@ -971,9 +972,10 @@ val PORTFOLIO_DATABASE_MIGRATIONS: Array<Migration> = arrayOf(
         ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class,
         PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class,
         PaperExecutionRecordEntity::class, ExecutionAuditEventEntity::class, BacktestExperimentEntity::class,
-        BacktestDatasetEntity::class, BacktestWalkForwardEvaluationEntity::class, RiskProfileEntity::class
+        BacktestDatasetEntity::class, BacktestWalkForwardEvaluationEntity::class, RiskProfileEntity::class,
+        KillSwitchChangeEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
@@ -983,6 +985,7 @@ abstract class PortfolioDatabase : RoomDatabase() {
     abstract fun backtestDatasetDao(): BacktestDatasetDao
     abstract fun backtestWalkForwardEvaluationDao(): BacktestWalkForwardEvaluationDao
     abstract fun riskProfileDao(): RiskProfileDao
+    abstract fun killSwitchDao(): KillSwitchDao
 
     companion object {
         @Volatile private var INSTANCE: PortfolioDatabase? = null

@@ -25,9 +25,13 @@ import androidx.compose.ui.unit.dp
 fun RiskProfileSection(
     form: RiskProfileFormInput?,
     summary: String,
-    onSave: (RiskProfileFormInput) -> Unit
+    onSave: (RiskProfileFormInput) -> Unit,
+    killSwitchActive: Boolean,
+    onKillSwitchChange: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Interruptor de emergencia", style = MaterialTheme.typography.titleMedium)
+        LabelledSwitch(killSwitchActive, onKillSwitchChange, "Activo: se rechaza toda propuesta paper", "Inactivo")
         Text("Perfil de riesgo de la cartera", style = MaterialTheme.typography.titleMedium)
         Text(summary, style = MaterialTheme.typography.bodySmall)
         if (form == null) return@Column
@@ -55,10 +59,9 @@ fun RiskProfileSection(
             draft = draft.copy(maxPriceDeviationBps = it)
         }
         RiskProfileField("Órdenes máximas por día", draft.maxOrdersPerDay) { draft = draft.copy(maxOrdersPerDay = it) }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(checked = draft.active, onCheckedChange = { draft = draft.copy(active = it) })
-            Text(if (draft.active) "Activo" else "Desactivado: se rechaza toda propuesta paper")
-        }
+        LabelledSwitch(
+            draft.active, { draft = draft.copy(active = it) }, "Activo", "Desactivado: se rechaza toda propuesta paper"
+        )
         Button(onClick = { onSave(draft) }) { Text("Guardar nueva versión del perfil") }
     }
 }
@@ -73,4 +76,12 @@ private fun RiskProfileField(label: String, value: String, onChange: (String) ->
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+@Composable
+private fun LabelledSwitch(checked: Boolean, onChange: (Boolean) -> Unit, onText: String, offText: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Switch(checked = checked, onCheckedChange = onChange)
+        Text(if (checked) onText else offText)
+    }
 }
