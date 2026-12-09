@@ -73,7 +73,8 @@ class ListingScopedMarketPriceObservationSyncTest {
             providerSymbol = "VOD.LSE",
             providerExchange = "LSE",
             timezone = "Europe/London",
-            calendarId = "XLON"
+            calendarId = "XLON",
+            mic = "XLON"
         )
         val now = java.time.Instant.parse("2026-12-06T10:00:00Z").toEpochMilli()
         val provider = EodhdMarketPriceProvider(
@@ -196,7 +197,8 @@ class ListingScopedMarketPriceObservationSyncTest {
         tradingCurrency = currency,
         providerId = "provider-a",
         providerSymbol = if (listingId == "xetra") "ABC.DE" else "ABC.US",
-        providerExchange = if (listingId == "xetra") "XETR" else "XNAS"
+        providerExchange = if (listingId == "xetra") "XETR" else "XNAS",
+        mic = if (listingId == "xetra") "XETR" else "XNAS"
     )
 
     private fun observation(

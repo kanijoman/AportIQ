@@ -62,7 +62,7 @@ Código en `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`, `app/src/m
 - `EodhdPaperQuoteProvider` (`core/data/src/main/kotlin/com/aportiq/core/data/EodhdPaperQuoteProvider.kt`) usa `/api/us-quote-delayed` ([documentación](https://eodhd.com/financial-apis/live-v2-for-us-stocks-extended-quotes-2025)).
 - Cobertura: solo listings `XNAS`/`XNYS` en USD con mapping EODHD `US` verificado; nada de Europa, metales, FX ni otros MIC.
 - Valida símbolo, MIC y moneda; bid/ask y tamaños positivos sin spread cruzado; timestamps no futuros, dentro de la antigüedad máxima y dentro de la sesión.
-- La sesión viene de `EodhdPaperSessionCalendar` (`core/data/src/main/kotlin/com/aportiq/core/data/EodhdPaperSessionCalendar.kt`), con festivos y cierres anticipados del proveedor más overrides oficiales del usuario; sin ventana autoritativa, falla. No deduce horarios del reloj del teléfono.
+- La sesión viene de `EodhdPaperSessionCalendar` (`core/data/src/main/kotlin/com/aportiq/core/data/EodhdPaperSessionCalendar.kt`), con festivos y cierres anticipados del proveedor más overrides oficiales del usuario (por MIC, los mismos que aplica la sincronización EOD); sin ventana autoritativa, falla. No deduce horarios del reloj del teléfono.
 - Datos retrasados e indicativos; la liquidez simulada se limita a los tamaños bid/ask.
 - `MutablePaperMarketDataSource` (`app/src/main/java/com/aportiq/app/MutablePaperMarketDataSource.kt`) guarda la cotización con su listing; cambiar de instrumento, listing o cartera invalida la anterior.
 

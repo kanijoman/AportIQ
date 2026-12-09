@@ -178,7 +178,7 @@ class EodhdMarketPriceWorker(
             marketPriceRepository = MarketPriceObservationRepository(marketDatabase.marketPriceObservationDao()),
             provider = com.aportiq.core.data.EodhdMarketPriceProvider(
                 apiToken = token,
-                sessionOverrideLookup = { exchange, date -> sessionOverrides.findLatest(exchange, date) }
+                sessionOverrideLookup = { mic, date -> sessionOverrides.findLatest(mic, date) }
             ),
             nowEpochMillis = nowEpochMillis
         ).sync(from, to)

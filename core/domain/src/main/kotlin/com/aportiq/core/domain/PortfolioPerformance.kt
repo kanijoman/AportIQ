@@ -316,21 +316,15 @@ object PortfolioPerformanceCalculator {
         projection.consolidated.positions.values
             .sortedWith(compareBy({ it.instrumentId }, { it.listingId ?: "" }))
             .forEach { position ->
-            val price = marketPrices.asSequence()
-                .filter {
-                    it.instrumentId == position.instrumentId &&
-                        it.listingId == position.listingId &&
-                        it.currency == position.currency &&
-                        it.observedAtEpochMillis <= valuationAtEpochMillis &&
-                        it.receivedAtEpochMillis <= valuationAtEpochMillis
-                }
-                .maxByOrNull { it.observedAtEpochMillis }
-                ?: throw LedgerException("Missing market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} at valuation time")
+            val held = marketPrices.asSequence().filter {
+                it.instrumentId == position.instrumentId &&
+                    it.listingId == position.listingId &&
+                    it.currency == position.currency
+            }
+            val price = MarketPriceSelection.latestRaw(held, valuationAtEpochMillis)
+                ?: throw LedgerException("Missing RAW market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} at valuation time")
             if (valuationAtEpochMillis - price.observedAtEpochMillis > maxDataAgeMillis) {
                 throw LedgerException("Market price for ${position.instrumentId} listing ${position.listingId ?: "legacy"} is stale")
-            }
-            if (price.basis != MarketPriceBasis.RAW) {
-                throw LedgerException("RAW market price required for held instrument ${position.instrumentId} listing ${position.listingId ?: "legacy"}")
             }
             usedPrices += price
             val marketValue = position.quantity.multiply(price.price)
@@ -418,8 +412,14 @@ object PortfolioPerformanceCalculator {
             require(it.price.signum() > 0) { "Market price must be positive" }
             require(it.source.isNotBlank()) { "Market price source is required" }
         }
-        val keys = observations.map { listOf(it.instrumentId, it.listingId, it.currency, it.observedAtEpochMillis) }
-        require(keys.size == keys.toSet().size) { "Duplicate market price observation at the same instrument/time" }
+        // Revisions and other bases of a session are legitimate; prices identical in every key are a conflict.
+        val keys = observations.map {
+            listOf(it.instrumentId, it.listingId, it.currency, it.observedAtEpochMillis, it.receivedAtEpochMillis)
+                .plus(it.basis)
+        }
+        require(keys.size == keys.toSet().size) {
+            "Conflicting market prices for the same instrument, session, revision and basis"
+        }
     }
 
     private fun validateFxObservations(observations: List<FxObservation>) {
@@ -464,6 +464,7 @@ enum class MarketSessionOverrideType { FULL_CLOSURE, EARLY_CLOSE, SUSPENSION }
 
 data class MarketSessionOverride(
     val id: String,
+    /** ISO 10383 MIC of the market (e.g. XNYS): the only key, in the EOD and paper paths alike. */
     val exchangeCode: String,
     val sessionDate: java.time.LocalDate,
     val type: MarketSessionOverrideType,
@@ -476,7 +477,7 @@ data class MarketSessionOverride(
 ) {
     init {
         require(id.isNotBlank()) { "Market session override ID is required" }
-        require(exchangeCode.matches(Regex("[A-Z0-9]{2,8}"))) { "Invalid exchange code" }
+        require(exchangeCode.matches(Regex("[A-Z0-9]{4}"))) { "Market session override must name the market MIC" }
         require(operatorBulletinUrl.startsWith("https://")) {
             "An official HTTPS market-operator bulletin is required"
         }
@@ -526,18 +527,16 @@ object PortfolioMarketValuationCalculator {
         require(maxAgeMillis >= 0L) { "Maximum market price age cannot be negative" }
 
         val eligible = observations.filter { observation ->
-            observation.basis == MarketPriceBasis.RAW &&
-                observation.listingId != null &&
+            observation.listingId != null &&
                 observation.instrumentId.isNotBlank() &&
                 observation.currency.matches(Regex("[A-Z]{3}")) &&
                 observation.price.signum() > 0 &&
-                observation.observedAtEpochMillis in (asOfEpochMillis - maxAgeMillis).coerceAtLeast(0L)..asOfEpochMillis &&
-                observation.receivedAtEpochMillis in observation.observedAtEpochMillis..asOfEpochMillis
+                observation.observedAtEpochMillis >= (asOfEpochMillis - maxAgeMillis).coerceAtLeast(0L) &&
+                observation.receivedAtEpochMillis >= observation.observedAtEpochMillis
         }.groupBy { Triple(it.instrumentId, it.listingId, it.currency) }
-            .mapValues { (_, revisions) ->
-                revisions.maxWith(compareBy<MarketPriceObservation> { it.observedAtEpochMillis }
-                    .thenBy { it.receivedAtEpochMillis })
-            }
+            .mapNotNull { (key, prices) ->
+                MarketPriceSelection.latestRaw(prices.asSequence(), asOfEpochMillis)?.let { key to it }
+            }.toMap()
 
         val cashByCurrency = snapshot.cashByCurrency.toMutableMap()
         val marketValueByCurrency = mutableMapOf<String, BigDecimal>()

@@ -112,12 +112,17 @@ object BacktestRiskMetricsCalculator {
         var peakIndex = 0
         var maxDrawdown = BigDecimal.ZERO
         var maxDrawdownDuration = 0
+        var belowPeak = false
+        // Duration runs from the peak to the recovery point (or to the last point if still under water);
+        // a new peak without a fall in between is not a drawdown.
         equityCurve.forEachIndexed { index, point ->
             if (point.equityBase >= peak) {
-                maxDrawdownDuration = maxOf(maxDrawdownDuration, index - peakIndex)
+                if (belowPeak) maxDrawdownDuration = maxOf(maxDrawdownDuration, index - peakIndex)
+                belowPeak = false
                 peak = point.equityBase
                 peakIndex = index
             } else {
+                belowPeak = true
                 val drawdown = point.equityBase.divide(peak, mc).subtract(BigDecimal.ONE, mc)
                 if (drawdown < maxDrawdown) maxDrawdown = drawdown
                 maxDrawdownDuration = maxOf(maxDrawdownDuration, index - peakIndex)

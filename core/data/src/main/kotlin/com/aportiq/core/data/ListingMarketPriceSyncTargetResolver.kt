@@ -15,7 +15,9 @@ data class MarketPriceSyncTarget(
     val providerSymbol: String,
     val providerExchange: String?,
     val timezone: String = "UTC",
-    val calendarId: String = "UTC"
+    val calendarId: String = "UTC",
+    /** ISO 10383 market identifier: the key of market session overrides in every path (#204). */
+    val mic: String
 )
 
 /**
@@ -58,21 +60,22 @@ object ListingMarketPriceSyncTargetResolver {
                     "Ambiguous verified provider mappings for listing ${listing.id} and provider $providerId"
                 }
 
-                eligibleMappings.singleOrNull()?.let { mapping ->
-                    MarketPriceSyncTarget(
-                        listingId = listing.id,
-                        instrumentId = listing.instrumentId,
-                        tradingCurrency = listing.tradingCurrency,
-                        providerId = mapping.providerId,
-                        providerSymbol = mapping.providerSymbol,
-                        providerExchange = mapping.providerExchange,
-                        timezone = listing.timezone,
-                        calendarId = listing.calendarId
-                    )
-                }
+                eligibleMappings.singleOrNull()?.let { mapping -> syncTarget(listing, mapping) }
             }
             .toList()
     }
+
+    private fun syncTarget(listing: Listing, mapping: ProviderInstrumentMapping) = MarketPriceSyncTarget(
+        listingId = listing.id,
+        instrumentId = listing.instrumentId,
+        tradingCurrency = listing.tradingCurrency,
+        providerId = mapping.providerId,
+        providerSymbol = mapping.providerSymbol,
+        providerExchange = mapping.providerExchange,
+        timezone = listing.timezone,
+        calendarId = listing.calendarId,
+        mic = listing.mic
+    )
 
     private fun ListingEntity.toDomainListing() = Listing(
         id = id,

@@ -101,12 +101,13 @@ class EodhdMarketPriceProvider(
             }
 
             bars.forEach { bar ->
-                val override = sessionOverrideLookup(exchangeCode, bar.sessionDate)
+                // Overrides are keyed by MIC in every path (paper uses the same key), never by the EODHD code.
+                val override = sessionOverrideLookup(target.mic, bar.sessionDate)
                 if (override != null &&
-                    (override.exchangeCode != exchangeCode || override.sessionDate != bar.sessionDate)
+                    (override.exchangeCode != target.mic || override.sessionDate != bar.sessionDate)
                 ) {
                     throw MarketPriceProviderException(
-                        "Market session override does not match exchange $exchangeCode and session ${bar.sessionDate}",
+                        "Market session override does not match market ${target.mic} and session ${bar.sessionDate}",
                         retryable = false
                     )
                 }
@@ -161,7 +162,7 @@ class EodhdMarketPriceProvider(
             throw MarketPriceProviderException(
                 "EODHD $operation request failed",
                 retryable = true,
-                cause = failure
+                cause = SecretRedaction.sanitizedCause(failure)
             )
         }
 

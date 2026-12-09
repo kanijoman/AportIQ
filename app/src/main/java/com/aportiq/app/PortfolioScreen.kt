@@ -390,8 +390,8 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                             Text("Registra el boletín oficial del operador cuando una decisión extraordinaria altere la sesión. El decreto es evidencia complementaria.")
                             OutlinedTextField(
                                 value = overrideExchange,
-                                onValueChange = { overrideExchange = it.uppercase() },
-                                label = { Text("Exchange EODHD") },
+                                onValueChange = { overrideExchange = it.uppercase().take(4) },
+                                label = { Text("MIC del mercado (p. ej. XNYS)") },
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
@@ -452,7 +452,7 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                                     overrideBulletinUrl = ""
                                     overrideDecreeUrl = ""
                                 },
-                                enabled = overrideExchange.isNotBlank() &&
+                                enabled = overrideExchange.matches(Regex("[A-Z0-9]{4}")) &&
                                     overrideSessionDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) &&
                                     overrideAnnouncedAt.endsWith("Z") &&
                                     overrideBulletinUrl.startsWith("https://") &&

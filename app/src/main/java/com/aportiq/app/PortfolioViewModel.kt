@@ -744,9 +744,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val provider = EodhdMarketPriceProvider(
                     apiToken = token,
-                    sessionOverrideLookup = { exchange, date ->
-                        sessionOverrideRepository.findLatest(exchange, date)
-                    }
+                    sessionOverrideLookup = { mic, date -> sessionOverrideRepository.findLatest(mic, date) }
                 )
                 val now = System.currentTimeMillis()
                 val result = EodhdMarketPriceSyncUseCase(
@@ -993,21 +991,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             asOfEpochMillis = valuationAt,
             maxAgeMillis = 7L * 24L * 60L * 60L * 1_000L
         )
-        val valuationLines = marketValuation.byCurrency.values.joinToString("\\n") { value ->
-            "${value.currency}: efectivo ${value.cash.toPlainString()} + posiciones ${value.positionsMarketValue.toPlainString()} = ${value.totalEquity.toPlainString()}"
-        }
-        val missingPrices = marketValuation.missingPriceListingIds
-            .joinToString(", ")
-            .takeIf { it.isNotBlank() }
-        val marketValuationSummary = buildString {
-            append("Valoración por divisa (RAW EODHD, máximo 7 días; sin conversión FX):")
-            append("\\n")
-            append(valuationLines.ifBlank { "Sin efectivo ni precios de mercado disponibles." })
-            if (missingPrices != null) {
-                append("\\nSin precio reciente o listing: ")
-                append(missingPrices)
-            }
-        }
+        val marketValuationSummary = PortfolioSummaryText.marketValuation(marketValuation)
         val riskReportSummary = buildRiskReportSummary(portfolioId, valuationAt)
         val cash = snapshot.cashByCurrency.entries.joinToString { "${it.key}: ${it.value.toPlainString()}" }.ifBlank { "0" }
         val positions = snapshot.positions.values.joinToString { position ->
@@ -1109,9 +1093,9 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 val collection = PortfolioPeriodicReportCollectionCalculator.calculate(inputs)
                 val csv = PortfolioPeriodicReportCsvExporter.export(collection)
-                val summaries = collection.reports.joinToString("\\n\\n") { formatPeriodicReportSummary(it) }
+                val summaries = collection.reports.map { formatPeriodicReportSummary(it) }
                 mutableScreenState.value = mutableScreenState.value.copy(
-                    periodicReportSummary = "Informe global · ${collection.reports.size} carteras · periodo común UTC\n\n${summaries}",
+                    periodicReportSummary = PortfolioSummaryText.periodicCollection(summaries),
                     periodicReportCsv = csv
                 )
             } catch (cancelled: CancellationException) {
@@ -1182,7 +1166,9 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             )
         }
         val risk = if (complete.size >= 3) {
-            runCatching { calculateRiskReport(portfolio.id, System.currentTimeMillis(), history) }.getOrNull()
+            runCatchingCancellable {
+                calculateRiskReport(portfolio.id, System.currentTimeMillis(), history)
+            }.getOrNull()
         } else null
         val events = ledgerRows.map { row ->
             LedgerEvent(
@@ -1344,6 +1330,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     concentration.assetClassHhi.setScale(4, java.math.RoundingMode.HALF_UP) + " / " +
                     concentration.quoteCurrencyHhi.setScale(4, java.math.RoundingMode.HALF_UP))
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (failure: Exception) {
             "Informe no disponible: histórico incompleto, irregular o no verificable. " +
                 (failure.message ?: "Revisa precios, FX y clasificaciones.")

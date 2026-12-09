@@ -50,7 +50,7 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 |---|---|---|---|
 | Ledger y contabilidad | `Accounting.kt` (`LedgerEvent`, `LedgerProjector`, `Position`) | `PortfolioDatabase.kt` (entidades, `PortfolioDao`, migraciones), `PortfolioRepository.kt`, `LedgerTransferPairValidator.kt`, `PortfolioDataMappers.kt` | `PortfolioOperationUseCase.kt` |
 | Instrumentos, listings, clasificación | `InstrumentReference.kt`, `AssetClassExposure.kt`, `VerifiedAssetClassificationValidation.kt` | `PortfolioDatabase.kt`, `PortfolioDataMappers.kt` | — |
-| Precios de mercado | `PortfolioPerformance.kt` (`MarketPriceObservation`, `MarketSessionOverride`) | `MarketPriceObservationStore.kt`, `MarketPriceObservationSync.kt`, `ListingMarketPriceSyncTargetResolver.kt`, `EodhdMarketPriceProvider.kt`, `EodhdMarketPriceSyncUseCase.kt`, `UrlConnectionTextHttpClient.kt` | `EodhdMarketPriceWorker.kt`, `EodhdCredentialStore.kt` |
+| Precios de mercado | `PortfolioPerformance.kt` (`MarketPriceObservation`, `MarketSessionOverride`), `MarketPriceSelection.kt` | `MarketPriceObservationStore.kt`, `MarketPriceObservationSync.kt`, `ListingMarketPriceSyncTargetResolver.kt`, `EodhdMarketPriceProvider.kt`, `EodhdMarketPriceSyncUseCase.kt`, `UrlConnectionTextHttpClient.kt`, `SecretRedaction.kt` | `EodhdMarketPriceWorker.kt`, `EodhdCredentialStore.kt` |
 | FX | `PortfolioPerformance.kt` (`FxObservation`, `FxRateSelectionPolicy`) | `EcbFxProvider.kt` (incluye `EcbFxSync`), `DailyFxRateProvider.kt` (Frankfurter y fallback), `FxObservationStore.kt` | `EcbFxWork.kt` |
 | Valoración y snapshots | `PortfolioPerformance.kt`, `PortfolioValuationSnapshot.kt` | `PortfolioPerformanceSnapshotCodec.kt`, `PortfolioValuationSnapshotProvenance.kt` | `PortfolioRiskSnapshotCapture.kt`, `PortfolioRiskSnapshotWork.kt` |
 | Riesgo | `RiskProfile.kt`, `RiskProfileResolver.kt`, `PreTradeRiskEvaluator.kt`, `PortfolioRiskMetrics.kt`, `PortfolioRiskReportBuilder.kt` | — | informe de riesgo en `PortfolioViewModel.kt` |
@@ -58,7 +58,7 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 | Backtesting | `BacktestExecutionEngine.kt`, `BacktestDatasetIntegrity.kt`, `BacktestWalkForwardPlanner.kt`, `BacktestWalkForwardEvaluator.kt`, `BacktestRiskMetrics.kt`, `BacktestEquityCurveSampler.kt` | `BacktestExperimentRunner.kt`, `BacktestExperimentDao.kt`, `BacktestDatasetDao.kt`, `BacktestExperimentPayloadCodec.kt`, `BacktestWalkForwardEvaluationDao.kt`, `BacktestWalkForwardEvaluationPayloadCodec.kt`, `BacktestWalkForwardEvaluationStore.kt` | — |
 | Informes | `PortfolioReturns.kt`, `PortfolioPeriodicReport.kt`, `BenchmarkReporting.kt`, `BenchmarkSelectionPolicy.kt` | — | exportación CSV en `PortfolioViewModel.kt` |
 | Contrato de estrategia | `StrategySignal.kt` | — | — |
-| UI y arranque | — | — | `MainActivity.kt`, `PortfolioScreen.kt`, `PortfolioViewModel.kt`, `AportIqApplication.kt` |
+| UI y arranque | — | — | `MainActivity.kt`, `PortfolioScreen.kt`, `PortfolioViewModel.kt`, `PortfolioSummaryText.kt` (textos de resumen y `runCatchingCancellable`), `AportIqApplication.kt` |
 
 - Existen solo en dominio/datos y pruebas, sin UI ni flujo productivo: evaluador preoperación y perfiles de riesgo (el gate no está conectado a paper, #201), contrato de señales, backtesting y walk-forward, selección y comparación de benchmarks.
 
@@ -112,12 +112,12 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 - **ProviderInstrumentMapping** (`provider_instrument_mappings`): símbolo y exchange del proveedor por listing, con estado, vigencia y método de verificación. Como máximo un mapping verificado y vigente por listing y proveedor; la ambigüedad falla cerrado.
 - **MarketPriceObservation**: listing, moneda, precio, `basis` (`UNKNOWN` nunca se persiste), `source`, `observedAt` (cierre efectivo de la sesión) y `receivedAt`. Hoy solo se persiste el cierre `RAW`, no OHLCV.
 - **FxObservation**: par, tasa (unidades de moneda cotizada por unidad de base), `rateType` (`REFERENCE`, `MID`, `BID`, `ASK`, `EXECUTION`), `source`, `observedAt`, `receivedAt`.
-- **MarketSessionOverride**: cierre total, cierre anticipado o suspensión por mercado y fecha, con enlace al boletín del operador; prevalece sobre el calendario del proveedor.
+- **MarketSessionOverride**: cierre total, cierre anticipado o suspensión por mercado y fecha, con enlace al boletín del operador; prevalece sobre el calendario del proveedor. La clave del mercado es siempre su MIC (4 caracteres, p. ej. `XNYS`), igual en el camino EOD y en el paper; el listing aporta el MIC al target de sincronización.
 - Acciones corporativas: solo modeladas en datasets de backtesting; el ledger aún no registra dividendos ni splits (#261).
 
 ## Límites conocidos
 
-- `PortfolioViewModel.kt` (1360 líneas), `PortfolioDatabase.kt` (960) y `PortfolioScreen.kt` concentran demasiadas responsabilidades, con reglas de negocio dentro de DAO (#234, #235, #238).
+- `PortfolioViewModel.kt` (1348 líneas), `PortfolioDatabase.kt` (989) y `PortfolioScreen.kt` concentran demasiadas responsabilidades, con reglas de negocio dentro de DAO (#234, #235, #238).
 - UI y repositorios aún intercambian entidades Room en lugar de tipos de dominio (#240).
 - Esquemas Room v4–v8 de `PortfolioDatabase` sin exportar (#229).
 - Paper y real no tienen un modo de cuenta explícito que los aísle en datos e informes (#202).
