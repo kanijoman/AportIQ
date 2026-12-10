@@ -80,11 +80,59 @@ class BacktestExecutionEngineTest {
         )
         val result = BacktestExecutionEngine.run(limitedDataset, noCostRequest)
         assertEquals(listOf(d("0.75"), d("0.25")), result.fills.map { it.quantity })
-        assertEquals(listOf("intent-b"), result.unfilledIntentIds)
+        assertEquals(listOf("intent-b"), result.partialIntentIds)
+        assertEquals(emptyList<String>(), result.unfilledIntentIds)
     }
 
     @Test
     fun producesTheSameResultForTheSameFrozenDatasetAndRunRequest() {
         assertEquals(BacktestExecutionEngine.run(dataset, request), BacktestExecutionEngine.run(dataset, request))
+    }
+
+    private val noCosts = BacktestCostModel(d("0"), d("0"), d("0"), d("0"))
+
+    @Test
+    fun aSellLargerThanThePositionIsRejectedWithoutAbortingOrConsumingLiquidityRegression() {
+        val oneUnitBar = dataset.copy(bars = listOf(dataset.bars.single().copy(availableQuantity = d("1"))))
+        val sell = request.intents.single().copy(intentId = "a-sell", side = BacktestSide.SELL, quantity = d("1"))
+        val buy = request.intents.single().copy(intentId = "b-buy", quantity = d("1"))
+
+        val result = BacktestExecutionEngine.run(oneUnitBar, request.copy(costs = noCosts, intents = listOf(sell, buy)))
+
+        assertEquals(
+            listOf(BacktestRejectedIntent("a-sell", BacktestRejectionReason.INSUFFICIENT_POSITION)),
+            result.rejectedIntents
+        )
+        assertEquals(listOf("b-buy"), result.fills.map { it.intentId })
+        assertEquals(emptyList<String>(), result.partialIntentIds)
+        assertEquals(emptyList<String>(), result.unfilledIntentIds)
+    }
+
+    @Test
+    fun aBuyWithoutEnoughCashIsRejectedInsteadOfAbortingTheRunRegression() {
+        val tooBig = request.intents.single().copy(intentId = "big", quantity = d("100"))
+        val small = request.intents.single().copy(intentId = "small", quantity = d("1"))
+
+        val result = BacktestExecutionEngine.run(dataset, request.copy(intents = listOf(tooBig, small)))
+
+        assertEquals(
+            listOf(BacktestRejectedIntent("big", BacktestRejectionReason.INSUFFICIENT_CASH)),
+            result.rejectedIntents
+        )
+        assertEquals(listOf("small"), result.fills.map { it.intentId })
+    }
+
+    @Test
+    fun equityCurvePointsWithoutAFreshValuationAreMarkedAsGapsRegression() {
+        val other = BacktestPriceBar("instrument-2", "listing-2", "USD", 2_600L, 2_600L, d("50"), d("1000"))
+        val later = dataset.bars.single().copy(openAtEpochMillis = 2_900L, availableAtEpochMillis = 2_900L)
+        val withGap = dataset.copy(bars = dataset.bars + other + later)
+
+        val result = BacktestExecutionEngine.run(
+            withGap, request.copy(endAtEpochMillis = 3_000L, maxValuationPriceAgeMillis = 500L)
+        )
+
+        assertEquals(listOf(2_600L), result.equityCurveGapAtEpochMillis)
+        assertEquals(false, result.equityCurve.any { it.timestampEpochMillis == 2_600L })
     }
 }

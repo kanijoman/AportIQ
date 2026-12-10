@@ -115,9 +115,12 @@ class BacktestCorporateActionsTest {
             intent("opening-buy", BacktestSide.BUY, "1", 1_500L),
             intent("premature-reinvestment", BacktestSide.BUY, "1", 2_500L)
         )).copy(initialCash = d("154"))
-        assertThrows(IllegalArgumentException::class.java) {
-            BacktestExecutionEngine.run(dataset, underfunded)
-        }
+        val result = BacktestExecutionEngine.run(dataset, underfunded)
+        assertEquals(
+            listOf(BacktestRejectedIntent("premature-reinvestment", BacktestRejectionReason.INSUFFICIENT_CASH)),
+            result.rejectedIntents
+        )
+        assertEquals(listOf("opening-buy"), result.fills.map { it.intentId })
     }
 
     @Test

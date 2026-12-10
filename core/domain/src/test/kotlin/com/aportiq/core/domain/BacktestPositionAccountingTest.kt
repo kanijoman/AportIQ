@@ -29,7 +29,7 @@ class BacktestPositionAccountingTest {
     )
 
     @Test
-    fun rejectsSellOrdersThatExceedThePositionAvailableAtExecutionTime() {
+    fun rejectsSellOrdersThatExceedThePositionAvailableAtExecutionTimeWithoutAbortingTheRun() {
         val request = request(listOf(
             intent("buy", BacktestSide.BUY, "1", 1_500L),
             intent("oversell", BacktestSide.SELL, "2", 2_500L)
@@ -39,9 +39,12 @@ class BacktestPositionAccountingTest {
                 if (index == 1) bar.copy(availableQuantity = d("0.5")) else bar
             }
         )
-        assertThrows(IllegalArgumentException::class.java) {
-            BacktestExecutionEngine.run(constrainedLiquidity, request)
-        }
+        val result = BacktestExecutionEngine.run(constrainedLiquidity, request)
+        assertEquals(
+            listOf(BacktestRejectedIntent("oversell", BacktestRejectionReason.INSUFFICIENT_POSITION)),
+            result.rejectedIntents
+        )
+        assertEquals(listOf("buy"), result.fills.map { it.intentId })
     }
 
     @Test

@@ -76,6 +76,11 @@ object BacktestExperimentPayloadCodec {
             )))
         }
         result.unfilledIntentIds.sorted().forEach { append(record("unfilled", listOf(it))) }
+        result.partialIntentIds.sorted().forEach { append(record("partial", listOf(it))) }
+        result.rejectedIntents.sortedBy { it.intentId }.forEach {
+            append(record("rejected", listOf(it.intentId, it.reason.name)))
+        }
+        result.equityCurveGapAtEpochMillis.sorted().forEach { append(record("curve-gap", listOf(it.toString()))) }
         result.corporateActionEffects.sortedWith(compareBy({ it.effectiveAtEpochMillis }, { it.actionId }))
             .forEach { effect ->
                 append(record("corporate-action", listOf(
