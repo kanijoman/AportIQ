@@ -1,0 +1,18 @@
+# GitHub Pages publica solo la política de privacidad (docs/privacidad); el resto de docs son internos.
+title: AportIQ
+theme: jekyll-theme-minimal
+exclude:
+  - ARCHITECTURE.md
+  - BACKTESTING.md
+  - BROKERS.md
+  - DATA_SOURCES.md
+  - DECISIONS.md
+  - EXECUTION.md
+  - OPERATIONS.md
+  - PORTFOLIOS.md
+  - REPORTING.md
+  - RISK.md
+  - ROADMAP.md
+  - STRATEGY.md
+  - TESTING.md
+  - evaluaciones
