@@ -255,4 +255,44 @@ class PaperTradingRepositoryTest {
         assertEquals("REJECTED", events.last().outcome.name)
     }
 
+    /** The audit store goes down: any audit insert aborts, as a failing writer would. */
+    private fun breakTheAuditStore() = db.openHelper.writableDatabase.execSQL(
+        "CREATE TRIGGER audit_down BEFORE INSERT ON execution_audit_events " +
+            "BEGIN SELECT RAISE(ABORT, 'audit down'); END"
+    )
+
+    /** #214: the business row used to be committed before the audit append, so a failing append left it unaudited. */
+    @Test fun aProposalIsNotPersistedWhenItsAuditAppendFailsRegression() = runBlocking {
+        breakTheAuditStore()
+
+        assertThrows(Exception::class.java) { runBlocking { proposalWithoutDecision() } }
+
+        assertEquals(emptyList<PaperOrderProposalEntity>(), paper.proposalsForPortfolio(portfolioId))
+    }
+
+    @Test fun aRejectionIsNotPersistedWhenItsAuditAppendFailsRegression() = runBlocking {
+        proposalWithoutDecision()
+        breakTheAuditStore()
+
+        assertThrows(Exception::class.java) {
+            runBlocking { paper.rejectProposal("proposal-1", "operator-1", now + 1, "no") }
+        }
+
+        assertEquals("PENDING", db.portfolioDao().getPaperProposal("proposal-1")?.status)
+    }
+
+    @Test fun aFillIsNotPersistedWhenItsAuditAppendFailsRegression() = runBlocking {
+        proposal()
+        paper.approveProposal("proposal-1", "operator-1", now + 1)
+        paper.persistApprovedOrder("proposal-1", order(), "order-v1", now + 2)
+        breakTheAuditStore()
+
+        assertThrows(Exception::class.java) { runBlocking { paper.recordExecution("paper-order-1", fill()) } }
+
+        assertEquals(emptyList<PaperExecutionRecordEntity>(), paper.executionsForOrder("paper-order-1"))
+        assertEquals(
+            listOf("fund-paper"),
+            PortfolioRepository(db.portfolioDao()).ledgerEventsWithPaper(portfolioId).map { it.id }
+        )
+    }
 }

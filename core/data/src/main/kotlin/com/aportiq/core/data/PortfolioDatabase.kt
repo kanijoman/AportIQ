@@ -372,6 +372,14 @@ interface PortfolioDao {
         return true
     }
 
+    /** #214: the sequence is read and used in the same transaction, so a concurrent writer cannot reuse it. */
+    @Transaction
+    suspend fun appendNextExecutionAuditEvent(event: ExecutionAuditEventEntity): ExecutionAuditEventEntity {
+        val sequenced = event.copy(sequenceNumber = (latestExecutionAuditSequence(event.portfolioId) ?: 0L) + 1L)
+        appendExecutionAuditEvent(sequenced)
+        return sequenced
+    }
+
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun savePaperTradingState(state: PaperTradingStateEntity)

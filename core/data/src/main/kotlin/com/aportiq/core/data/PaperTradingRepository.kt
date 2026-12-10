@@ -73,15 +73,18 @@ class PaperTradingRepository(
             instrumentId = instrumentId, listingId = listingId, requestPayload = requestPayload,
             status = "PENDING", createdAtEpochMillis = nowEpochMillis
         )
-        dao.insertPaperProposal(proposal)
-        recordAudit(
-            portfolioId = portfolioId,
-            accountId = accountId,
-            proposalId = proposalId,
-            eventType = ExecutionAuditEventType.PROPOSAL_CREATED,
-            outcome = ExecutionAuditOutcome.INFO,
-            occurredAtEpochMillis = nowEpochMillis
-        )
+        // The proposal and its audit record commit together (#214).
+        transactions.inTransaction {
+            dao.insertPaperProposal(proposal)
+            recordAudit(
+                portfolioId = portfolioId,
+                accountId = accountId,
+                proposalId = proposalId,
+                eventType = ExecutionAuditEventType.PROPOSAL_CREATED,
+                outcome = ExecutionAuditOutcome.INFO,
+                occurredAtEpochMillis = nowEpochMillis
+            )
+        }
         return proposal
     }
 
@@ -129,20 +132,25 @@ class PaperTradingRepository(
         require(approver.isNotBlank() && note.isNotBlank() && nowEpochMillis >= 0L) {
             "A named approver, reason and valid timestamp are required"
         }
-        require(dao.decidePaperProposal(proposalId, "REJECTED", nowEpochMillis, approver.trim(), note.trim()) == 1) {
-            "Proposal does not exist or has already been decided"
+        return transactions.inTransaction {
+            val decidedRows = dao.decidePaperProposal(
+                proposalId, "REJECTED", nowEpochMillis, approver.trim(), note.trim()
+            )
+            require(decidedRows == 1) {
+                "Proposal does not exist or has already been decided"
+            }
+            val decided = requireNotNull(dao.getPaperProposal(proposalId))
+            recordAudit(
+                portfolioId = decided.portfolioId,
+                accountId = decided.brokerAccountId,
+                proposalId = decided.id,
+                eventType = ExecutionAuditEventType.PROPOSAL_REJECTED,
+                outcome = ExecutionAuditOutcome.REJECTED,
+                occurredAtEpochMillis = nowEpochMillis,
+                reasonCodes = listOf("HUMAN_REJECTION")
+            )
+            decided
         }
-        val decided = requireNotNull(dao.getPaperProposal(proposalId))
-        recordAudit(
-            portfolioId = decided.portfolioId,
-            accountId = decided.brokerAccountId,
-            proposalId = decided.id,
-            eventType = ExecutionAuditEventType.PROPOSAL_REJECTED,
-            outcome = ExecutionAuditOutcome.REJECTED,
-            occurredAtEpochMillis = nowEpochMillis,
-            reasonCodes = listOf("HUMAN_REJECTION")
-        )
-        return decided
     }
 
     suspend fun persistApprovedOrder(
@@ -310,20 +318,23 @@ class PaperTradingRepository(
             currency = execution.currency, executedAtEpochMillis = execution.executedAtEpochMillis,
             ledgerEventId = ledger.id
         )
-        val appended = dao.appendPaperExecutionAndLedger(record, ledger)
-        if (appended) {
-            recordAudit(
-                portfolioId = order.portfolioId,
-                accountId = order.brokerAccountId,
-                proposalId = proposal.id,
-                orderId = orderId,
-                executionId = execution.executionId,
-                eventType = ExecutionAuditEventType.FILL_RECORDED,
-                outcome = ExecutionAuditOutcome.SUCCEEDED,
-                occurredAtEpochMillis = execution.executedAtEpochMillis
-            )
+        // The fill, its ledger event and its audit record commit together (#214).
+        return transactions.inTransaction {
+            val appended = dao.appendPaperExecutionAndLedger(record, ledger)
+            if (appended) {
+                recordAudit(
+                    portfolioId = order.portfolioId,
+                    accountId = order.brokerAccountId,
+                    proposalId = proposal.id,
+                    orderId = orderId,
+                    executionId = execution.executionId,
+                    eventType = ExecutionAuditEventType.FILL_RECORDED,
+                    outcome = ExecutionAuditOutcome.SUCCEEDED,
+                    occurredAtEpochMillis = execution.executedAtEpochMillis
+                )
+            }
+            appended
         }
-        return appended
     }
 
     /** Persists the latest broker order state and imports all its executions exactly once. */
