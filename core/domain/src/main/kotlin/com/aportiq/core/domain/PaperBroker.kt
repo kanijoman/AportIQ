@@ -527,8 +527,8 @@ class PaperBroker(
         if (fillQuantity.signum() <= 0) return order
 
         val price = executionPrice(order, quote)
-        val notional = fillQuantity.multiply(price)
-        val fee = feeFor(notional)
+        val notional = CurrencyScale.round(fillQuantity.multiply(price), order.currency)
+        val fee = CurrencyScale.round(feeFor(notional), order.currency)
         if (order.side == BrokerOrderSide.BUY &&
             notional.add(fee).add(reservedBuyCash(order.accountId, excludingOrderId = order.brokerOrderId)) > account.cash
         ) return order

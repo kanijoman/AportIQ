@@ -112,11 +112,23 @@ class PaperBrokerTest {
         assertEquals(0, accepted.order.filledQuantity.compareTo(d("2")))
         val execution = paper.listExecutions("paper-1").single()
         assertEquals(0, execution.price.compareTo(d("100.100")))
-        assertEquals(0, execution.fee.compareTo(d("0.700200")))
+        assertEquals(0, execution.fee.compareTo(d("0.70")))
         val snapshot = paper.getAccountSnapshot("paper-1")
-        assertEquals(0, snapshot.balances.single().cash.compareTo(d("9799.099800")))
+        assertEquals(0, snapshot.balances.single().cash.compareTo(d("9799.10")))
         assertEquals(0, snapshot.positions.single().quantity.compareTo(d("2")))
-        assertEquals(0, snapshot.positions.single().averageEntryPrice.compareTo(d("100.4501")))
+        assertEquals(0, snapshot.positions.single().averageEntryPrice.compareTo(d("100.45")))
+    }
+
+    @Test
+    fun cashAndFeesAreRoundedToTheCurrencyMinorUnitRegression() = runBlocking {
+        val (paper) = broker(quote(bid = "32", ask = "33.333"))
+        paper.submitOrder(order(quantity = "3"))
+
+        val execution = paper.listExecutions("paper-1").single()
+        // Price 33.333 * 1.001 = 33.366333 (price keeps full precision); notional 100.098999 -> 100.10.
+        assertEquals(0, execution.price.compareTo(d("33.366333")))
+        assertEquals(d("0.60"), execution.fee)
+        assertEquals(d("9899.30"), paper.getAccountSnapshot("paper-1").balances.single().cash)
     }
 
     @Test
@@ -327,9 +339,9 @@ class PaperBrokerTest {
         assertEquals(BrokerOrderStatus.FILLED, accepted.order.status)
         val execution = paper.listExecutions("paper-1").single()
         assertEquals(0, execution.price.compareTo(d("98.901")))
-        assertEquals(0, execution.fee.compareTo(d("0.697802")))
+        assertEquals(0, execution.fee.compareTo(d("0.70")))
         assertEquals(0, paper.getAccountSnapshot("paper-1").balances.single().cash
-            .compareTo(d("10197.104198")))
+            .compareTo(d("10197.10")))
         assertTrue(paper.getAccountSnapshot("paper-1").positions.isEmpty())
     }
 
