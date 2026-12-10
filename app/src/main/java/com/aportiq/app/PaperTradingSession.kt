@@ -32,7 +32,8 @@ class PaperTradingSession(
             proposalId = proposalId,
             broker = broker,
             request = request,
-            encodeRequest = PaperBrokerStateCodec::encodeRequestPayload
+            encodeRequest = PaperBrokerStateCodec::encodeRequestPayload,
+            nowEpochMillis = nowEpochMillis()
         )
         if (submission is BrokerOrderSubmission.Accepted) {
             // Snapshot first. If the process stops before Room order/ledger

@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PaperTradingRepository
+import com.aportiq.core.data.transactionRunner
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioRepository
 import com.aportiq.core.data.PreTradeDecisionRepository
@@ -18,6 +19,7 @@ import com.aportiq.core.domain.BrokerTimeInForce
 import com.aportiq.core.domain.PaperBroker
 import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.domain.PaperMarketQuote
+import com.aportiq.core.domain.AportIqRiskPolicy
 import com.aportiq.core.domain.PreTradeDecisionRecord
 import com.aportiq.core.domain.PreTradeDecisionStatus
 import com.aportiq.core.domain.ProposalOrigin
@@ -27,6 +29,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -90,7 +93,9 @@ class PaperTradingRuntimeIntegrationTest {
                 accountAttribution = "ACCOUNT"
             )
         )
-        paperRepository = PaperTradingRepository(database.portfolioDao(), database.preTradeDecisionDao())
+        paperRepository = PaperTradingRepository(
+            database.portfolioDao(), database.preTradeDecisionDao(), database.transactionRunner()
+        )
         marketData = MutablePaperMarketDataSource().apply {
             update(listingId, quote())
         }
@@ -115,13 +120,13 @@ class PaperTradingRuntimeIntegrationTest {
         sessionClosesAtEpochMillis = 10_000L
     )
 
-    private fun runtime() = PaperTradingRuntime(
+    private fun runtime(clock: () -> Long = { now }) = PaperTradingRuntime(
         portfolioRepository = portfolioRepository,
         paperTradingRepository = paperRepository,
         persistence = persistence,
         marketDataSource = marketData,
         policy = policy,
-        nowEpochMillis = { now }
+        nowEpochMillis = clock
     )
 
     private suspend fun approvedMarketProposal(
@@ -164,6 +169,24 @@ class PaperTradingRuntimeIntegrationTest {
             note = "integration test approval"
         )
         return proposal.id to request
+    }
+
+    /**
+     * Regression (CodeRabbit on #295): an approved proposal could reach the broker long after its pre-trade decision
+     * expired (a retry, or an approval from before #294). A new submission needs a decision that still authorizes it.
+     */
+    @Test
+    fun anApprovedProposalWhoseDecisionExpiredIsNotSubmittedRegression() = runBlocking {
+        val (proposalId, request) = approvedMarketProposal()
+        val later = now + AportIqRiskPolicy.DECISION_VALIDITY_MILLIS + 1
+        val session = runtime(clock = { later }).sessionFor(portfolioId, accountId, "USD")
+
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { session.submitApprovedProposal(proposalId, listingId, request) }
+        }
+
+        assertEquals("The latest pre-trade decision does not approve this exact proposal payload", failure.message)
+        assertTrue(paperRepository.ordersForPortfolio(portfolioId).isEmpty())
     }
 
     @Test

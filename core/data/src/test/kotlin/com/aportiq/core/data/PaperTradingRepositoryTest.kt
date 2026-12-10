@@ -16,8 +16,12 @@ import com.aportiq.core.domain.PreTradeDecisionStatus
 import com.aportiq.core.domain.PreTradeRejectionReason
 import com.aportiq.core.domain.ProposalOrigin
 import java.math.BigDecimal
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -53,7 +57,7 @@ class PaperTradingRepositoryTest {
             brokerAccountId = accountId, accountAttribution = "ACCOUNT"
         ))
         decisions = PreTradeDecisionRepository(db.preTradeDecisionDao())
-        paper = PaperTradingRepository(db.portfolioDao(), db.preTradeDecisionDao())
+        paper = PaperTradingRepository(db.portfolioDao(), db.preTradeDecisionDao(), db.transactionRunner())
     }
 
     @After fun tearDown() { db.close() }
@@ -105,6 +109,32 @@ class PaperTradingRepositoryTest {
 
         recordDecision()
         assertEquals("APPROVED", paper.approveProposal("proposal-1", "operator-1", now + 1, "reviewed").status)
+    }
+
+    /**
+     * Regression (CodeRabbit on #295): a rejection recorded between reading the latest decision and approving used to
+     * slip in, leaving an approved proposal whose latest decision rejects it. The check and the approval are one
+     * transaction now, so a competing write waits until the approval is committed.
+     */
+    @Test fun aDecisionRecordedDuringTheApprovalCannotSlipBetweenTheCheckAndTheUpdateRegression() = runBlocking {
+        proposal()
+        val realDecisions = db.preTradeDecisionDao()
+        var competingWriteLandedMidApproval: Boolean? = null
+        val racingDecisions = object : PreTradeDecisionDao by realDecisions {
+            override suspend fun latestFor(proposalId: String): PreTradeDecisionEntity? {
+                val latest = realDecisions.latestFor(proposalId)
+                val competing = CoroutineScope(Dispatchers.IO).launch {
+                    recordDecision(status = PreTradeDecisionStatus.REJECTED, at = now + 1)
+                }
+                competingWriteLandedMidApproval = withTimeoutOrNull(1_000L) { competing.join() } != null
+                return latest
+            }
+        }
+        val racing = PaperTradingRepository(db.portfolioDao(), racingDecisions, db.transactionRunner())
+
+        racing.approveProposal("proposal-1", "operator-1", now + 2, "reviewed")
+
+        assertEquals(false, competingWriteLandedMidApproval)
     }
 
     private fun order() = BrokerOrder(
@@ -160,7 +190,7 @@ class PaperTradingRepositoryTest {
 
     @Test fun brokerStateSurvivesRepositoryRecreationAndCannotCrossPortfolio() = runBlocking {
         paper.saveBrokerState(portfolioId, accountId, 1, "opaque-state-v1", now)
-        val restored = PaperTradingRepository(db.portfolioDao(), db.preTradeDecisionDao())
+        val restored = PaperTradingRepository(db.portfolioDao(), db.preTradeDecisionDao(), db.transactionRunner())
             .restoreBrokerState(portfolioId, accountId)
         assertEquals("opaque-state-v1", restored?.statePayload)
         assertEquals(1, restored?.schemaVersion)

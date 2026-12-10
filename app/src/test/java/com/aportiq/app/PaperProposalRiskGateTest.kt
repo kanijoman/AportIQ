@@ -15,6 +15,7 @@ import com.aportiq.core.data.MarketPriceObservationDatabase
 import com.aportiq.core.data.MarketPriceObservationRepository
 import com.aportiq.core.data.PaperOrderProposalEntity
 import com.aportiq.core.data.PaperTradingRepository
+import com.aportiq.core.data.transactionRunner
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
@@ -72,7 +73,9 @@ class PaperProposalRiskGateTest {
             .allowMainThreadQueries().build()
         fxDb = Room.inMemoryDatabaseBuilder(context, FxObservationDatabase::class.java).allowMainThreadQueries().build()
         portfolios = PortfolioRepository(portfolioDb.portfolioDao())
-        paper = PaperTradingRepository(portfolioDb.portfolioDao(), portfolioDb.preTradeDecisionDao())
+        paper = PaperTradingRepository(
+            portfolioDb.portfolioDao(), portfolioDb.preTradeDecisionDao(), portfolioDb.transactionRunner()
+        )
         decisions = PreTradeDecisionRepository(portfolioDb.preTradeDecisionDao())
 
         val dao = portfolioDb.portfolioDao()

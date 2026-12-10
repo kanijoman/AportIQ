@@ -20,6 +20,7 @@ import com.aportiq.core.data.KillSwitchRepository
 import com.aportiq.core.data.PreTradeDecisionRepository
 import com.aportiq.core.data.RiskProfileRepository
 import com.aportiq.core.data.PaperTradingRepository
+import com.aportiq.core.data.transactionRunner
 import com.aportiq.core.data.PaperOrderProposalEntity
 import com.aportiq.core.data.PaperOrderRecordEntity
 import com.aportiq.core.data.PaperExecutionRecordEntity
@@ -163,8 +164,9 @@ data class RegisterListingRequest(
 class PortfolioViewModel(application: Application) : AndroidViewModel(application) {
     private val portfolioDatabase = PortfolioDatabase.get(application)
     private val repository = PortfolioRepository(portfolioDatabase.portfolioDao())
-    private val paperTradingRepository =
-        PaperTradingRepository(portfolioDatabase.portfolioDao(), portfolioDatabase.preTradeDecisionDao())
+    private val paperTradingRepository = PaperTradingRepository(
+        portfolioDatabase.portfolioDao(), portfolioDatabase.preTradeDecisionDao(), portfolioDatabase.transactionRunner()
+    )
     private val riskProfileRepository = RiskProfileRepository(portfolioDatabase.riskProfileDao())
     private val killSwitchRepository = KillSwitchRepository(portfolioDatabase.killSwitchDao())
     private val snapshotDao = portfolioDatabase.portfolioValuationSnapshotDao()

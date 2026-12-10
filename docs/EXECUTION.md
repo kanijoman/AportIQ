@@ -30,8 +30,8 @@ Código en `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`, `app/src/m
 
 - **Propuesta**: MARKET o LIMIT sobre el listing seleccionado, en su moneda de negociación, siempre GTC, con `clientOrderId` UUID. Se guarda como `PENDING` con el payload exacto de la orden; no envía nada.
 - **Control de riesgo** (#288): «Aprobar» primero evalúa la propuesta (`app/src/main/java/com/aportiq/app/PaperProposalRiskGate.kt`, entradas de `PreTradeInputsReader.kt`): perfil activo, kill switch, valoración point-in-time, snapshots, cotización paper, FX y liquidez; origen `MANUAL`. Registra la decisión siempre; si rechaza, muestra los motivos (`PreTradeDecisionText`) y la propuesta sigue `PENDING` para reintentar tras corregir la causa. Detalle en [RISK.md](RISK.md).
-- **Aprobación**: exige propuesta `PENDING` y que la **última decisión preoperación** de esa propuesta sea `APPROVED`, sobre el SHA-256 de su payload exacto y de hace como mucho 5 minutos (`PaperTradingRepository.approveProposal`, #294); sin ella no se aprueba ni se envía. Marca `APPROVED` (aprobador fijo `local-user`) y envía en el mismo paso. Rechazar marca `REJECTED` y nunca ejecuta.
-- **Envío** (`submitApprovedProposalToBroker`): exige `APPROVED`, payload idéntico al aprobado, cuenta/instrumento/listing/moneda coherentes y un broker con `paperTrading=true` y `liveTrading=false`. Consulta antes por `clientOrderId` y reutiliza la orden si ya existe.
+- **Aprobación**: exige propuesta `PENDING` y que la **última decisión preoperación** de esa propuesta sea `APPROVED`, sobre el SHA-256 de su payload exacto y de hace como mucho 5 minutos (`PaperTradingRepository.approveProposal`, #294); la comprobación y el cambio de estado son una transacción Room (`TransactionRunner`), así que ninguna decisión se cuela entre ambos. Sin ella no se aprueba ni se envía. Marca `APPROVED` (aprobador fijo `local-user`) y envía en el mismo paso. Rechazar marca `REJECTED` y nunca ejecuta.
+- **Envío** (`submitApprovedProposalToBroker`): exige `APPROVED`, payload idéntico al aprobado, cuenta/instrumento/listing/moneda coherentes y un broker con `paperTrading=true` y `liveTrading=false`. Consulta antes por `clientOrderId` y reutiliza la orden si ya existe (recuperación, sin riesgo nuevo); una orden **nueva** exige además una decisión que la siga autorizando, así que una aprobación antigua o anterior a #294 no llega al broker sin evaluarse otra vez.
 - **Persistencia**: si el broker acepta, se guarda primero el snapshot del simulador y después la orden y sus fills; cada fill se escribe junto con su evento de ledger (`paper-fill-<executionId>`, `PaperExecutionLedgerMapper`) en una misma transacción Room.
 - Si el simulador rechaza, la propuesta queda `APPROVED` y puede reintentarse mientras no tenga orden persistida.
 - Las órdenes LIMIT en reposo se procesan a petición contra una cotización nueva del mismo listing; si la cotización es de otro listing, falla. Las órdenes abiertas se pueden cancelar.
@@ -111,7 +111,7 @@ Nada de esto está implementado. AportIQ nunca transmite órdenes al broker en e
 ## Límites conocidos
 
 - Los fills paper se escriben en el mismo ledger y cuentas que los movimientos reales; no existe modo de cuenta PAPER/REAL y entran en valoraciones e informes (#202).
-- Las aprobaciones no caducan ni se ligan a la cotización usada (#246).
+- La aprobación humana no se liga a la cotización usada (#246); lo que caduca es la decisión preoperación (5 min), exigida para aprobar y para enviar una orden nueva.
 - La auditoría se añade fuera de la transacción de negocio (#214); cancelaciones, recuperaciones y conciliaciones no se auditan.
 - Broker en memoria, snapshot Room y ledger no son una única transacción física; el replay cubre el corte entre snapshot y sincronización.
 - La app solo crea órdenes GTC y no invoca `expireDayOrders`.

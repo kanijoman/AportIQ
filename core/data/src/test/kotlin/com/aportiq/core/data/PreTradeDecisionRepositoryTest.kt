@@ -38,7 +38,7 @@ class PreTradeDecisionRepositoryTest {
         db.portfolioDao().insertListing(
             ListingEntity("listing-1", "instrument-1", "XPAR", "ABC", "EUR", "Europe/Paris", "XPAR", "ACTIVE")
         )
-        PaperTradingRepository(db.portfolioDao(), db.preTradeDecisionDao())
+        PaperTradingRepository(db.portfolioDao(), db.preTradeDecisionDao(), db.transactionRunner())
             .proposeOrder(portfolioId, accountId, "instrument-1", "listing-1", "request-v1", 1L, "proposal-1")
     }
 
