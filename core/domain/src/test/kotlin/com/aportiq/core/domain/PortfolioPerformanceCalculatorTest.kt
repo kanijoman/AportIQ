@@ -273,6 +273,32 @@ class PortfolioPerformanceCalculatorTest {
     }
 
     @Test
+    fun historicalFxReceivedAfterTheEventButBeforeTheValuationStillPricesTheOperationRegression() {
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 2, "deposit").copy(currency = "USD"))
+        val lateBackfill = FxObservation("USD", "EUR", d("0.8"), 1, "backfill", receivedAtEpochMillis = 8)
+        val atValuation = FxObservation("USD", "EUR", d("0.9"), 10, "fresh", receivedAtEpochMillis = 10)
+
+        val snapshot = calculate(events, fx = listOf(lateBackfill, atValuation), base = "EUR", at = 10)
+
+        assertEquals(0, snapshot.externalFlowsBase.compareTo(d("80")))
+        assertEquals(0, snapshot.cashValueBase.compareTo(d("90")))
+    }
+
+    @Test
+    fun historicalFxMustStillBeObservedByTheEventAndKnownByTheValuation() {
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 2, "deposit").copy(currency = "USD"))
+        val observedAfterEvent = FxObservation("USD", "EUR", d("0.8"), 5, "late", receivedAtEpochMillis = 5)
+        val receivedAfterValuation = FxObservation("USD", "EUR", d("0.8"), 1, "later", receivedAtEpochMillis = 11)
+        val atValuation = FxObservation("USD", "EUR", d("0.9"), 10, "fresh", receivedAtEpochMillis = 10)
+
+        listOf(observedAfterEvent, receivedAfterValuation).forEach { unusable ->
+            assertThrows(LedgerException::class.java) {
+                calculate(events, fx = listOf(unusable, atValuation), base = "EUR", at = 10)
+            }
+        }
+    }
+
+    @Test
     fun ignoresFutureFxObservations() {
         val events = listOf(event(LedgerType.DEPOSIT, "10", 1, "deposit").copy(currency = "USD"))
         val futureFx = FxObservation("USD", "EUR", d("0.9"), 11, "future-feed", receivedAtEpochMillis = 11)

@@ -246,7 +246,8 @@ object PortfolioPerformanceCalculator {
             if (amount.signum() == 0 || currency == baseCurrency) return amount
             val conversion = convertCurrency(
                 amount, currency, baseCurrency, at, maxDataAgeMillis,
-                fxObservations, fxSelectionPolicy, purpose
+                fxObservations, fxSelectionPolicy, purpose,
+                knownAtEpochMillis = if (purpose == FxConversionPurpose.TRANSACTION) valuationAtEpochMillis else at
             )
             conversion.observation?.let(usedFx::add)
             if (purpose == FxConversionPurpose.VALUATION) conversion.observation?.let(valuationFx::add)
@@ -386,6 +387,12 @@ object PortfolioPerformanceCalculator {
         )
     }
 
+    /**
+     * Bitemporal selection: the rate must have been observed by [at] (the event or valuation
+     * time) and known by [knownAtEpochMillis]. Historical accounting of an operation uses the
+     * valuation time as `knownAt`, so a rate received later than the operation but before the
+     * valuation still prices it; decisions and valuations keep `knownAt == at` (strict).
+     */
     private fun convertCurrency(
         amount: BigDecimal,
         fromCurrency: String,
@@ -394,10 +401,11 @@ object PortfolioPerformanceCalculator {
         maxAgeMillis: Long,
         observations: List<FxObservation>,
         policy: FxRateSelectionPolicy,
-        purpose: FxConversionPurpose
+        purpose: FxConversionPurpose,
+        knownAtEpochMillis: Long = at
     ): FxConversion {
         val candidate = observations.asSequence()
-            .filter { it.observedAtEpochMillis <= at && it.receivedAtEpochMillis <= at }
+            .filter { it.observedAtEpochMillis <= at && it.receivedAtEpochMillis <= knownAtEpochMillis }
             .filter { at - it.observedAtEpochMillis <= maxAgeMillis }
             .mapNotNull { observation ->
                 val typeRank = policy.rateTypeRank(observation.rateType, purpose) ?: return@mapNotNull null
