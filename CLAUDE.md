@@ -21,6 +21,7 @@ Módulos: `:core:domain` (Kotlin puro, sin Android) ← `:core:data` (Room, prov
 | [docs/REPORTING.md](docs/REPORTING.md) | TWR/MWR, benchmarks, informes, informe de riesgo |
 | [docs/TESTING.md](docs/TESTING.md) | escribes/ejecutas tests, CI, cobertura, checklist de esquinas |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | entorno local, builds, firma, secretos, Dependabot, CodeRabbit |
+| [docs/UI.md](docs/UI.md) | marca, paleta, tipografía, iconos, splash, textos de UI |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | fases, épicas, deuda, límites conocidos |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | dudas sobre algo ya decidido (no re-debatir) |
 
@@ -105,6 +106,7 @@ Antes del commit/PR, actualiza (y borra lo que ya no sea cierto) los docs afecta
 | rentabilidad, benchmark, informes | docs/REPORTING.md |
 | tests, CI, cobertura | docs/TESTING.md |
 | entorno, build, firma, secretos, Dependabot | docs/OPERATIONS.md |
+| marca, paleta, iconos, splash, estilo de UI | docs/UI.md |
 | fase, épica, deuda, límite conocido | docs/ROADMAP.md |
 | decisión, regla de trabajo, comando | DECISIONS.md / este archivo (≤ 170 líneas; el detalle va a docs/) |
 

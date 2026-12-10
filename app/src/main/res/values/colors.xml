@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand palette, direction C (docs/UI.md). -->
+    <color name="brand_graphite">#FF1F2328</color>
+    <color name="brand_cream">#FFF2EFE9</color>
+    <color name="brand_amber">#FFF2A93B</color>
+</resources>

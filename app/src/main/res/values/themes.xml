@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AportIQ" parent="@android:style/Theme.Material.Light.NoActionBar" />
+
+    <!-- Launch theme: the splash shows the symbol on graphite and hands over to Theme.AportIQ without a flash. -->
+    <style name="Theme.AportIQ.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/brand_graphite</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.AportIQ</item>
+    </style>
+</resources>
