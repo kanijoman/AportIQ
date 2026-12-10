@@ -61,7 +61,7 @@ Cómo se prepara el entorno, se compila, se publica y se protege AportIQ (app An
 - **Primera subida**: se firma con la clave de subida y Play App Signing guarda la de distribución; el `applicationId` `com.fromthenorthlabs.aportiq` (el `namespace` de código sigue siendo `com.aportiq.app`) queda fijado al crear la app en Play. Un AAB de prueba local se genera con las cuatro variables de firma y `VERSION_CODE` explícito; la clave de subida y sus contraseñas se guardan fuera del repo y con copia de seguridad.
 - Firma por variables de entorno leídas en `app/build.gradle.kts`: `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Todas o ninguna: una configuración parcial hace fallar el build; sin ninguna se genera un AAB sin firmar, útil solo para validar.
 - En GitHub Actions, el secreto `ANDROID_KEYSTORE_BASE64` se decodifica en `$RUNNER_TEMP` y define `ANDROID_KEYSTORE_PATH`; los otros tres vienen de secretos homónimos. El keystore nunca entra en el repositorio.
-- `VERSION_CODE` = hora UTC de la build en formato `yyDDDHHmm` (única y creciente entre nightly y release; 1 en local); `VERSION_NAME` = la versión X.Y.Z de la release (nightly: `0.1.<run>-nightly`; `0.1.0` en local).
+- `VERSION_CODE` = número de ejecución (`run_number`) de Android release, que solo crece (Play lo acepta mientras sea mayor que el último subido; no renombrar ni recrear el workflow, porque el contador se reiniciaría); en nightly, la hora UTC `yyDDDHHmm`, que nunca va a Play; 1 en local; `VERSION_NAME` = la versión X.Y.Z de la release (nightly: `0.1.<run>-nightly`; `0.1.0` en local).
 
 ## Secretos y datos privados
 
