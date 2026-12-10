@@ -21,9 +21,9 @@ Rentabilidad TWR/MWR, benchmarks, snapshots diarios, informes periódicos con CS
 ## Rentabilidad
 Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioReturns.kt` (`PortfolioReturnsCalculator`).
 - Entradas en una única moneda (la base de la cartera); el FX se resuelve antes ([PORTFOLIOS.md](PORTFOLIOS.md)).
-- **TWR** (`calculateTwr`): enlaza subperiodos entre valoraciones; factor = (valor final − flujo externo del subperiodo) / valor inicial, es decir, el flujo se considera al final del subperiodo. Requisitos: ≥ 2 valoraciones, instantes crecientes, sin flujo antes de la primera, patrimonio inicial de cada subperiodo > 0, flujo ≤ valor final. Cada factor se redondea a escala 16 `HALF_EVEN`; el producto acumulado no usa `MathContext` (#211).
+- **TWR** (`calculateTwr`): enlaza subperiodos entre valoraciones; factor = (valor final − flujo externo del subperiodo) / valor inicial, es decir, el flujo se considera al final del subperiodo. Requisitos: ≥ 2 valoraciones, instantes crecientes, sin flujo antes de la primera, patrimonio inicial de cada subperiodo > 0, flujo ≤ valor final. Cada factor se redondea a escala 16 `HALF_EVEN`; el producto acumulado usa `MathContext.DECIMAL128`, así que la precisión no crece con el número de subperiodos.
 - En la app, el flujo de cada subperiodo es la diferencia entre los `externalFlowsBase` acumulados de dos snapshots consecutivos (depósitos y retiradas convertidos al FX de su fecha).
-- **MWR** (`calculateMwr`): XIRR anualizado desde la perspectiva del propietario (depósitos negativos; retiradas y valor terminal positivos), días reales / 365. Exige exactamente un cambio de signo; los flujos del mismo instante se agregan; resolución por bisección en `Double` tras normalizar importes. Solo existe en dominio: ninguna pantalla ni informe lo muestra.
+- **MWR** (`calculateMwr`): XIRR anualizado desde la perspectiva del propietario (depósitos negativos; retiradas y valor terminal positivos), días reales / 365. Exige exactamente un cambio de signo; los flujos del mismo instante se agregan; resolución por bisección en `Double` sobre ln(1 + tasa) tras normalizar importes: el intervalo se acota para que el exponente nunca desborde, así que resuelve horizontes de décadas y ventanas cortas con rentabilidad anualizada enorme (sin umbral mínimo de ventana; pendiente de decisión si se quiere declarar «no anualizable»). Solo existe en dominio: ninguna pantalla ni informe lo muestra.
 - Rentabilidades como fracción decimal (`0.05` = 5 %).
 
 ## Benchmarks
@@ -70,7 +70,6 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioRiskMetri
 
 ## Límites conocidos
 - Un intervalo entre snapshots fuera de ±25 % del anterior (un día sin captura por doze o móvil apagado) invalida para siempre todo informe de riesgo que incluya ese tramo; `periodsPerYear` fijo en 365 (#212).
-- TWR multiplica factores sin `MathContext` (la escala crece unos 16 dígitos por periodo); el MWR no encuentra raíz con más de ~34 años o con ventanas cortas de rentabilidad muy alta (#211).
 - Dividendos registrados como `DEPOSIT` cuentan como aportación del propietario y distorsionan TWR y riesgo (#261).
 - Un evento retroactivo invalida los snapshots afectados sin forma de recapturarlos; un FX ausente para operaciones antiguas impide capturar snapshots (#208).
 - Paper y real no se distinguen en los informes (#202).

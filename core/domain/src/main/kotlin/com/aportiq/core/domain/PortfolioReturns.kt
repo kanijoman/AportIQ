@@ -3,7 +3,10 @@ package com.aportiq.core.domain
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
-import kotlin.math.pow
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Portfolio value at a reporting boundary. [externalFlowSincePrevious] is the
@@ -41,6 +44,9 @@ object PortfolioReturnsCalculator {
     private const val DAYS_PER_YEAR = 365.0
     private const val RETURN_SCALE = 16
     private const val SOLVER_ITERATIONS = 256
+    private const val SOLVER_TOLERANCE = 1e-13
+    private const val MAX_EXPONENT = 700.0
+    private const val MIN_RATE = -0.999999999
     private val roundingMode = RoundingMode.HALF_EVEN
 
     fun calculateTwr(valuations: List<PortfolioValuation>): BigDecimal {
@@ -74,7 +80,7 @@ object PortfolioReturnsCalculator {
                 RETURN_SCALE,
                 roundingMode
             )
-            growthFactor = growthFactor.multiply(subperiodFactor)
+            growthFactor = growthFactor.multiply(subperiodFactor, MathContext.DECIMAL128)
         }
         return growthFactor.subtract(BigDecimal.ONE)
     }
@@ -124,44 +130,39 @@ object PortfolioReturnsCalculator {
             years to amount.divide(amountScale, MathContext.DECIMAL128).toDouble()
         }
 
-        fun npv(rate: Double): Double = flows.sumOf { (years, amount) ->
-            amount / (1.0 + rate).pow(years)
-        }
+        val logRate = solveLogRate(flows)
+        return BigDecimal.valueOf(Math.expm1(logRate)).setScale(RETURN_SCALE, roundingMode).stripTrailingZeros()
+    }
 
-        var low = -0.999999999
-        var high = 1.0
-        var lowValue = npv(low)
+    /**
+     * Bisection on x = ln(1 + rate): the NPV is then a sum of `amount * exp(-years * x)`, which
+     * stays finite for any horizon because the bracket is capped so that `years * x` never
+     * exceeds [MAX_EXPONENT] (a plain `(1 + rate)^years` underflows to 0 beyond ~34 years).
+     */
+    private fun solveLogRate(flows: List<Pair<Double, Double>>): Double {
+        fun npv(logRate: Double): Double = flows.sumOf { (years, amount) -> amount * exp(-years * logRate) }
+
+        val horizon = max(flows.maxOf { it.first }, 1.0)
+        val cap = MAX_EXPONENT / horizon
+        var low = max(ln(1.0 + MIN_RATE), -cap)
+        var high = min(ln(2.0), cap)
+        val lowValue = npv(low)
         var highValue = npv(high)
-        while (lowValue.isFinite() && highValue.isFinite() &&
-            (lowValue < 0.0) == (highValue < 0.0) && high < 1_000_000.0
-        ) {
-            high = high * 2.0 + 1.0
+        while (high < cap && (lowValue < 0.0) == (highValue < 0.0)) {
+            high = min(high * 2.0, cap)
             highValue = npv(high)
         }
         require(
-            lowValue.isFinite() && highValue.isFinite() &&
-                (lowValue < 0.0) != (highValue < 0.0)
+            lowValue.isFinite() && highValue.isFinite() && (lowValue < 0.0) != (highValue < 0.0)
         ) {
             "Unable to bracket a valid MWR for the supplied cash flows"
         }
-
+        val lowIsNegative = lowValue < 0.0
         repeat(SOLVER_ITERATIONS) {
+            if (high - low < SOLVER_TOLERANCE) return (low + high) / 2.0
             val middle = (low + high) / 2.0
-            val middleValue = npv(middle)
-            if (!middleValue.isFinite()) {
-                high = middle
-            } else if (high - low < 1e-13) {
-                return BigDecimal.valueOf(middle).setScale(RETURN_SCALE, roundingMode).stripTrailingZeros()
-            } else if ((lowValue < 0.0) == (middleValue < 0.0)) {
-                low = middle
-                lowValue = middleValue
-            } else {
-                high = middle
-                highValue = middleValue
-            }
+            if ((npv(middle) < 0.0) == lowIsNegative) low = middle else high = middle
         }
-        return BigDecimal.valueOf((low + high) / 2.0)
-            .setScale(RETURN_SCALE, roundingMode)
-            .stripTrailingZeros()
+        return (low + high) / 2.0
     }
 }
