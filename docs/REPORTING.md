@@ -52,7 +52,7 @@ Código: `app/src/main/java/com/aportiq/app/PortfolioRiskSnapshotCapture.kt`, `P
 ## Informe periódico
 Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioPeriodicReport.kt`; uso en `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`.
 - Por cartera (`PortfolioPeriodicReportCalculator`): ≥ 2 snapshots cuyos instantes coinciden con los límites del periodo; en la app el periodo va del primer al último snapshot disponible, tras verificar el digest de todos.
-- Contenido: patrimonio inicial y final, TWR, flujos externos netos por moneda original, comisiones de BUY/SELL por moneda original, recuento y detalle de operaciones del periodo. Los traspasos aparecen como operaciones, no como flujos. Un evento y su reversión se excluyen ambos.
+- Contenido: patrimonio inicial y final, TWR, flujos externos netos por moneda original, comisiones de BUY/SELL por moneda original, recuento y detalle de operaciones del periodo. Los traspasos aparecen como operaciones, no como flujos. Un evento y su reversión se excluyen ambos, pero solo si la reversión ocurrió hasta el fin del periodo (point-in-time): una reversión posterior deja el original en las cifras, como en las valoraciones.
 - No se convierten ni suman importes de monedas distintas sin FX explícito; flujos y comisiones no se comparan con el patrimonio en moneda base.
 - Secciones opcionales: benchmark (mismo periodo, moneda y TWR) y riesgo (mismo periodo y moneda). En la app el riesgo se adjunta solo si el informe de riesgo se puede calcular; si no, figura como no disponible.
 - Global (`PortfolioPeriodicReportCollectionCalculator`): colección de informes independientes con las mismas fechas UTC de inicio y fin, ordenados por `portfolioId`. La app usa las fechas UTC comunes a todas las carteras (WorkManager captura cada cartera con segundos de diferencia; cada una conserva sus instantes reales). Menos de dos fechas comunes o una cartera sin snapshots → rechazo del informe global completo. No consolida patrimonio ni flujos.
@@ -70,7 +70,6 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioRiskMetri
 
 ## Límites conocidos
 - Un intervalo entre snapshots fuera de ±25 % del anterior (un día sin captura por doze o móvil apagado) invalida para siempre todo informe de riesgo que incluya ese tramo; `periodsPerYear` fijo en 365 (#212).
-- Una reversión registrada después del fin del periodo elimina el evento original de las cifras del periodo aunque las valoraciones lo incluyan: no es point-in-time (#213).
 - TWR multiplica factores sin `MathContext` (la escala crece unos 16 dígitos por periodo); el MWR no encuentra raíz con más de ~34 años o con ventanas cortas de rentabilidad muy alta (#211).
 - Dividendos registrados como `DEPOSIT` cuentan como aportación del propietario y distorsionan TWR y riesgo (#261).
 - Un evento retroactivo invalida los snapshots afectados sin forma de recapturarlos; un FX ausente para operaciones antiguas impide capturar snapshots (#208).
