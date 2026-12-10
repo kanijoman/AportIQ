@@ -261,11 +261,18 @@ class PaperTradingRepositoryTest {
             "BEGIN SELECT RAISE(ABORT, 'audit down'); END"
     )
 
+    /** The write fails because of the audit store, not because an earlier validation refused it. */
+    private fun assertAuditDown(write: suspend () -> Unit) {
+        val failure = assertThrows(Exception::class.java) { runBlocking { write() } }
+        generateSequence<Throwable>(failure) { it.cause }.any { it.message.orEmpty().contains("audit down") }
+            .also { assertTrue("expected an audit failure but got: $failure", it) }
+    }
+
     /** #214: the business row used to be committed before the audit append, so a failing append left it unaudited. */
     @Test fun aProposalIsNotPersistedWhenItsAuditAppendFailsRegression() = runBlocking {
         breakTheAuditStore()
 
-        assertThrows(Exception::class.java) { runBlocking { proposalWithoutDecision() } }
+        assertAuditDown { proposalWithoutDecision() }
 
         assertEquals(emptyList<PaperOrderProposalEntity>(), paper.proposalsForPortfolio(portfolioId))
     }
@@ -274,9 +281,7 @@ class PaperTradingRepositoryTest {
         proposalWithoutDecision()
         breakTheAuditStore()
 
-        assertThrows(Exception::class.java) {
-            runBlocking { paper.rejectProposal("proposal-1", "operator-1", now + 1, "no") }
-        }
+        assertAuditDown { paper.rejectProposal("proposal-1", "operator-1", now + 1, "no") }
 
         assertEquals("PENDING", db.portfolioDao().getPaperProposal("proposal-1")?.status)
     }
@@ -287,7 +292,7 @@ class PaperTradingRepositoryTest {
         paper.persistApprovedOrder("proposal-1", order(), "order-v1", now + 2)
         breakTheAuditStore()
 
-        assertThrows(Exception::class.java) { runBlocking { paper.recordExecution("paper-order-1", fill()) } }
+        assertAuditDown { paper.recordExecution("paper-order-1", fill()) }
 
         assertEquals(emptyList<PaperExecutionRecordEntity>(), paper.executionsForOrder("paper-order-1"))
         assertEquals(

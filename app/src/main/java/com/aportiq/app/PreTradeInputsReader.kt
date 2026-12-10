@@ -70,7 +70,7 @@ class PreTradeInputsReader(
     ): PreTradeReading {
         val portfolio = requireNotNull(portfolios.portfolio(proposal.portfolioId)) { "Unknown portfolio" }
         val events = eventsAsOf(portfolios.ledgerEvents(proposal.portfolioId), atEpochMillis)
-        val paperEvents = paperEventsAsOf(proposal, atEpochMillis)
+        val paperEvents = eventsAsOf(portfolios.ledgerEventsWithPaper(proposal.portfolioId), atEpochMillis)
         val fx = fxObservations.observationsReceivedBy(atEpochMillis)
         val valuation = valuation(events, portfolio.baseCurrency, fx, atEpochMillis)
         val fxRate = unavailableAs(PreTradeRejectionReason.INVALID_MARKET_DATA) {
@@ -150,13 +150,11 @@ class PreTradeInputsReader(
     /**
      * One cut-off for valuation and holdings: nothing dated after the evaluation instant counts.
      * #202: equity and loss history come from the real portfolio (the limit is measured against real capital as a
-     * rehearsal); what is held, and so what can be sold, comes from the PAPER account of the proposal.
+     * rehearsal); what is held, and so what can be sold, comes from the PAPER account of the proposal. Holdings
+     * project the whole ledger and pick the account afterwards, so both legs of a transfer stay together.
      */
     private fun eventsAsOf(rows: List<LedgerEventEntity>, atEpochMillis: Long) =
         rows.map { it.toDomain() }.filter { it.occurredAtEpochMillis <= atEpochMillis }
-
-    private suspend fun paperEventsAsOf(proposal: PaperOrderProposalEntity, atEpochMillis: Long) =
-        eventsAsOf(portfolios.ledgerEventsForAccount(proposal.portfolioId, proposal.brokerAccountId), atEpochMillis)
 
     /** Cash and units of the proposal's own paper account, from its ledger. */
     private fun holdings(events: List<LedgerEvent>, proposal: PaperOrderProposalEntity, currency: String) =

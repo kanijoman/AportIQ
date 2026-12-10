@@ -206,6 +206,25 @@ class PaperProposalRiskGateTest {
         assertEquals("APPROVED", paper.approveProposal("proposal-1", "local-user", at + 1).status)
     }
 
+    /** CodeRabbit on #309: holdings read one leg of a transfer between two PAPER accounts and the projector threw. */
+    @Test fun aTransferBetweenPaperAccountsStillGetsADecisionRegression() = runBlocking<Unit> {
+        val other = portfolios.createManualBrokerAccount("p1", "Paper 2", BrokerAccountMode.PAPER)
+        fun leg(id: String, type: String, account: String, amount: String) = LedgerEventEntity(
+            id = id, portfolioId = "p1", instrumentId = null, type = type, currency = "USD", quantity = "0",
+            unitPrice = "0", fee = "0", cashAmount = amount, occurredAtEpochMillis = at - 2 * day,
+            brokerAccountId = account, accountAttribution = "ACCOUNT", transferId = "transfer-1"
+        )
+        portfolios.appendTransfer(
+            leg("transfer-out", "TRANSFER_OUT", accountId, "-1000"), leg("transfer-in", "TRANSFER_IN", other.id, "1000")
+        )
+        captureYesterdaysSnapshot()
+        saveProfileAtTheCeilings()
+
+        val decision = gate().evaluate(buyProposal(), quote)
+
+        assertEquals(decision, decisions.latestFor("proposal-1"))
+    }
+
     @Test fun withoutAnActiveProfileTheRejectionIsRecorded() = runBlocking<Unit> {
         captureYesterdaysSnapshot()
         val decision = gate().evaluate(buyProposal(), quote)

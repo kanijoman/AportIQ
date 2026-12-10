@@ -288,6 +288,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    private fun requirePaperAccount(state: PortfolioScreenState, accountId: String) =
+        require(state.brokerAccounts.firstOrNull { it.id == accountId }?.mode == BrokerAccountMode.PAPER) {
+            "Las órdenes paper solo se pueden usar con una cuenta paper: crea una marcada como paper."
+        }
+
     fun createPaperProposal(
         side: BrokerOrderSide,
         orderType: BrokerOrderType,
@@ -309,6 +314,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 require(orderType == BrokerOrderType.LIMIT || limitPrice == null) {
                     "El precio límite solo aplica a órdenes LIMIT"
                 }
+                requirePaperAccount(state, accountId)
                 val listing = state.listings.single { it.id == listingId }
                 val request = BrokerOrderRequest(
                     clientOrderId = UUID.randomUUID().toString(),
@@ -425,6 +431,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         val accountId = state.operationAccountId ?: return
         viewModelScope.launch {
             try {
+                requirePaperAccount(state, accountId)
                 require(paperMarketDataSource.quoteForListing(listing.instrumentId, listing.id) != null) {
                     "Consulta primero el bid/ask del listing seleccionado"
                 }

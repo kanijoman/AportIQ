@@ -18,7 +18,7 @@ data class BrokerAccountEntity(
     @ColumnInfo(defaultValue = "'REAL'") val mode: BrokerAccountMode = BrokerAccountMode.REAL
 )
 
-/** #202: accounts with paper state, proposals or orders become PAPER; every other account is REAL. */
+/** #202: accounts with paper state or orders become PAPER; the rest are REAL (a lone proposal is no activity). */
 val MIGRATION_13_14 = object : Migration(13, 14) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE broker_accounts ADD COLUMN mode TEXT NOT NULL DEFAULT 'REAL'")
@@ -26,7 +26,6 @@ val MIGRATION_13_14 = object : Migration(13, 14) {
             """
             UPDATE broker_accounts SET mode = 'PAPER' WHERE id IN (
                 SELECT accountId FROM paper_trading_state
-                UNION SELECT brokerAccountId FROM paper_order_proposals
                 UNION SELECT brokerAccountId FROM paper_order_records
             )
             """.trimIndent()

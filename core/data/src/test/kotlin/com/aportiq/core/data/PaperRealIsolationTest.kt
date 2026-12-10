@@ -111,7 +111,7 @@ class PaperRealIsolationTest {
     }
 
     @Test
-    fun migrationMarksAccountsWithPaperStateAsPaperAndTheRestAsReal() {
+    fun migrationMarksAccountsWithPaperStateOrOrdersAsPaperAndTheRestAsReal() {
         val helper = FrameworkSQLiteOpenHelperFactory().create(
             SupportSQLiteOpenHelper.Configuration.builder(ApplicationProvider.getApplicationContext())
                 .name("migration-14-${UUID.randomUUID()}.db")
@@ -147,7 +147,7 @@ class PaperRealIsolationTest {
         }
         assertEquals(
             mapOf(
-                "real" to "REAL", "with-state" to "PAPER", "with-proposal" to "PAPER", "with-order" to "PAPER"
+                "real" to "REAL", "with-state" to "PAPER", "with-proposal" to "REAL", "with-order" to "PAPER"
             ),
             modes
         )
