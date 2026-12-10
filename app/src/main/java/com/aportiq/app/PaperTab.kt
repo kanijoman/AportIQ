@@ -38,7 +38,7 @@ fun PaperTab(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScree
         return
     }
     StaleDataNotice("Paper: simulación local sin dinero real. Solo las cuentas paper aceptan propuestas paper.")
-    Text("Paper trading · propuestas supervisadas", style = MaterialTheme.typography.titleMedium)
+    SectionTitle("Paper trading · propuestas supervisadas")
     Text(
         "Simulación local sin conexión a broker real. " +
             "Aprobar una propuesta envía su payload exacto al PaperBroker local."
@@ -142,7 +142,8 @@ private fun PaperQueueSection(portfolioViewModel: PortfolioViewModel, screenStat
                     } ?: "Propuesta ${proposal.id.take(ID_PREVIEW_LENGTH)}"
                 )
                 Text("Instrumento ${proposal.instrumentId} · listing ${proposal.listingId}")
-                Text("Estado: ${proposal.status} · Cuenta: ${proposal.brokerAccountId}")
+                StatusChip(proposal.status, MaterialTheme.colorScheme.onSurface)
+                Text("Cuenta: ${proposal.brokerAccountId}")
                 Text("Creada: ${formatMillis(proposal.createdAtEpochMillis)}")
                 if (proposal.status == "PENDING") {
                     PendingProposalActions(portfolioViewModel, screenState, proposal)

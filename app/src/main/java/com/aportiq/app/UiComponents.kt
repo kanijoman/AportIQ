@@ -14,6 +14,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.aportiq.core.data.BrokerAccountMode
@@ -27,10 +33,44 @@ private val TabularFigures = TextStyle(fontFeatureSettings = "tnum")
 fun DataCard(title: String, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            SectionTitle(title)
             content()
         }
     }
+}
+
+/** Section heading announced as such by screen readers, so users can jump between sections. */
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.titleMedium) {
+    Text(text, modifier = modifier.semantics { heading() }, style = style)
+}
+
+/** Multi-line summary laid out as label/value rows; rows about missing data become warnings. */
+@Composable
+fun SummaryBlock(text: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SummaryRows.parse(text).forEach { row ->
+            when {
+                row.warning -> StaleDataNotice(row.value)
+                row.label == null -> Text(row.value, style = MaterialTheme.typography.bodyMedium)
+                else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(row.label, style = MaterialTheme.typography.bodyMedium)
+                    Text(row.value, style = MaterialTheme.typography.bodyMedium.merge(TabularFigures))
+                }
+            }
+        }
+    }
+}
+
+/** Result of the last action; announced politely to screen readers when it changes. */
+@Composable
+fun StatusMessage(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.bodyMedium
+    )
 }
 
 /** Signed amount with its currency; the sign and an arrow carry the meaning, the color only reinforces it. */
@@ -89,8 +129,11 @@ fun StatusChip(label: String, color: Color, modifier: Modifier = Modifier) {
 /** Warning for missing or stale data: names what is wrong; never alarms with color alone. */
 @Composable
 fun StaleDataNotice(text: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("⚠", color = AportIqTheme.semantic.warning)
+    Row(
+        modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "Aviso: $text" },
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text("⚠", color = AportIqTheme.semantic.warning, modifier = Modifier.clearAndSetSemantics {})
         Text(text, color = AportIqTheme.semantic.warning, style = MaterialTheme.typography.bodyMedium)
     }
 }

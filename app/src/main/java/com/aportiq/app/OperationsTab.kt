@@ -47,7 +47,7 @@ private fun RegisterOperationSection(
     val form = rememberSaveable(selected.id, saver = OperationForm.Saver) {
         OperationForm(cashFlowCurrency = selected.baseCurrency)
     }
-    Text("Registrar operación · ${selected.name}", style = MaterialTheme.typography.titleMedium)
+    SectionTitle("Registrar operación · ${selected.name}")
     ChipRow {
         EVENT_TYPES.forEach { type ->
             FilterChip(selected = form.eventType == type, onClick = { form.eventType = type }, label = { Text(type) })

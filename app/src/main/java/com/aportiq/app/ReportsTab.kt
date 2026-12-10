@@ -32,7 +32,7 @@ fun ReportsTab(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScr
 @Composable
 private fun MarketDataSection(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScreenState) {
     var eodhdToken by rememberSaveable { mutableStateOf("") }
-    Text("Datos de mercado EODHD", style = MaterialTheme.typography.titleMedium)
+    SectionTitle("Datos de mercado EODHD")
     OutlinedTextField(
         value = eodhdToken,
         onValueChange = { eodhdToken = it },
@@ -59,7 +59,7 @@ private fun MarketDataSection(portfolioViewModel: PortfolioViewModel, screenStat
 
 @Composable
 private fun PeriodicReportsSection(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScreenState) {
-    Text("Informes periódicos", style = MaterialTheme.typography.titleMedium)
+    SectionTitle("Informes periódicos")
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(onClick = portfolioViewModel::generatePeriodicReport) { Text("Informe de cartera") }
         Button(
@@ -67,7 +67,7 @@ private fun PeriodicReportsSection(portfolioViewModel: PortfolioViewModel, scree
             enabled = screenState.portfolios.isNotEmpty()
         ) { Text("Informe global") }
     }
-    Text(screenState.periodicReportSummary, style = MaterialTheme.typography.bodyMedium)
+    SummaryBlock(screenState.periodicReportSummary)
     OutlinedButton(
         onClick = portfolioViewModel::sharePeriodicReportCsv,
         enabled = screenState.periodicReportCsv != null

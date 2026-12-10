@@ -86,6 +86,21 @@ Origen y licencias: el símbolo es dibujo propio (geometría en `build_brand.py`
 - Componentes comunes (`UiComponents.kt`): `DataCard`, `MoneyText`, `PercentText`, `ModeChip`, `StatusChip`, `StaleDataNotice`, `ConfirmDialog`. Formularios con `Field`/`ChipRow`/`FieldRow` (`FormFields.kt`).
 - Navegación: barra inferior con 5 pestañas (`AppTab`): Cartera, Operaciones, Paper, Riesgo e Informes. Cabecera fija con cartera, divisa y modo («libro REAL · N cuenta(s) paper aparte»); la pestaña Paper avisa de que es simulación. La pestaña seleccionada y los borradores de formulario se conservan con `rememberSaveable`.
 - Las acciones destructivas o correctoras piden confirmación (`ConfirmDialog`).
+- Los resúmenes multilínea del ViewModel se muestran con `SummaryBlock` (`SummaryRows`): `etiqueta — valor` o `etiqueta: valor` en dos columnas, y las líneas de dato ausente («Sin precio…», «no disponible») como aviso `StaleDataNotice`. Con el interruptor de emergencia activo, la cabecera lo avisa en todas las pestañas.
+
+## Lista de comprobación (accesibilidad y estados)
+| Comprobación | Estado |
+|---|---|
+| Títulos de sección con semántica de encabezado (`SectionTitle`, `DataCard`) | hecho en todas las pestañas |
+| Iconos de la barra sin lectura de glifos; avisos con descripción «Aviso: …» | hecho |
+| Mensajes de resultado anunciados (`StatusMessage`, región viva educada) | hecho |
+| Estado nunca solo por color (signo, flecha, texto en chips y avisos) | hecho |
+| Zonas táctiles ≥ 48 dp | componentes Material 3 estándar; sin controles propios menores |
+| Rotación y muerte de proceso sin perder formularios | `rememberSaveable` en todos los formularios menos `RiskProfileSection` (borrador con `remember`) |
+| Estados vacío/error | mensajes de texto por pantalla; sin estado de carga visual (cadenas «Cargando…») |
+| Contraste AA, escala de fuente 200 %, apaisado y pantallas pequeñas | por verificar en dispositivo (#303) |
+| Tests de UI de lo crítico | tras reactivar la suite (#230) |
 
 ## Pendiente
-- Rediseño de pantallas (#300), accesibilidad (#301) y rondas en dispositivo (#303); tests de Compose reactivados (#230).
+- Rediseño (#300): detalle de la propuesta paper (precio observado, costes y FX estimados, impacto y resultado de los controles; la caducidad de 5 min de la decisión aún no existe en el dominio), cobertura de datos en TWR/MWR y borrador del perfil de riesgo guardable.
+- Comprobaciones en dispositivo (#301, #303); tests de Compose reactivados (#230).
