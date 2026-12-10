@@ -19,6 +19,7 @@ Orden acordado el 09/12/2026; una fase no empieza hasta cerrar la épica activa 
 | 4. Producto útil | Copia de seguridad cifrada, ejecución manual asistida, importación de extractos de Trade Republic y conciliación, dividendos/splits/intereses; sin fiscalidad | #262 |
 | 5. Estrategias | `:tools:backtest-cli`, bases de comparación, inferencia (bootstrap, PSR/DSR, SPA), candidatas, decisión por estrategia; integración señal → riesgo → paper | #270, #15 |
 | Transversal | Ejecución paper y aprobación; riesgo y límites; datos y universo; investigación de brokers (Trade Republic primero) | #247, #248, #249, #272 |
+| Transversal | UI/UX, identidad de marca y builds de prueba en dispositivo (AAB en pruebas internas de Play). Salvo #302 (releases, ya en curso), avanza tras la épica activa | #304 |
 | 6. Go/no-go ejecución real | Con la evidencia de la investigación de brokers | #273 (`deferred`) |
 | 7. Autonomía | Diferida sin fecha | #273 (`deferred`) |
 

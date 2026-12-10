@@ -1,28 +1,65 @@
-name: Android Release Validation
+name: Android release
+
+# Builds the signed Android App Bundle from main and publishes it as a GitHub release (#302). It is started by
+# release.yml (weekly, or by hand for an intermediate release) because a tag created with GITHUB_TOKEN does not start
+# other workflows. The bundle is uploaded to Google Play (internal testing) by hand: the run summary has the link, the
+# versionCode and the notes to paste. There is no unsigned release: without the signing secrets it fails.
 
 on:
   workflow_dispatch:
-  release:
-    types: [published]
+    inputs:
+      version:
+        description: "Version X.Y.Z to publish (tag vX.Y.Z)"
+        required: true
+        type: string
+      previous_tag:
+        description: "Tag of the previous release (to compare versionCodes); empty if none"
+        required: false
+        type: string
+        default: ""
+      release_body:
+        description: "Notes of the GitHub release"
+        required: false
+        type: string
+        default: ""
 
 permissions:
-  contents: read
+  contents: write   # creates the tag and the release
 
 concurrency:
-  group: android-release-${{ github.ref }}
+  group: android-release
   cancel-in-progress: false
 
 jobs:
-  verify-and-bundle:
+  release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      VERSION_NAME: 0.1.${{ github.run_number }}
+      VERSION_NAME: ${{ inputs.version }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
+      - name: Check the version and the signing secrets
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if ! printf '%s' "$VERSION_NAME" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::La versión '$VERSION_NAME' no tiene el formato X.Y.Z"; exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION_NAME" >/dev/null 2>&1; then
+            echo "::error::El tag v$VERSION_NAME ya existe"; exit 1
+          fi
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Falta el secreto $name: no se publica un AAB sin firmar"; exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/aportiq-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -37,25 +74,35 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - name: Version code from the UTC build time (unique across nightly and release)
         run: echo "VERSION_CODE=$(date -u +%y%j%H%M)" >> "$GITHUB_ENV"
-      - name: Prepare optional release signing key
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            KEYSTORE_PATH="$RUNNER_TEMP/aportiq-release.jks"
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-            chmod 600 "$KEYSTORE_PATH"
-            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          fi
-      - name: Run tests and build release Android App Bundle
+      - name: Run tests and build the release Android App Bundle
         run: ./gradlew :core:domain:test :core:data:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:bundleRelease
-      - name: Upload release Android App Bundle
-        uses: actions/upload-artifact@v7
-        with:
-          name: aportiq-release-aab-${{ github.run_number }}
-          path: app/build/outputs/bundle/release/*.aab
-          if-no-files-found: error
-          retention-days: 30
+      - name: Name and verify the signed bundle
+        run: |
+          cp app/build/outputs/bundle/release/app-release.aab "aportiq-$VERSION_NAME.aab"
+          jarsigner -verify "aportiq-$VERSION_NAME.aab" | tee verify.txt
+          grep -q "jar verified" verify.txt
+      - name: Create the tag and the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_BODY: ${{ inputs.release_body }}
+        run: |
+          { printf '%s\n\n' "$RELEASE_BODY"; echo "versionCode $VERSION_CODE"; } > release-notes.md
+          gh release create "v$VERSION_NAME" "aportiq-$VERSION_NAME.aab" --target "$GITHUB_SHA" \
+            --title "AportIQ $VERSION_NAME" --notes-file release-notes.md
+      - name: Summary for the manual upload to Play Console
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ inputs.previous_tag }}
+          RELEASE_BODY: ${{ inputs.release_body }}
+        run: |
+          previous_code=""
+          if [ -n "$PREVIOUS" ]; then
+            previous_code="$(gh release view "$PREVIOUS" --json body --jq .body | python3 -c \
+              'import sys; sys.path.insert(0, "scripts"); import release; print(release.parse_version_code(sys.stdin.read()) or "")')"
+          fi
+          args=(--version "$VERSION_NAME" --code "$VERSION_CODE" --repo "$GITHUB_REPOSITORY" --tag "v$VERSION_NAME")
+          if [ -n "$previous_code" ]; then args+=(--previous-code "$previous_code"); fi
+          printf '%s\n' "$RELEASE_BODY" | python3 scripts/release.py play-summary "${args[@]}" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload exported Room schema
         if: always()
         uses: actions/upload-artifact@v7
