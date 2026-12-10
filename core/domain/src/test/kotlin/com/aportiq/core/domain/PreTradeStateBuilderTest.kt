@@ -32,6 +32,9 @@ class PreTradeStateBuilderTest {
         fxDataUsed = listOf(
             FxObservation("EUR", "USD", bd("1.1111"), 9 * day, "ECB", receivedAtEpochMillis = 9 * day + 16 * hour)
         ),
+        valuationFxDataUsed = listOf(
+            FxObservation("EUR", "USD", bd("1.1111"), 9 * day, "ECB", receivedAtEpochMillis = 9 * day + 16 * hour)
+        ),
         positionExposuresBase = listOf(
             PositionExposureValue("ABC", "listing-xnas", "USD", bd("4000")),
             PositionExposureValue("XYZ", "listing-xetr", "EUR", bd("3000"))
@@ -91,14 +94,40 @@ class PreTradeStateBuilderTest {
         assertAmount("0.9", order.fxRateToBaseCurrency)
     }
 
-    @Test fun aSellCountsOnlyItsCostsAndReducesTheProjectedExposure() {
-        val built = PreTradeStateBuilder.build(inputs(side = ProposedOrderSide.SELL, price = "99.9"))
+    @Test fun aSellCountsOnlyItsCosts() {
+        val proposal = PreTradeStateBuilder.build(inputs(side = ProposedOrderSide.SELL, price = "99.9")).proposal
 
-        val proposal = built.proposal
-        assertAmount(proposal.estimatedCostsBaseCurrency.toPlainString(), proposal.estimatedLossBaseCurrency)
-        // 4 000 − 10 × 99.9 × 0.9 (899.10).
-        assertAmount("3100.90", built.state.projectedInstrumentExposureBaseCurrency)
-        assertAmount("6100.90", built.state.projectedPortfolioExposureBaseCurrency)
+        // (1 fixed + 0.999 fee + 0.999 slippage) USD × 0.9 = 2.6973 → rounded up to 2.70 EUR (no adverse move).
+        assertAmount("2.70", proposal.estimatedCostsBaseCurrency)
+        assertAmount("2.70", proposal.estimatedLossBaseCurrency)
+    }
+
+    /**
+     * Regression (CodeRabbit on #295): a sell removes the exposure of the units sold as the valuation priced them
+     * (10 × 100 USD EOD × 0.9 = 900), not its cash proceeds at the current bid (899.10); otherwise a sale above the
+     * EOD price would understate what stays exposed.
+     */
+    @Test fun aSellReducesTheProjectedExposureByTheValuedUnitsSold() {
+        val state = PreTradeStateBuilder.build(inputs(side = ProposedOrderSide.SELL, price = "110")).state
+
+        assertAmount("3100", state.projectedInstrumentExposureBaseCurrency)
+        assertAmount("6100", state.projectedPortfolioExposureBaseCurrency)
+        assertAmount("3100", state.projectedExposureByQuoteCurrencyBaseCurrency?.get("USD"))
+        assertAmount("3100", state.projectedExposureByAssetClassBaseCurrency?.get(AssetClass.EQUITY))
+    }
+
+    /**
+     * Regression (CodeRabbit on #295): the paper broker charges its proportional fee on the slipped notional, so the
+     * estimate must too. 10 × 1 000 + 10 bps slippage = 10 010 → fee 10.01 + slippage 10 = 20.01, not 20.00.
+     */
+    @Test fun theProportionalFeeIsChargedOnTheSlippedNotionalLikeThePaperBroker() {
+        val base = inputs()
+        val order = base.order.copy(price = bd("1000"), fxRateToBaseCurrency = BigDecimal.ONE)
+        val costs = base.costs.copy(fixedFee = BigDecimal.ZERO)
+
+        val proposal = PreTradeStateBuilder.build(base.copy(order = order, costs = costs)).proposal
+
+        assertAmount("20.01", proposal.estimatedCostsBaseCurrency)
     }
 
     @Test fun projectsExposureByInstrumentPortfolioQuoteCurrencyAndEveryAssetClass() {
@@ -130,7 +159,9 @@ class PreTradeStateBuilderTest {
             snapshot(9 * day + 23 * hour, equity = "25000", flows = "14000")
         )
         // Today another 1 000 is deposited and equity is 21 000: 25 000 + 1 000 − 21 000 = 5 000 lost today.
-        val current = valuation.copy(totalEquityBase = bd("21000"), externalFlowsBase = bd("15000"))
+        val current = valuation.copy(
+            cashValueBase = bd("14000"), totalEquityBase = bd("21000"), externalFlowsBase = bd("15000")
+        )
 
         val state = PreTradeStateBuilder.build(inputs(history = history, current = current)).state
 
@@ -161,6 +192,20 @@ class PreTradeStateBuilderTest {
 
         val crossed = PreTradeQuote(bd("101"), bd("100"), evaluatedAt, "EODHD")
         assertNull(PreTradeStateBuilder.build(inputs(quote = crossed)).marketQuality.spreadBps)
+    }
+
+    /**
+     * Regression (CodeRabbit on #295): an old USD deposit was converted with the FX of its own date; that observation
+     * is history, not valuation data, and must not make a valuation priced with fresh data look stale.
+     */
+    @Test fun theFxOfPastTransactionsDoesNotAgeTheValuation() {
+        val freshFx = valuation.fxDataUsed.single()
+        val depositFx = freshFx.copy(observedAtEpochMillis = 0, receivedAtEpochMillis = hour)
+        val current = valuation.copy(fxDataUsed = listOf(depositFx, freshFx), valuationFxDataUsed = listOf(freshFx))
+
+        val state = PreTradeStateBuilder.build(inputs(current = current)).state
+
+        assertEquals(9 * day, state.valuationAsOfEpochMillis)
     }
 
     @Test fun builtInputsPassTheEvaluatorUnderTheShippedPolicyWhenEverythingIsInOrder() {

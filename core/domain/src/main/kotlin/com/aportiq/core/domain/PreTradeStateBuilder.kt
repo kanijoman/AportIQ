@@ -84,7 +84,7 @@ object PreTradeStateBuilder {
         val delta = if (proposal.side == ProposedOrderSide.BUY) {
             proposal.orderValueBaseCurrency
         } else {
-            proposal.orderValueBaseCurrency.negate()
+            valuedUnitsSold(inputs).negate()
         }
         val losses = PreTradeLossHistory.measure(inputs.history, inputs.valuation, inputs.evaluatedAtEpochMillis)
         val mid = inputs.quote.bid.add(inputs.quote.ask).divide(two, context)
@@ -119,9 +119,11 @@ object PreTradeStateBuilder {
         val fx = order.fxRateToBaseCurrency
         val notional = order.quantity.multiply(order.price)
         val policy = inputs.costs
+        // Like the paper broker, the fee is charged on the slipped notional; for a sell this over-estimates it.
+        val slippage = notional.multiply(policy.slippageBps).divide(basisPoints, context)
         val costs = policy.fixedFee
-            .add(notional.multiply(policy.proportionalFeeRate))
-            .add(notional.multiply(policy.slippageBps).divide(basisPoints, context))
+            .add(notional.add(slippage).multiply(policy.proportionalFeeRate))
+            .add(slippage)
             .multiply(fx).setScale(MONEY_SCALE, RoundingMode.UP)
         val value = notional.multiply(fx).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
         val loss = if (order.side == ProposedOrderSide.BUY) {
@@ -137,10 +139,26 @@ object PreTradeStateBuilder {
         )
     }
 
-    /** The oldest price or FX observation the valuation used; the valuation instant when it used none. */
+    /**
+     * Exposure a sell removes: its units at the price the valuation used for them, so the projection stays on the
+     * valuation's basis. Units the valuation does not hold remove nothing (the quantity check rejects the sale).
+     */
+    private fun valuedUnitsSold(inputs: PreTradeStateInputs): BigDecimal {
+        val order = inputs.order
+        val price = inputs.valuation.marketDataUsed.firstOrNull {
+            it.instrumentId == order.instrumentId && it.listingId == order.listingId && it.currency == order.currency
+        } ?: return BigDecimal.ZERO
+        return order.quantity.multiply(price.price).multiply(order.fxRateToBaseCurrency)
+            .setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+    }
+
+    /**
+     * The oldest price or valuation FX the valuation used; the valuation instant when it used none. The FX that
+     * converted past transactions at their own dates is history, not valuation data, and does not age it.
+     */
     private fun valuationAsOf(valuation: PortfolioPerformanceSnapshot): Long {
         val prices = valuation.marketDataUsed.map { it.observedAtEpochMillis }
-        val rates = valuation.fxDataUsed.map { it.observedAtEpochMillis }
+        val rates = valuation.valuationFxDataUsed.map { it.observedAtEpochMillis }
         return (prices + rates).minOrNull() ?: valuation.valuationAtEpochMillis
     }
 

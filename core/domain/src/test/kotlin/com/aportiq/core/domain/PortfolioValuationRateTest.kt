@@ -3,6 +3,7 @@ package com.aportiq.core.domain
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** #288: the pre-trade gate converts an order with the same FX selection the valuation uses. */
@@ -25,7 +26,33 @@ class PortfolioValuationRateTest {
 
     @Test fun aStaleOrMissingRateIsNotInvented() {
         val stale = eurUsd.copy(observedAtEpochMillis = at - 5 * day, receivedAtEpochMillis = at - 5 * day)
-        assertThrows(LedgerException::class.java) { rate("USD", "EUR", observations = listOf(stale)) }
-        assertThrows(LedgerException::class.java) { rate("GBP", "EUR") }
+        val staleFailure = assertThrows(LedgerException::class.java) {
+            rate("USD", "EUR", observations = listOf(stale))
+        }
+        assertTrue(staleFailure.message.orEmpty().startsWith("Missing fresh FX observation for USD/EUR"))
+        val missingFailure = assertThrows(LedgerException::class.java) { rate("GBP", "EUR") }
+        assertTrue(missingFailure.message.orEmpty().startsWith("Missing fresh FX observation for GBP/EUR"))
+    }
+
+    /**
+     * Regression (CodeRabbit on #295): the FX that converted an old deposit at its own date is not valuation data,
+     * so the pre-trade gate must be able to tell it apart from the FX the valuation used.
+     */
+    @Test fun valuationFxIsReportedApartFromTheFxOfPastTransactions() {
+        val atDeposit = eurUsd.copy(
+            rate = BigDecimal("1.10"), observedAtEpochMillis = day / 2, receivedAtEpochMillis = day / 2
+        )
+        val deposit = LedgerEvent(
+            type = LedgerType.DEPOSIT, currency = "USD", cashAmount = BigDecimal("1000"),
+            occurredAtEpochMillis = day, id = "deposit"
+        )
+
+        val snapshot = PortfolioPerformanceCalculator.calculate(
+            events = listOf(deposit), marketPrices = emptyList(), fxObservations = listOf(atDeposit, eurUsd),
+            baseCurrency = "EUR", valuationAtEpochMillis = at, maxDataAgeMillis = 4 * day
+        )
+
+        assertEquals(listOf(atDeposit, eurUsd), snapshot.fxDataUsed)
+        assertEquals(listOf(eurUsd), snapshot.valuationFxDataUsed)
     }
 }

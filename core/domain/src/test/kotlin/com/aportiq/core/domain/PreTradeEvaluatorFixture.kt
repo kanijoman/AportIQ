@@ -145,7 +145,9 @@ abstract class PreTradeEvaluatorFixture {
         availableCashBaseCurrency = bd(cash),
         availableInstrumentQuantity = bd(availableQuantity),
         projectedExposureByQuoteCurrencyBaseCurrency = mapOf("EUR" to bd("2500")),
-        projectedExposureByAssetClassBaseCurrency = AssetClass.values().associateWith { bd("2500") },
+        // Reconciled with the portfolio and quote-currency projections: every held unit is classified as equity.
+        projectedExposureByAssetClassBaseCurrency =
+            AssetClass.entries.associateWith { BigDecimal.ZERO } + (AssetClass.EQUITY to bd("2500")),
         projectedInstrumentExposureBaseCurrency = bd(projectedInstrumentExposure),
         projectedPortfolioExposureBaseCurrency = bd(projectedPortfolioExposure),
         dailyLossBaseCurrency = bd(dailyLoss),

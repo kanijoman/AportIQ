@@ -133,7 +133,9 @@ data class PortfolioPerformanceSnapshot(
     /** Complete position-level exposure values, retaining listing identity and quote currency. */
     val positionExposuresBase: List<PositionExposureValue> = emptyList(),
     /** Cash exposure split by original currency, already converted to base currency. */
-    val cashExposuresBase: List<CashExposureValue> = emptyList()
+    val cashExposuresBase: List<CashExposureValue> = emptyList(),
+    /** The subset of [fxDataUsed] that converted cash and positions at the valuation instant (#288). */
+    val valuationFxDataUsed: List<FxObservation> = emptyList()
 ) {
     /** Security P&L, excluding FX changes on cash balances. */
     val securityPnlBase: BigDecimal get() = realizedPnlBase.add(unrealizedPnlBase)
@@ -233,6 +235,7 @@ object PortfolioPerformanceCalculator {
 
         val usedPrices = mutableListOf<MarketPriceObservation>()
         val usedFx = linkedSetOf<FxObservation>()
+        val valuationFx = linkedSetOf<FxObservation>()
 
         fun convert(
             amount: BigDecimal,
@@ -246,6 +249,7 @@ object PortfolioPerformanceCalculator {
                 fxObservations, fxSelectionPolicy, purpose
             )
             conversion.observation?.let(usedFx::add)
+            if (purpose == FxConversionPurpose.VALUATION) conversion.observation?.let(valuationFx::add)
             return conversion.value
         }
 
@@ -377,7 +381,8 @@ object PortfolioPerformanceCalculator {
             marketDataUsed = usedPrices.distinctBy { Triple(it.instrumentId, it.listingId, it.currency) },
             fxDataUsed = usedFx.toList(),
             positionExposuresBase = positionExposuresBase,
-            cashExposuresBase = cashExposuresBase
+            cashExposuresBase = cashExposuresBase,
+            valuationFxDataUsed = valuationFx.toList()
         )
     }
 
