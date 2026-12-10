@@ -37,9 +37,13 @@ import com.aportiq.core.domain.PreTradeDecisionStatus
 import com.aportiq.core.domain.PreTradeRejectionReason
 import com.aportiq.core.domain.VerifiedAssetClassification
 import java.math.BigDecimal
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -142,15 +146,18 @@ class PaperProposalRiskGateTest {
         RiskProfileRepository(portfolioDb.riskProfileDao())
             .save(RiskProfileForm.toProfile("p1", "EUR", RiskProfileForm.initial(null)), at - day)
 
-    private suspend fun buyProposal(): PaperOrderProposalEntity {
+    private suspend fun buyProposal(
+        quantity: String = "10",
+        proposalId: String = "proposal-1"
+    ): PaperOrderProposalEntity {
         val request = BrokerOrderRequest(
-            clientOrderId = "client-1", accountId = accountId, instrumentId = "ABC", side = BrokerOrderSide.BUY,
-            orderType = BrokerOrderType.MARKET, quantity = BigDecimal("10"), limitPrice = null, currency = "USD",
-            timeInForce = BrokerTimeInForce.GOOD_TIL_CANCELLED
+            clientOrderId = "client-$proposalId", accountId = accountId, instrumentId = "ABC",
+            side = BrokerOrderSide.BUY, orderType = BrokerOrderType.MARKET, quantity = BigDecimal(quantity),
+            limitPrice = null, currency = "USD", timeInForce = BrokerTimeInForce.GOOD_TIL_CANCELLED
         )
         return paper.proposeOrder(
             "p1", accountId, "ABC", "listing-xnas", PaperBrokerStateCodec.encodeRequestPayload(request), at - 60_000L,
-            "proposal-1"
+            proposalId
         )
     }
 
@@ -201,6 +208,68 @@ class PaperProposalRiskGateTest {
         saveProfileAtTheCeilings()
         KillSwitchRepository(portfolioDb.killSwitchDao()).set(active = true, changedAtEpochMillis = at - 1, note = null)
         assertEquals(listOf(PreTradeRejectionReason.KILL_SWITCH_ACTIVE), gate().evaluate(buyProposal(), quote).reasons)
+    }
+
+    /**
+     * Regression (CodeRabbit on #295): the valuation stopped at the evaluation instant but the account holdings did
+     * not, so a deposit dated later paid for a buy the account cannot afford now (250 × 100.05 > 20 000 USD).
+     */
+    @Test fun aDepositDatedAfterTheEvaluationDoesNotPayForTheOrderRegression() = runBlocking<Unit> {
+        captureYesterdaysSnapshot()
+        saveProfileAtTheCeilings()
+        portfolios.appendEvent(
+            LedgerEventEntity(
+                id = "deposit-later", portfolioId = "p1", instrumentId = null, type = "DEPOSIT", currency = "USD",
+                quantity = "0", unitPrice = "0", fee = "0", cashAmount = "100000", occurredAtEpochMillis = at + day,
+                brokerAccountId = accountId, accountAttribution = "ACCOUNT"
+            )
+        )
+
+        val decision = gate().evaluate(buyProposal(quantity = "250"), quote)
+
+        assertTrue("reasons ${decision.reasons}", PreTradeRejectionReason.INSUFFICIENT_CASH in decision.reasons)
+    }
+
+    /** Regression (CodeRabbit on #295): an undecodable payload threw before any decision was recorded. */
+    @Test fun anUndecodablePayloadIsRecordedAsAnInvalidProposalRegression() = runBlocking<Unit> {
+        captureYesterdaysSnapshot()
+        saveProfileAtTheCeilings()
+        val proposal = paper.proposeOrder("p1", accountId, "ABC", "listing-xnas", "not-a-request", at, "proposal-1")
+
+        val decision = gate().evaluate(proposal, quote)
+
+        assertEquals(listOf(PreTradeRejectionReason.INVALID_PROPOSAL), decision.reasons)
+        assertEquals(decision, decisions.latestFor("proposal-1"))
+    }
+
+    /**
+     * Regression (CodeRabbit on #295): two approvals evaluated at once could both read the exposure before either
+     * order existed. The second evaluation now waits until the first approval has run its follow-up (approve + submit).
+     */
+    @Test fun aSecondEvaluationWaitsForTheFirstApprovalToFinishRegression() = runBlocking<Unit> {
+        captureYesterdaysSnapshot()
+        saveProfileAtTheCeilings()
+        val first = buyProposal(proposalId = "proposal-1")
+        val second = buyProposal(proposalId = "proposal-2")
+        val gate = gate()
+        val firstIsSubmitting = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+
+        val firstJob = launch {
+            gate.evaluateThen(first, quote) {
+                firstIsSubmitting.complete(Unit)
+                releaseFirst.await()
+            }
+        }
+        firstIsSubmitting.await()
+        val secondJob = launch { gate.evaluateThen(second, quote) {} }
+        delay(500L)
+
+        assertEquals(null, decisions.latestFor("proposal-2"))
+        releaseFirst.complete(Unit)
+        firstJob.join()
+        secondJob.join()
+        assertEquals(PreTradeDecisionStatus.APPROVED, decisions.latestFor("proposal-2")?.status)
     }
 
     @Test fun withoutYesterdaysSnapshotOrAQuoteNothingIsEvaluated() = runBlocking<Unit> {

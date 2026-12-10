@@ -68,7 +68,9 @@ class PreTradeInputsReader(
         atEpochMillis: Long
     ): PreTradeReading {
         val portfolio = requireNotNull(portfolios.portfolio(proposal.portfolioId)) { "Unknown portfolio" }
+        // One cut-off for valuation and holdings: nothing dated after the evaluation instant counts.
         val events = portfolios.ledgerEvents(proposal.portfolioId).map { it.toDomain() }
+            .filter { it.occurredAtEpochMillis <= atEpochMillis }
         val fx = fxObservations.observationsReceivedBy(atEpochMillis)
         val valuation = valuation(events, portfolio.baseCurrency, fx, atEpochMillis)
         val fxRate = unavailableAs(PreTradeRejectionReason.INVALID_MARKET_DATA) {

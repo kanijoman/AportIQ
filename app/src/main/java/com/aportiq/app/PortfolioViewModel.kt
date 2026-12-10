@@ -344,26 +344,16 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val proposal = paperTradingRepository.proposalsForPortfolio(portfolio.id).single { it.id == proposalId }
                 require(proposal.status == "PENDING") { "La propuesta ya fue decidida" }
-                // #288: the risk gate decides first; only its recorded approval lets the human approval through.
-                val quote = paperMarketDataSource.quoteForListing(proposal.instrumentId, proposal.listingId)
-                val decision = riskGate.evaluate(proposal, quote)
-                if (decision.status != PreTradeDecisionStatus.APPROVED) {
-                    refreshPaperTrading(portfolio.id)
-                    publishMessage(PreTradeDecisionText.describe(decision))
-                    return@launch
-                }
-                val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
-                val listing = repository.listingsForInstrument(proposal.instrumentId).single { it.id == proposal.listingId }
-                val session = paperTradingRuntime.sessionFor(portfolio.id, proposal.brokerAccountId, listing.tradingCurrency)
-                paperTradingRepository.approveProposal(
-                    proposalId = proposalId,
-                    approver = "local-user",
-                    nowEpochMillis = System.currentTimeMillis(),
-                    note = "Aprobación explícita desde AportIQ"
-                )
-                val submission = session.submitApprovedProposal(proposalId, listing.id, request)
-                refreshPaperTrading(portfolio.id)
-                refreshLedger(portfolio.id)
+                // #288: the risk gate decides first; only its recorded approval lets the human approval through,
+                // and approvals run one at a time so two never read the same exposure.
+                val submission = submitThroughRiskGate(portfolio.id, proposal) {
+                    paperTradingRepository.approveProposal(
+                        proposalId = proposalId,
+                        approver = "local-user",
+                        nowEpochMillis = System.currentTimeMillis(),
+                        note = "Aprobación explícita desde AportIQ"
+                    )
+                } ?: return@launch
                 if (submission is BrokerOrderSubmission.Accepted) {
                     publishMessage("Orden paper aceptada · " + submission.order.status + " · " +
                         submission.order.filledQuantity + "/" + submission.order.quantity + " ejecutadas. Sin broker real.")
@@ -380,6 +370,30 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * Evaluates [proposal] with the risk gate and, when approved, runs [beforeSubmit] and submits it to the paper
+     * session, all before any other evaluation. Returns null after publishing the rejection.
+     */
+    private suspend fun submitThroughRiskGate(
+        portfolioId: String,
+        proposal: PaperOrderProposalEntity,
+        beforeSubmit: suspend () -> Unit
+    ): BrokerOrderSubmission? {
+        val quote = paperMarketDataSource.quoteForListing(proposal.instrumentId, proposal.listingId)
+        var submission: BrokerOrderSubmission? = null
+        val decision = riskGate.evaluateThen(proposal, quote) {
+            val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
+            val listing = repository.listingsForInstrument(proposal.instrumentId).single { it.id == proposal.listingId }
+            val session = paperTradingRuntime.sessionFor(portfolioId, proposal.brokerAccountId, listing.tradingCurrency)
+            beforeSubmit()
+            submission = session.submitApprovedProposal(proposal.id, listing.id, request)
+        }
+        refreshPaperTrading(portfolioId)
+        if (decision.status != PreTradeDecisionStatus.APPROVED) publishMessage(PreTradeDecisionText.describe(decision))
+        else refreshLedger(portfolioId)
+        return submission
+    }
+
     fun executeApprovedPaperProposal(proposalId: String) {
         val portfolio = mutableScreenState.value.selectedPortfolio ?: return
         viewModelScope.launch {
@@ -389,15 +403,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 require(paperTradingRepository.ordersForPortfolio(portfolio.id).none { it.proposalId == proposalId }) {
                     "La propuesta ya tiene una orden persistida"
                 }
-                val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
-                val listing = repository.listingsForInstrument(proposal.instrumentId).single { it.id == proposal.listingId }
-                require(paperMarketDataSource.quoteForListing(proposal.instrumentId, proposal.listingId) != null) {
-                    "Actualiza la cotización del listing aprobado antes de reintentar"
-                }
-                val session = paperTradingRuntime.sessionFor(portfolio.id, proposal.brokerAccountId, listing.tradingCurrency)
-                val submission = session.submitApprovedProposal(proposalId, listing.id, request)
-                refreshPaperTrading(portfolio.id)
-                refreshLedger(portfolio.id)
+                // A retry is a new order: the risk gate evaluates it again (the earlier decision may have expired).
+                val submission = submitThroughRiskGate(portfolio.id, proposal) {} ?: return@launch
                 publishMessage(if (submission is BrokerOrderSubmission.Accepted) {
                     "Orden paper aceptada · " + submission.order.status + " · " +
                         submission.order.filledQuantity + "/" + submission.order.quantity + " ejecutadas."

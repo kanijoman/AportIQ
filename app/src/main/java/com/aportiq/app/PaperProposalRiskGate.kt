@@ -6,6 +6,7 @@ import com.aportiq.core.data.PreTradeDecisionRepository
 import com.aportiq.core.data.RiskProfileRepository
 import com.aportiq.core.domain.PaperMarketQuote
 import com.aportiq.core.domain.PreTradeDecisionRecord
+import com.aportiq.core.domain.PreTradeDecisionStatus
 import com.aportiq.core.domain.PreTradeEvaluationRequest
 import com.aportiq.core.domain.PreTradeInputsUnavailable
 import com.aportiq.core.domain.PreTradeRejectionReason
@@ -14,6 +15,8 @@ import com.aportiq.core.domain.PreTradeStateBuilder
 import com.aportiq.core.domain.ProposalOrigin
 import com.aportiq.core.domain.RiskProfileSnapshot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * The pre-trade gate of a paper proposal (#288): resolves the active risk profile, reads the inputs, evaluates and
@@ -28,6 +31,23 @@ class PaperProposalRiskGate(
     private val decisions: PreTradeDecisionRepository,
     private val now: () -> Long = System::currentTimeMillis
 ) {
+    /** One evaluation and its follow-up at a time: see [evaluateThen]. */
+    private val approvals = Mutex()
+
+    /**
+     * Evaluates and, only when approved, runs [onApproved] (the human approval and the submission) before any other
+     * evaluation starts. Two approvals therefore never read the same exposure: the second one sees the first order.
+     */
+    suspend fun evaluateThen(
+        proposal: PaperOrderProposalEntity,
+        quote: PaperMarketQuote?,
+        onApproved: suspend () -> Unit
+    ): PreTradeDecisionRecord = approvals.withLock {
+        val decision = evaluate(proposal, quote)
+        if (decision.status == PreTradeDecisionStatus.APPROVED) onApproved()
+        decision
+    }
+
     suspend fun evaluate(proposal: PaperOrderProposalEntity, quote: PaperMarketQuote?): PreTradeDecisionRecord {
         val at = now()
         val digest = PreTradeDecisionRecord.payloadDigest(proposal.requestPayload)
@@ -54,7 +74,7 @@ class PaperProposalRiskGate(
         val usableQuote = quote ?: throw PreTradeInputsUnavailable(
             PreTradeRejectionReason.INVALID_MARKET_DATA, "No paper quote for the proposal listing"
         )
-        val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
+        val request = decodedRequest(proposal)
         val reading = reader.read(
             proposal, request, usableQuote, killSwitch.isActive(), snapshot.profile.orderWindowMillis, at
         )
@@ -72,6 +92,12 @@ class PaperProposalRiskGate(
             )
         )
         return PreTradeDecisionRecord.of(decision, ProposalOrigin.MANUAL, digest)
+    }
+
+    private fun decodedRequest(proposal: PaperOrderProposalEntity) = try {
+        PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
+    } catch (invalid: IllegalArgumentException) {
+        throw PreTradeInputsUnavailable(PreTradeRejectionReason.INVALID_PROPOSAL, invalid.message.orEmpty(), invalid)
     }
 
     /** No single active portfolio profile is a rejection, never a default profile. */
