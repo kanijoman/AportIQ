@@ -4,7 +4,6 @@ import com.aportiq.core.domain.FxObservation
 import com.aportiq.core.domain.FxRateType
 import java.io.IOException
 import java.time.LocalDate
-import java.time.ZoneOffset
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
 
@@ -129,7 +128,7 @@ class FrankfurterFxProvider(
             val rate = cells[3].trim().toBigDecimalOrNull()
                 ?: throw FrankfurterFxProviderException("Invalid Frankfurter rate in row ${index + 2}")
             if (rate.signum() <= 0) throw FrankfurterFxProviderException("Frankfurter rate must be positive")
-            val observedAt = date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+            val observedAt = EcbReferencePublication.observedAt(date)
             if (observedAt > receivedAt) {
                 throw FrankfurterFxProviderException("Frankfurter returned a future observation")
             }

@@ -5,7 +5,6 @@ import com.aportiq.core.domain.FxRateType
 import java.io.IOException
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
-import java.time.ZoneOffset
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -145,7 +144,7 @@ class EcbFxProvider(
             if (rate.signum() <= 0) {
                 throw EcbFxProviderException("ECB rate must be positive in row ${rowIndex + 2}")
             }
-            val observedAt = period.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+            val observedAt = EcbReferencePublication.observedAt(period)
             // The default ECB response contains the currently published value,
             // not the provider's full revision/deletion stream. Record when this
             // app actually observed it; never backdate or future-date availability.
