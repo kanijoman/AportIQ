@@ -1,0 +1,111 @@
+name: Release
+
+# Every Monday early morning (Sunday night, #285) the app is published with everything integrated since the last
+# release, and by hand whenever an intermediate one is wanted. The decisions (is there anything new in the app? which
+# version?) live in scripts/release.py, tested in scripts/tests/test_release.py. The bundle is uploaded to Google Play
+# (internal testing) by hand: android-release.yml leaves the link, the versionCode and the notes in its summary.
+#
+# A tag created with GITHUB_TOKEN does not start other workflows, so this workflow does not tag: it dispatches
+# android-release.yml, which builds from main, signs, and creates the tag and the GitHub release with the bundle.
+#
+# By hand: "Run workflow" with `force` (publish without changes in the app) or `version` (X.Y.Z, newer than the last
+# one); `dry_run` shows the decision and the notes without publishing anything.
+
+on:
+  schedule:
+    - cron: "0 1 * * 1"   # Monday 01:00 UTC = 02:00 in Madrid in winter, 03:00 in summer
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Force this version (X.Y.Z, newer than the last release); empty = the next minor"
+        required: false
+        type: string
+        default: ""
+      force:
+        description: "Publish even if the app has no changes since the last release"
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: "Only show the version and the notes that would be published"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # generate-notes answers 403 with read only; this workflow never pushes, tags or releases
+  actions: write    # to start android-release.yml
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Decide and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # every tag and the history since the last release
+
+      - name: Decide
+        id: decide
+        env:
+          FORCED_VERSION: ${{ inputs.version }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          args=(decide)
+          if [ -n "$FORCED_VERSION" ]; then args+=(--version "$FORCED_VERSION"); fi
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          python3 scripts/release.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Release notes
+        id: notes
+        if: steps.decide.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.decide.outputs.version }}
+          PREVIOUS: ${{ steps.decide.outputs.previous_tag }}
+        run: |
+          args=(-f "tag_name=v$VERSION" -f "target_commitish=$GITHUB_SHA")
+          if [ -n "$PREVIOUS" ]; then args+=(-f "previous_tag_name=$PREVIOUS"); fi
+          gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > generated-notes.md
+          {
+            echo "short<<EOF_SHORT_NOTES"
+            python3 scripts/release.py app-notes --since "$PREVIOUS"
+            echo "EOF_SHORT_NOTES"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Preview (dry run)
+        if: steps.decide.outputs.release == 'true' && inputs.dry_run
+        env:
+          VERSION: ${{ steps.decide.outputs.version }}
+          SHORT_NOTES: ${{ steps.notes.outputs.short }}
+        run: |
+          {
+            echo ""
+            echo "**Ensayo: no se ha publicado nada.** Se publicaría la versión $VERSION con estas notas:"
+            echo ""
+            echo "$SHORT_NOTES"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish
+        if: steps.decide.outputs.release == 'true' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.decide.outputs.version }}
+          PREVIOUS: ${{ steps.decide.outputs.previous_tag }}
+          SHORT_NOTES: ${{ steps.notes.outputs.short }}
+        run: |
+          gh workflow run android-release.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f "version=$VERSION" -f "previous_tag=$PREVIOUS" -f "release_body=$(cat generated-notes.md)"
+          sleep 10
+          url="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android-release.yml --event workflow_dispatch --limit 1 --json url --jq '.[0].url')"
+          {
+            echo ""
+            echo "Compilación de la versión $VERSION lanzada: $url"
+            echo ""
+            echo "$SHORT_NOTES"
+          } >> "$GITHUB_STEP_SUMMARY"
