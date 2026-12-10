@@ -12,7 +12,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val portfolioViewModel = ViewModelProvider(this)[PortfolioViewModel::class.java]
         setContent {
-            PortfolioScreen(portfolioViewModel)
+            AportIqTheme {
+                PortfolioScreen(portfolioViewModel)
+            }
         }
     }
 }
