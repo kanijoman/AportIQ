@@ -41,7 +41,7 @@ class FrankfurterFxProviderTest {
         assertEquals("1.0912", usd.rate.toPlainString())
         assertEquals("FRANKFURTER_BLEND", usd.source)
         assertEquals(FxRateType.REFERENCE, usd.rateType)
-        assertEquals(Instant.parse("2024-01-02T00:00:00Z").toEpochMilli(), usd.observedAtEpochMillis)
+        assertEquals(Instant.parse("2024-01-02T15:00:00Z").toEpochMilli(), usd.observedAtEpochMillis)
         assertEquals(receivedAt, usd.receivedAtEpochMillis)
         assertTrue(transport.requestedUrl!!.contains("/v2/rates.csv?"))
         assertTrue(transport.requestedUrl!!.contains("base=EUR"))
@@ -134,8 +134,10 @@ class FrankfurterFxProviderTest {
         )
 
         assertEquals(2, result.size)
-        assertTrue(result.any { it.observedAtEpochMillis == LocalDate.parse("2024-01-02").atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli() })
-        assertTrue(result.any { it.observedAtEpochMillis == LocalDate.parse("2024-01-04").atStartOfDay().toInstant(java.time.ZoneOffset.UTC).toEpochMilli() })
+        val first = EcbReferencePublication.observedAt(LocalDate.parse("2024-01-02"))
+        assertTrue(result.any { it.observedAtEpochMillis == first })
+        val last = EcbReferencePublication.observedAt(LocalDate.parse("2024-01-04"))
+        assertTrue(result.any { it.observedAtEpochMillis == last })
     }
 
     @Test

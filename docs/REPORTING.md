@@ -71,6 +71,6 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioRiskMetri
 
 ## Límites conocidos
 - Dividendos registrados como `DEPOSIT` cuentan como aportación del propietario y distorsionan TWR y riesgo (#261).
-- Un evento retroactivo invalida los snapshots afectados sin forma de recapturarlos; un FX ausente para operaciones antiguas impide capturar snapshots (#208).
+- Un evento retroactivo invalida los snapshots afectados sin forma de recapturarlos.
 - Paper y real no se distinguen en los informes (#202).
 - Drawdown de cartera positivo frente a drawdown de backtest negativo (#243).

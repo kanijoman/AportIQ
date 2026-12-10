@@ -60,7 +60,7 @@ Qué proveedores de mercado y FX usa AportIQ, cómo se integran, sincronizan y v
 - `FrankfurterFxProvider`: `https://api.frankfurter.dev/v2/rates.csv?base=EUR&quotes=…`, `source = FRANKFURTER_BLEND`, `REFERENCE`.
 - `FallbackFxRateProvider`: usa Frankfurter si ECB devuelve vacío o falla de forma transitoria; un fallo permanente de ECB se propaga. Nunca mezcla fuentes en una misma descarga.
 - Sin pares sintéticos ni triangulación; máximo 25 divisas por petición; `receivedAt` se toma tras recibir la respuesta.
-- `observedAt` se fija a las 00:00 UTC de la fecha publicada (ver límites).
+- `observedAt` se fija a las 16:00 de Europa Central (`Europe/Berlin`, horario de verano incluido) de la fecha publicada, la hora de publicación del BCE (`EcbReferencePublication`); Frankfurter, que republica esas tasas, usa la misma.
 
 ## Sincronización programada
 
@@ -110,6 +110,5 @@ Qué proveedores de mercado y FX usa AportIQ, cómo se integran, sincronizan y v
 
 ## Límites conocidos
 
-- FX: `observedAt` a las 00:00 UTC en lugar de la hora de publicación, y la conversión de operaciones exige `receivedAt <= eventTime` sin backfill, de modo que una operación en divisa anterior a la primera sincronización bloquea su valoración (#208).
 - Transportes FX y calendario EODHD duplicados (#242).
 - Historia (contrato propuesto antes de la integración): [historia de DATA_SOURCES](evaluaciones/2026-12-09_historia-data-sources.md).
