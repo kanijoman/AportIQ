@@ -147,14 +147,28 @@ data class BacktestTradeIntent(
     val generatedAtEpochMillis: Long
 )
 
+/**
+ * Same convention as [FxObservation]: 1 [baseCurrency] = [rate] [quoteCurrency] (an ECB EUR/USD
+ * quote is `("EUR", "USD", 1.17)`). The engine converts in whichever direction it needs, so a
+ * rate is never silently inverted.
+ */
 data class BacktestFxRate(
     val baseCurrency: String,
     val quoteCurrency: String,
-    /** Units of base currency for one unit of quote currency. */
     val rate: BigDecimal,
     val observedAtEpochMillis: Long,
     val availableAtEpochMillis: Long
-)
+) {
+    /** Units of [to] per one unit of [from]; null when this rate does not link the two currencies. */
+    fun unitsOfPerUnit(from: String, to: String, mathContext: MathContext): BigDecimal? = when {
+        baseCurrency == from && quoteCurrency == to -> rate
+        baseCurrency == to && quoteCurrency == from -> BigDecimal.ONE.divide(rate, mathContext)
+        else -> null
+    }
+
+    fun links(a: String, b: String): Boolean =
+        (baseCurrency == a && quoteCurrency == b) || (baseCurrency == b && quoteCurrency == a)
+}
 
 data class BacktestCostModel(
     val fixedCommission: BigDecimal,
@@ -259,6 +273,7 @@ data class BacktestRunResult(
     val runId: String,
     val datasetFingerprint: String,
     val fills: List<BacktestFill>,
+    /** Intents with no fill at all (no bar, delisted, outside the universe, no liquidity). */
     val unfilledIntentIds: List<String>,
     val endingCash: BigDecimal,
     val totalCostsBase: BigDecimal,
@@ -274,7 +289,12 @@ data class BacktestRunResult(
     val dividendReceivablesBase: BigDecimal = BigDecimal.ZERO,
     val universeBasis: BacktestUniverseBasis = BacktestUniverseBasis.STATIC_UNVERIFIED,
     val survivorshipBiasRisk: Boolean = true,
-    val equityCurve: List<BacktestEquityPoint> = emptyList()
+    val equityCurve: List<BacktestEquityPoint> = emptyList(),
+    /** Filled below the requested quantity (the fill is in [fills]); never also in [unfilledIntentIds]. */
+    val partialIntentIds: List<String> = emptyList(),
+    val rejectedIntents: List<BacktestRejectedIntent> = emptyList(),
+    /** Curve timestamps skipped because no fresh price/FX valuation existed (the curve has no point there). */
+    val equityCurveGapAtEpochMillis: List<Long> = emptyList()
 )
 
 /**
@@ -286,6 +306,21 @@ data class BacktestRunResult(
  */
 object BacktestExecutionEngine {
     private val mc = MathContext.DECIMAL128
+
+    private data class SelectedFx(val observedAtEpochMillis: Long, val unitsOfBasePerUnit: BigDecimal)
+
+    /** Latest point-in-time rate linking [currency] with the base currency, as units of base per unit of it. */
+    private fun selectFx(request: BacktestRunRequest, currency: String, atEpochMillis: Long): SelectedFx? =
+        request.fxRates.asSequence()
+            .filter {
+                it.links(request.baseCurrency, currency) &&
+                    it.observedAtEpochMillis <= atEpochMillis && it.availableAtEpochMillis <= atEpochMillis
+            }
+            .maxByOrNull(BacktestFxRate::observedAtEpochMillis)
+            ?.let {
+                val unitsOfBase = requireNotNull(it.unitsOfPerUnit(currency, request.baseCurrency, mc))
+                SelectedFx(it.observedAtEpochMillis, unitsOfBase)
+            }
     private val basisPoint = BigDecimal("10000")
 
     fun run(dataset: BacktestDataset, request: BacktestRunRequest): BacktestRunResult {
@@ -397,6 +432,9 @@ object BacktestExecutionEngine {
 
         data class ScheduledIntent(val intent: BacktestTradeIntent, val bar: BacktestPriceBar)
         val unfilled = mutableListOf<String>()
+        val partial = mutableListOf<String>()
+        val rejected = mutableListOf<BacktestRejectedIntent>()
+        val curveGaps = mutableListOf<Long>()
         val scheduled = request.intents.mapNotNull { intent ->
             val bar = dataset.bars.asSequence()
                 .filter {
@@ -428,15 +466,12 @@ object BacktestExecutionEngine {
 
         fun corporateActionFx(currency: String, atEpochMillis: Long): BigDecimal {
             if (currency == request.baseCurrency) return BigDecimal.ONE
-            val selected = request.fxRates.asSequence().filter {
-                it.baseCurrency == request.baseCurrency && it.quoteCurrency == currency &&
-                    it.observedAtEpochMillis <= atEpochMillis && it.availableAtEpochMillis <= atEpochMillis
-            }.maxByOrNull(BacktestFxRate::observedAtEpochMillis)
+            val selected = selectFx(request, currency, atEpochMillis)
                 ?: throw IllegalArgumentException("No point-in-time corporate-action FX rate for " + currency + "/" + request.baseCurrency)
             require(atEpochMillis - selected.observedAtEpochMillis <= request.maxCorporateActionFxAgeMillis) {
                 "Corporate-action FX rate is stale for " + currency + "/" + request.baseCurrency
             }
-            return selected.rate
+            return selected.unitsOfBasePerUnit
         }
 
         fun applyActionsThrough(timestamp: Long) {
@@ -538,15 +573,9 @@ object BacktestExecutionEngine {
             val requestedQuantity = requireNotNull(pendingQuantities[intent.intentId])
             val fillQuantity = requestedQuantity.min(remainingLiquidity)
             if (fillQuantity.signum() <= 0) { unfilled += intent.intentId; return }
-            if (fillQuantity < requestedQuantity) unfilled += intent.intentId
-            consumedLiquidity[liquidityKey] = (consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO).add(fillQuantity)
 
             val fx = if (bar.currency == request.baseCurrency) BigDecimal.ONE else
-                request.fxRates.asSequence().filter {
-                    it.baseCurrency == request.baseCurrency && it.quoteCurrency == bar.currency &&
-                        it.observedAtEpochMillis <= bar.openAtEpochMillis &&
-                        it.availableAtEpochMillis <= bar.openAtEpochMillis
-                }.maxByOrNull(BacktestFxRate::observedAtEpochMillis)?.rate
+                selectFx(request, bar.currency, bar.openAtEpochMillis)?.unitsOfBasePerUnit
                     ?: throw IllegalArgumentException(
                         "No point-in-time FX rate for " + bar.currency + "/" + request.baseCurrency + " at fill time"
                     )
@@ -565,14 +594,25 @@ object BacktestExecutionEngine {
                 .multiply(fillQuantity, mc).multiply(fx, mc)
             val fillCosts = commission.add(executionCost, mc)
             val existingPosition = positions[positionKey]
-            if (intent.side == BacktestSide.SELL) {
-                require(existingPosition != null && existingPosition.quantity >= requestedQuantity) {
-                    "Backtest sell order exceeds the position available at execution time"
-                }
+            val newCash = if (intent.side == BacktestSide.BUY) {
+                cash.subtract(grossValueBase, mc).subtract(commission, mc)
+            } else {
+                cash.add(grossValueBase, mc).subtract(commission, mc)
             }
-            cash = if (intent.side == BacktestSide.BUY) cash.subtract(grossValueBase, mc).subtract(commission, mc)
-                else cash.add(grossValueBase, mc).subtract(commission, mc)
-            require(cash.signum() >= 0) { "Backtest cash balance cannot become negative" }
+            val rejection = when {
+                intent.side == BacktestSide.SELL &&
+                    (existingPosition == null || existingPosition.quantity < requestedQuantity) ->
+                    BacktestRejectionReason.INSUFFICIENT_POSITION
+                newCash.signum() < 0 -> BacktestRejectionReason.INSUFFICIENT_CASH
+                else -> null
+            }
+            if (rejection != null) {
+                rejected += BacktestRejectedIntent(intent.intentId, rejection)
+                return
+            }
+            if (fillQuantity < requestedQuantity) partial += intent.intentId
+            consumedLiquidity[liquidityKey] = (consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO).add(fillQuantity)
+            cash = newCash
 
             if (intent.side == BacktestSide.BUY) {
                 val acquisitionCost = grossValueBase.add(commission, mc)
@@ -629,14 +669,9 @@ object BacktestExecutionEngine {
                 val fx = if (position.currency == request.baseCurrency) {
                     BigDecimal.ONE
                 } else {
-                    val selected = request.fxRates.asSequence()
-                        .filter {
-                            it.baseCurrency == request.baseCurrency && it.quoteCurrency == position.currency &&
-                                it.observedAtEpochMillis <= timestamp && it.availableAtEpochMillis <= timestamp
-                        }
-                        .maxByOrNull(BacktestFxRate::observedAtEpochMillis) ?: return null
+                    val selected = selectFx(request, position.currency, timestamp) ?: return null
                     if (timestamp - selected.observedAtEpochMillis > request.maxValuationFxAgeMillis) return null
-                    selected.rate
+                    selected.unitsOfBasePerUnit
                 }
                 result += BacktestPositionValuation(
                     instrumentId = position.instrumentId,
@@ -690,7 +725,8 @@ object BacktestExecutionEngine {
             scheduledByTime[timestamp].orEmpty().forEach(::executeScheduledIntent)
             if (timestamp == request.startAtEpochMillis || timestamp == request.endAtEpochMillis ||
                 timestamp in barTimes) {
-                equityPointAt(timestamp)?.let(equityCurve::add)
+                val point = equityPointAt(timestamp)
+                if (point == null) curveGaps += timestamp else equityCurve += point
             }
         }
 
@@ -724,18 +760,12 @@ object BacktestExecutionEngine {
             val valuationFx = if (position.currency == request.baseCurrency) {
                 BigDecimal.ONE
             } else {
-                request.fxRates.asSequence()
-                    .filter {
-                        it.baseCurrency == request.baseCurrency && it.quoteCurrency == position.currency &&
-                            it.observedAtEpochMillis <= request.endAtEpochMillis &&
-                            it.availableAtEpochMillis <= request.endAtEpochMillis
-                    }
-                    .maxByOrNull(BacktestFxRate::observedAtEpochMillis)
+                selectFx(request, position.currency, request.endAtEpochMillis)
                     ?.also { fx ->
                         require(request.endAtEpochMillis - fx.observedAtEpochMillis <= request.maxValuationFxAgeMillis) {
                             "Closing valuation FX rate is stale for ${position.currency}/${request.baseCurrency}"
                         }
-                    }?.rate
+                    }?.unitsOfBasePerUnit
                     ?: throw IllegalArgumentException(
                         "No point-in-time closing FX rate for ${position.currency}/${request.baseCurrency}"
                     )
@@ -779,7 +809,10 @@ object BacktestExecutionEngine {
             dividendReceivablesBase = dividendReceivablesBase,
             universeBasis = dataset.manifest.universeBasis,
             survivorshipBiasRisk = !pointInTimeUniverse,
-            equityCurve = equityCurve
+            equityCurve = equityCurve,
+            partialIntentIds = partial,
+            rejectedIntents = rejected,
+            equityCurveGapAtEpochMillis = curveGaps
         )
     }
 }

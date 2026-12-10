@@ -29,7 +29,7 @@ class BacktestPositionAccountingTest {
     )
 
     @Test
-    fun rejectsSellOrdersThatExceedThePositionAvailableAtExecutionTime() {
+    fun rejectsSellOrdersThatExceedThePositionAvailableAtExecutionTimeWithoutAbortingTheRun() {
         val request = request(listOf(
             intent("buy", BacktestSide.BUY, "1", 1_500L),
             intent("oversell", BacktestSide.SELL, "2", 2_500L)
@@ -39,9 +39,12 @@ class BacktestPositionAccountingTest {
                 if (index == 1) bar.copy(availableQuantity = d("0.5")) else bar
             }
         )
-        assertThrows(IllegalArgumentException::class.java) {
-            BacktestExecutionEngine.run(constrainedLiquidity, request)
-        }
+        val result = BacktestExecutionEngine.run(constrainedLiquidity, request)
+        assertEquals(
+            listOf(BacktestRejectedIntent("oversell", BacktestRejectionReason.INSUFFICIENT_POSITION)),
+            result.rejectedIntents
+        )
+        assertEquals(listOf("buy"), result.fills.map { it.intentId })
     }
 
     @Test
@@ -91,7 +94,7 @@ class BacktestPositionAccountingTest {
 
     @Test
     fun rejectsStaleFxInsteadOfReportingAnUnqualifiedEquityValue() {
-        val fx = BacktestFxRate("USD", "EUR", d("0.9"), 1_000L, 1_000L)
+        val fx = BacktestFxRate("EUR", "USD", d("0.9"), 1_000L, 1_000L)
         val usdRequest = request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L)))
             .copy(baseCurrency = "USD", fxRates = listOf(fx), maxValuationFxAgeMillis = 100L)
         assertThrows(IllegalArgumentException::class.java) {
@@ -103,8 +106,8 @@ class BacktestPositionAccountingTest {
     fun convertsClosingMarketValueUsingTheLatestAvailablePointInTimeFxRate() {
         val usdRequest = request(listOf(intent("buy", BacktestSide.BUY, "1", 1_500L)))
             .copy(baseCurrency = "USD", fxRates = listOf(
-                BacktestFxRate("USD", "EUR", d("0.9"), 1_000L, 1_000L),
-                BacktestFxRate("USD", "EUR", d("0.9"), 3_900L, 3_900L)
+                BacktestFxRate("EUR", "USD", d("0.9"), 1_000L, 1_000L),
+                BacktestFxRate("EUR", "USD", d("0.9"), 3_900L, 3_900L)
             ), maxValuationFxAgeMillis = 500L)
         val result = BacktestExecutionEngine.run(dataset(), usdRequest)
         assertEquals(0, result.positionValuations.single().marketValueBase.compareTo(d("99")))

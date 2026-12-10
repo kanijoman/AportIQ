@@ -7,6 +7,8 @@ import com.aportiq.core.domain.BacktestFxRate
 import com.aportiq.core.domain.BacktestFill
 import com.aportiq.core.domain.BacktestEquityPoint
 import com.aportiq.core.domain.BacktestPosition
+import com.aportiq.core.domain.BacktestRejectedIntent
+import com.aportiq.core.domain.BacktestRejectionReason
 import com.aportiq.core.domain.BacktestRunRequest
 import com.aportiq.core.domain.BacktestRunResult
 import com.aportiq.core.domain.BacktestSide
@@ -90,6 +92,26 @@ class BacktestExperimentPayloadCodecTest {
         assertEquals(true, encoded.contains("true"))
     }
 
+
+    @Test fun resultEncodingPersistsPartialRejectedAndCurveGapMarkersRegression() {
+        val plain = BacktestRunResult(
+            runId = "run-3", datasetFingerprint = "sha256:dataset", fills = emptyList<BacktestFill>(),
+            unfilledIntentIds = emptyList(), endingCash = BigDecimal("1000"), totalCostsBase = BigDecimal.ZERO,
+            openPositions = emptyList(), realizedPnlBase = BigDecimal.ZERO
+        )
+        val marked = plain.copy(
+            partialIntentIds = listOf("partial-1"),
+            rejectedIntents = listOf(BacktestRejectedIntent("rejected-1", BacktestRejectionReason.INSUFFICIENT_CASH)),
+            equityCurveGapAtEpochMillis = listOf(2_600L)
+        )
+
+        val encoded = BacktestExperimentPayloadCodec.encodeResult(marked)
+
+        assertEquals(true, encoded.contains("partial-1"))
+        assertEquals(true, encoded.contains("rejected-1") && encoded.contains("INSUFFICIENT_CASH"))
+        assertEquals(true, encoded.contains("2600"))
+        assertEquals(false, BacktestExperimentPayloadCodec.encodeResult(plain) == encoded)
+    }
 
     @Test fun resultEncodingPersistsCorporateActionEffects() {
         val result = BacktestRunResult(
