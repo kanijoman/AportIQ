@@ -11,6 +11,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -265,8 +266,10 @@ class EodhdMarketPriceProviderTest {
         assertEquals(null, provider(withoutVolume).fetch(request).single().volume)
 
         val negative = """[{"date":"2026-12-04","close":1.2345,"volume":-1}]"""
-        val failure = runCatching { provider(negative).fetch(request) }.exceptionOrNull()
-        assertTrue(failure is MarketPriceProviderException)
-        assertFalse((failure as MarketPriceProviderException).retryable)
+        val failure = assertThrows(MarketPriceProviderException::class.java) {
+            runBlocking { provider(negative).fetch(request) }
+        }
+        assertTrue(failure.message.orEmpty().contains("EODHD volume cannot be negative"))
+        assertFalse(failure.retryable)
     }
 }

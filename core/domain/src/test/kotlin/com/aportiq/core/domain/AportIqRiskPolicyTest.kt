@@ -45,13 +45,19 @@ class AportIqRiskPolicyTest : PreTradeEvaluatorFixture() {
     }
 
     @Test fun profileLooserThanAnyCeilingIsRejected() {
-        val looser = listOf(
-            atTheCeiling.copy(maxRiskPerTradePct = ceilings.maxRiskPerTradePct + BigDecimal("0.001")),
-            atTheCeiling.copy(maxDailyLossPct = ceilings.maxDailyLossPct + BigDecimal("0.001")),
-            atTheCeiling.copy(maxDrawdownPct = ceilings.maxDrawdownPct + BigDecimal("0.001"))
+        val looser = mapOf(
+            "Profile risk per trade exceeds the global guardrail" to
+                atTheCeiling.copy(maxRiskPerTradePct = ceilings.maxRiskPerTradePct + BigDecimal("0.001")),
+            "Profile daily loss exceeds the global guardrail" to
+                atTheCeiling.copy(maxDailyLossPct = ceilings.maxDailyLossPct + BigDecimal("0.001")),
+            "Profile drawdown exceeds the global guardrail" to
+                atTheCeiling.copy(maxDrawdownPct = ceilings.maxDrawdownPct + BigDecimal("0.001"))
         )
-        for (profile in looser) {
-            assertThrows(IllegalArgumentException::class.java) { RiskProfileValidator.validate(profile, ceilings) }
+        for ((reason, profile) in looser) {
+            val failure = assertThrows(IllegalArgumentException::class.java) {
+                RiskProfileValidator.validate(profile, ceilings)
+            }
+            assertEquals(reason, failure.message)
         }
     }
 }
