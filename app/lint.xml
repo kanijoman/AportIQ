@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- AGP 8.13 only packages the adaptive-icon XML from the v26 folder; the unqualified one is dropped and the manifest
+         cannot link @mipmap/ic_launcher (verified with processDebugResources), so ObsoleteSdkInt is a false positive here. -->
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+</lint>
