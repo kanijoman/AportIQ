@@ -1,0 +1,84 @@
+# UI y marca (para Claude)
+Identidad visual de AportIQ y reglas para las pantallas. Decisión de dirección: [DECISIONS.md](DECISIONS.md). Épica de UI/UX: #304.
+
+## Mapa del documento
+- Concepto y tono -> qué transmite la marca y cómo se escribe en la UI.
+- Paleta y contraste -> colores de marca, temas claro/oscuro y colores semánticos con su contraste.
+- Tipografía -> fuente, pesos y cifras tabulares.
+- Recursos gráficos -> qué hay en `design/brand/`, cómo se regeneran y de dónde sale cada uno.
+- En la app -> icono adaptativo, splash y recursos Android.
+- Play Console -> gráficos de la ficha y capturas.
+- Pendiente -> tema Material 3, navegación y accesibilidad (sub-issues de #304).
+
+## Concepto y tono
+- Herramienta privada, sobria y fiable. Sin gamificación, sin urgencia artificial, sin confeti. Coherente con «fail closed» y la aprobación humana.
+- Símbolo (dirección C, «monograma»): una `q` geométrica con el punto de la `i` en ámbar; es el «IQ» de AportIQ. Se lee bien a 48 px.
+- Nombre: **AportIQ** (la `Aport` en peso medio y la `IQ` en negrita).
+- Tono de los textos: español, tuteo, frases cortas y concretas; dice lo que ocurre y lo que falta («Falta la cotización de hoy»), no culpa ni alarma. Los avisos de riesgo nombran el límite y su valor.
+- El ámbar es la única nota cálida: marca, «paper» y avisos. No se usa para ganancia ni pérdida.
+
+## Paleta y contraste
+Marca (`app/src/main/res/values/colors.xml`):
+
+| Nombre | Hex | Uso |
+|---|---|---|
+| Grafito | `#1F2328` | fondo del icono y del splash, tema oscuro |
+| Crema | `#F2EFE9` | símbolo, fondo del tema claro |
+| Ámbar | `#F2A93B` | punto de la `i`, «paper», avisos |
+| Azul acero | `#5B7A99` | acento secundario, datos neutros |
+| Gris | `#8A9099` | bordes y texto deshabilitado (nunca texto de lectura) |
+
+Contraste medido (WCAG 2.x; mínimo AA: 4,5:1 en texto normal, 3:1 en texto grande y componentes):
+
+| Combinación | Ratio |
+|---|---|
+| Grafito sobre crema | 13,8 |
+| Texto secundario `#5A6168` sobre crema | 5,5 |
+| Crema sobre grafito | 13,8 |
+| Gris claro `#B4B9C0` sobre grafito | 8,0 |
+| Ámbar sobre grafito | 7,9 |
+| Grafito sobre ámbar (botón) | 7,9 |
+| Ámbar sobre crema | **1,7: no usar como texto ni icono sobre claro** |
+
+Colores semánticos (cada uno lleva además **signo, icono o etiqueta**; nunca solo color):
+
+| Significado | Claro sobre crema | Oscuro sobre grafito | Acompañamiento obligatorio |
+|---|---|---|---|
+| Ganancia | `#1B6B43` (5,7) | `#6FCF97` (8,3) | signo `+` y flecha arriba |
+| Pérdida | `#B3261E` (5,7) | `#FF8A80` (6,9) | signo `−` y flecha abajo |
+| Riesgo / aviso | `#8A5A00` (5,2) | `#F2A93B` (7,9) | icono de aviso y texto del límite |
+| Paper (simulado) | `#3F5D7A` (6,0) | `#9DB8D4` (7,7) | etiqueta «paper» siempre visible |
+
+## Tipografía
+- **Space Grotesk** (SIL Open Font License 1.1), pesos 500 y 700. Es la fuente del logotipo y la prevista para la UI (#298).
+- Importes y porcentajes con cifras tabulares (`font-feature-settings: "tnum"` / `fontFeatureSettings = "tnum"`) y alineados a la derecha; formato es-ES (`1.234,56 €`).
+- El archivo de la fuente no se versiona: el logotipo va convertido a trazados.
+
+## Recursos gráficos
+Fuentes en `design/brand/` (SVG, sin binarios opacos):
+
+| Archivo | Qué es |
+|---|---|
+| `icon.svg` | icono completo (fondo grafito + símbolo), base del icono de Play |
+| `symbol-foreground.svg` / `symbol-monochrome.svg` | capas del icono adaptativo |
+| `wordmark-light.svg` / `wordmark-dark.svg` | solo el nombre, para fondo claro y oscuro |
+| `lockup-light.svg` / `lockup-dark.svg` | símbolo + nombre |
+| `feature-graphic.svg` | gráfico de funciones de Play (1024×500) |
+| `play/icon-512.png`, `play/feature-graphic-1024x500.png` | exportaciones para Play Console (Chrome sin cabeza sobre los SVG) |
+| `build_brand.py` | genera los SVG: `python -I design/brand/build_brand.py <SpaceGrotesk[wght].ttf>` (necesita `fontTools`) |
+
+Origen y licencias: el símbolo es dibujo propio (geometría en `build_brand.py`); el nombre y el eslogan salen de Space Grotesk (© 2020 The Space Grotesk Project Authors, OFL 1.1) convertido a trazados; no hay fotos, iconos ni imágenes de terceros. Para regenerar los PNG: `chrome --headless=new --force-device-scale-factor=1 --window-size=512,512 --screenshot=icon-512.png file:///…/icon.svg` (1024×500 para el gráfico de funciones).
+
+## En la app
+- Icono adaptativo: `mipmap-anydpi-v26/ic_launcher*.xml` con fondo `brand_graphite`, primer plano `drawable/ic_launcher_foreground.xml` y capa `monochrome` para iconos temáticos (Android 13+). La carpeta debe seguir llamándose `-v26`: con AGP 8.13 la sin calificar no se empaqueta (lint `ObsoleteSdkInt` ignorado en `app/lint.xml`).
+- Splash: `androidx.core:core-splashscreen`; `Theme.AportIQ.Starting` muestra el símbolo sobre grafito y pasa a `Theme.AportIQ` (`MainActivity` llama a `installSplashScreen()`).
+- Si el símbolo cambia se actualizan a mano los dos vectores (mismas coordenadas que `build_brand.py`) y se regeneran los SVG y PNG.
+
+## Play Console
+- Icono 512×512 PNG y gráfico de funciones 1024×500: los de `design/brand/play/`.
+- Capturas de teléfono (mínimo 2, 16:9 o 9:16): se hacen con las pantallas rediseñadas (#300).
+- Textos de la ficha y política de privacidad: ver [OPERATIONS.md](OPERATIONS.md).
+
+## Pendiente
+- Tema Material 3 claro/oscuro con estos tokens y formateador es-ES (#298).
+- Navegación y flujos (#299), rediseño de pantallas (#300), accesibilidad (#301) y rondas en dispositivo (#303).
