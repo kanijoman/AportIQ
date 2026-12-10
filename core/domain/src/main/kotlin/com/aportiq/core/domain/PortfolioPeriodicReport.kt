@@ -98,10 +98,12 @@ object PortfolioPeriodicReportCalculator {
         }
 
         // Ordinary event reversals cancel both their original and compensating
-        // rows for period totals. Transfer pairs remain visible as operations but
+        // rows for period totals, but only when the reversal itself happened by the
+        // period end (point-in-time: the period valuations still contain an original
+        // that was reversed later). Transfer pairs remain visible as operations but
         // never count as owner cash flows.
         val reversedIds = input.ledgerEvents
-            .filter { it.reversesEventId != null }
+            .filter { it.reversesEventId != null && it.occurredAtEpochMillis <= input.periodEndEpochMillis }
             .flatMap { listOf(it.id, requireNotNull(it.reversesEventId)) }
             .toSet()
         val effectivePeriodEvents = input.ledgerEvents.filter { event ->

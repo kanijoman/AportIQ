@@ -84,10 +84,33 @@ interface FxObservationDao {
         rateType: String
     ): FxObservationEntity?
 
+    /** Latest revision of one observation (same pair, time, source and type) received up to [receivedAtEpochMillis]. */
+    @Query("""
+        SELECT * FROM fx_observations
+        WHERE baseCurrency = :baseCurrency
+          AND quoteCurrency = :quoteCurrency
+          AND observedAtEpochMillis = :observedAtEpochMillis
+          AND source = :source
+          AND rateType = :rateType
+          AND receivedAtEpochMillis <= :receivedAtEpochMillis
+        ORDER BY receivedAtEpochMillis DESC
+        LIMIT 1
+    """)
+    suspend fun findLatestRevision(
+        baseCurrency: String,
+        quoteCurrency: String,
+        observedAtEpochMillis: Long,
+        receivedAtEpochMillis: Long,
+        source: String,
+        rateType: String
+    ): FxObservationEntity?
+
     /**
      * Append atomically: an identical replay is idempotent, while a different
      * payload for an existing natural identity is rejected without replacing
-     * the original observation.
+     * the original observation. Re-downloading a rate that has not changed since
+     * its latest revision adds no row (the first reception is kept), so repeated
+     * syncs over a long window do not grow the history; only real corrections do.
      */
     @Transaction
     suspend fun appendOnly(observations: List<FxObservationEntity>) {
@@ -101,7 +124,17 @@ interface FxObservationDao {
                 observation.rateType
             )
             if (existing == null) {
-                insert(observation)
+                val latest = findLatestRevision(
+                    observation.baseCurrency,
+                    observation.quoteCurrency,
+                    observation.observedAtEpochMillis,
+                    observation.receivedAtEpochMillis,
+                    observation.source,
+                    observation.rateType
+                )
+                val unchanged = latest != null &&
+                    latest.rate.toBigDecimal().compareTo(observation.rate.toBigDecimal()) == 0
+                if (!unchanged) insert(observation)
             } else {
                 require(existing.rate.toBigDecimal().compareTo(observation.rate.toBigDecimal()) == 0) {
                     "Conflicting FX payload for an existing observation identity"

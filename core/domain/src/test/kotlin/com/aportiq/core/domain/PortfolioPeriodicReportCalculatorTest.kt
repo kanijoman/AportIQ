@@ -111,6 +111,22 @@ class PortfolioPeriodicReportCalculatorTest {
     }
 
     @Test
+    fun reversalAfterPeriodEndKeepsTheOriginalInPeriodTotalsRegression() {
+        val report = PortfolioPeriodicReportCalculator.calculate(
+            input(
+                events = listOf(
+                    event("original", LedgerType.BUY, "-20", fee = "2", at = 400L),
+                    event("late-reversal", LedgerType.BUY, "-20", fee = "2", at = 1_500L, reverses = "original")
+                )
+            )
+        )
+
+        assertEquals(mapOf("EUR" to d("2")), report.feesByCurrency)
+        assertEquals(mapOf(LedgerType.BUY to 1), report.operationCounts)
+        assertEquals(listOf(400L), report.operations.map { it.occurredAtEpochMillis })
+    }
+
+    @Test
     fun rejectsInvalidPeriodValuationBoundariesAndCurrencyMismatches() {
         assertThrows(IllegalArgumentException::class.java) {
             PortfolioPeriodicReportCalculator.calculate(input(start = 1_000L, end = 100L))

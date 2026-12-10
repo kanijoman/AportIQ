@@ -1423,7 +1423,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 append("Periodo UTC: " + complete.first().metadata.valuationDateUtc + " – " +
                     latest.metadata.valuationDateUtc + ". ")
                 append("Muestras: " + metrics.returnSampleCount + " retornos (" +
-                    metrics.periodsPerYear + " periodos/año).\n")
+                    metrics.periodsPerYear + " periodos/año).")
+                if (report.missingDailyObservations > 0) {
+                    append(" Días sin snapshot: " + report.missingDailyObservations + ".")
+                }
+                append("\n")
                 append("Volatilidad anualizada: " + percent(metrics.annualizedVolatility) + ". ")
                 append("Drawdown máximo: " + percent(metrics.maximumDrawdown) + ".")
                 if (metrics.maximumDrawdownRecoveryAtEpochMillis == null && metrics.maximumDrawdown.signum() > 0) {

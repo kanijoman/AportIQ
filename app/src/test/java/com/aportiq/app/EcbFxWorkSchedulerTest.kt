@@ -67,4 +67,34 @@ class EcbFxWorkSchedulerTest {
         assertEquals(LocalDate.parse("2026-11-29"), window.startDate)
         assertEquals(LocalDate.parse("2026-12-06"), window.endDate)
     }
+
+    @Test
+    fun syncWindowBackfillsFromTheEarliestLedgerEventRegression() {
+        val window = EcbFxSyncWindow.forInstant(
+            Instant.parse("2026-12-05T23:30:00Z"),
+            earliestEventAt = Instant.parse("2026-10-15T09:00:00Z")
+        )
+
+        assertEquals(LocalDate.parse("2026-10-08"), window.startDate)
+        assertEquals(LocalDate.parse("2026-12-05"), window.endDate)
+    }
+
+    @Test
+    fun syncWindowKeepsTheDefaultLookbackForMissingOrSameDayEvents() {
+        val now = Instant.parse("2026-12-05T23:30:00Z")
+
+        listOf(null, Instant.parse("2026-12-05T10:00:00Z")).forEach { earliest ->
+            assertEquals(LocalDate.parse("2026-11-28"), EcbFxSyncWindow.forInstant(now, earliest).startDate)
+        }
+    }
+
+    @Test
+    fun syncWindowBackfillIsCappedAtFiveYears() {
+        val window = EcbFxSyncWindow.forInstant(
+            Instant.parse("2026-12-05T23:30:00Z"),
+            earliestEventAt = Instant.parse("2001-01-01T00:00:00Z")
+        )
+
+        assertEquals(LocalDate.parse("2026-12-05").minusDays(EcbFxSyncWindow.MAX_BACKFILL_DAYS), window.startDate)
+    }
 }

@@ -246,7 +246,10 @@ object PortfolioPerformanceCalculator {
             if (amount.signum() == 0 || currency == baseCurrency) return amount
             val conversion = convertCurrency(
                 amount, currency, baseCurrency, at, maxDataAgeMillis,
-                fxObservations, fxSelectionPolicy, purpose
+                fxObservations, fxSelectionPolicy, purpose,
+                knownAtEpochMillis = at,
+                fallbackKnownAtEpochMillis =
+                    if (purpose == FxConversionPurpose.TRANSACTION) valuationAtEpochMillis else null
             )
             conversion.observation?.let(usedFx::add)
             if (purpose == FxConversionPurpose.VALUATION) conversion.observation?.let(valuationFx::add)
@@ -386,6 +389,14 @@ object PortfolioPerformanceCalculator {
         )
     }
 
+    /**
+     * Bitemporal selection: the rate must have been observed by [at] (the event or valuation
+     * time) and known by [knownAtEpochMillis]. The strict selection (`knownAt == at`) always wins,
+     * so a rate backfilled later never restates an operation already priced. Only when the
+     * strict selection finds nothing, historical accounting of an operation retries with
+     * [fallbackKnownAtEpochMillis] (the valuation time), so a rate received after the operation
+     * but before the valuation still prices it instead of blocking every snapshot.
+     */
     private fun convertCurrency(
         amount: BigDecimal,
         fromCurrency: String,
@@ -394,10 +405,36 @@ object PortfolioPerformanceCalculator {
         maxAgeMillis: Long,
         observations: List<FxObservation>,
         policy: FxRateSelectionPolicy,
-        purpose: FxConversionPurpose
+        purpose: FxConversionPurpose,
+        knownAtEpochMillis: Long = at,
+        fallbackKnownAtEpochMillis: Long? = null
     ): FxConversion {
-        val candidate = observations.asSequence()
-            .filter { it.observedAtEpochMillis <= at && it.receivedAtEpochMillis <= at }
+        val candidate = selectFxCandidate(
+            fromCurrency, toCurrency, at, maxAgeMillis, observations, policy, purpose, knownAtEpochMillis
+        ) ?: fallbackKnownAtEpochMillis?.let {
+            selectFxCandidate(fromCurrency, toCurrency, at, maxAgeMillis, observations, policy, purpose, it)
+        } ?: throw LedgerException("Missing fresh FX observation for $fromCurrency/$toCurrency at $at")
+        val observation = candidate.observation
+        val converted = if (candidate.inverse) {
+            amount.divide(observation.rate, FX_SCALE, roundingMode)
+        } else {
+            amount.multiply(observation.rate)
+        }
+        return FxConversion(converted, observation)
+    }
+
+    private fun selectFxCandidate(
+        fromCurrency: String,
+        toCurrency: String,
+        at: Long,
+        maxAgeMillis: Long,
+        observations: List<FxObservation>,
+        policy: FxRateSelectionPolicy,
+        purpose: FxConversionPurpose,
+        knownAtEpochMillis: Long
+    ): FxCandidate? =
+        observations.asSequence()
+            .filter { it.observedAtEpochMillis <= at && it.receivedAtEpochMillis <= knownAtEpochMillis }
             .filter { at - it.observedAtEpochMillis <= maxAgeMillis }
             .mapNotNull { observation ->
                 val typeRank = policy.rateTypeRank(observation.rateType, purpose) ?: return@mapNotNull null
@@ -418,16 +455,6 @@ object PortfolioPerformanceCalculator {
                     .thenBy { it.directionRank }
             )
             .firstOrNull()
-            ?: throw LedgerException("Missing fresh FX observation for $fromCurrency/$toCurrency at $at")
-
-        val observation = candidate.observation
-        val converted = if (candidate.inverse) {
-            amount.divide(observation.rate, FX_SCALE, roundingMode)
-        } else {
-            amount.multiply(observation.rate)
-        }
-        return FxConversion(converted, observation)
-    }
 
     private fun validateMarketPrices(observations: List<MarketPriceObservation>) {
         observations.forEach {

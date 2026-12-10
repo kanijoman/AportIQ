@@ -213,6 +213,51 @@ class PortfolioReturnsCalculatorTest {
         )
     }
 
+    @Test
+    fun timeWeightedReturnKeepsABoundedPrecisionOverManySubperiodsRegression() {
+        val valuations = (0..300).map { index ->
+            PortfolioValuation(
+                valuationAtEpochMillis = index.toLong(),
+                totalEquity = d("100").add(BigDecimal(index).divide(d("3"), 20, java.math.RoundingMode.HALF_EVEN))
+            )
+        }
+
+        val result = PortfolioReturnsCalculator.calculateTwr(valuations)
+
+        assertTrue(
+            "TWR precision grew to ${result.precision()} digits",
+            result.precision() <= java.math.MathContext.DECIMAL128.precision
+        )
+        assertTrue(result.subtract(BigDecimal.ONE).abs() < d("0.000000000001"))
+    }
+
+    @Test
+    fun moneyWeightedReturnSolvesAFortyYearHorizonRegression() {
+        val terminal = d("1.07").pow(40).multiply(d("100"))
+
+        val result = PortfolioReturnsCalculator.calculateMwr(
+            cashFlows = listOf(PortfolioCashFlow(d("100"), 0L, ExternalCashFlowType.DEPOSIT)),
+            terminalValue = terminal,
+            terminalAtEpochMillis = 40L * MILLIS_PER_YEAR
+        )
+
+        assertTrue(result.subtract(d("0.07")).abs() < d("0.000000001"))
+    }
+
+    @Test
+    fun moneyWeightedReturnSolvesAShortWindowWithAHugeAnnualizedReturnRegression() {
+        val sevenDays = 7L * 24L * 60L * 60L * 1000L
+
+        val result = PortfolioReturnsCalculator.calculateMwr(
+            cashFlows = listOf(PortfolioCashFlow(d("100"), 0L, ExternalCashFlowType.DEPOSIT)),
+            terminalValue = d("150"),
+            terminalAtEpochMillis = sevenDays
+        )
+
+        val expected = Math.pow(1.5, 365.0 / 7.0) - 1.0
+        assertTrue(Math.abs(result.toDouble() / expected - 1.0) < 1e-9)
+    }
+
     private companion object {
         const val MILLIS_PER_YEAR = 365L * 24L * 60L * 60L * 1000L
     }

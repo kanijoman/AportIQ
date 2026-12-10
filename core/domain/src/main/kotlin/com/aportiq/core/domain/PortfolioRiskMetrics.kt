@@ -9,7 +9,13 @@ data class RiskValuationPoint(
     val observedAtEpochMillis: Long,
     val equityBase: BigDecimal,
     /** Net external deposit (+) / withdrawal (-) since the previous valuation. */
-    val externalFlowSincePrevious: BigDecimal = BigDecimal.ZERO
+    val externalFlowSincePrevious: BigDecimal = BigDecimal.ZERO,
+    /**
+     * Nominal annualization periods elapsed since the previous point (1.0 for a regular daily
+     * series, 2.0 across a one-day gap). The return of a longer interval is scaled by
+     * `1/sqrt(periods)` in the volatility, so a gap is not counted as a one-period move.
+     */
+    val periodsSincePrevious: Double = 1.0
 )
 
 data class PortfolioRiskMetrics(
@@ -61,7 +67,9 @@ data class PortfolioExposureConcentration(
 data class PortfolioRiskReport(
     val baseCurrency: String,
     val metrics: PortfolioRiskMetrics,
-    val concentration: PortfolioExposureConcentration
+    val concentration: PortfolioExposureConcentration,
+    /** UTC days without a snapshot between the first and the last of the daily series. */
+    val missingDailyObservations: Int = 0
 )
 
 /**
@@ -87,6 +95,7 @@ object PortfolioRiskMetricsCalculator {
         valuations.forEachIndexed { index, point ->
             require(point.observedAtEpochMillis >= 0L) { "Valuation timestamps cannot be negative" }
             require(point.equityBase.signum() > 0) { "Portfolio equity must be positive" }
+            require(point.periodsSincePrevious > 0.0) { "Elapsed periods must be positive" }
             if (index > 0) {
                 require(point.observedAtEpochMillis > valuations[index - 1].observedAtEpochMillis) {
                     "Valuation timestamps must be strictly increasing"
@@ -108,8 +117,11 @@ object PortfolioRiskMetricsCalculator {
             wealthIndex += wealthIndex.last().multiply(factor, mathContext)
         }
 
-        val mean = returns.average()
-        val squaredDeviationSum = returns.sumOf { (it - mean) * (it - mean) }
+        val periodReturns = returns.mapIndexed { index, value ->
+            value / sqrt(valuations[index + 1].periodsSincePrevious)
+        }
+        val mean = periodReturns.average()
+        val squaredDeviationSum = periodReturns.sumOf { (it - mean) * (it - mean) }
         val sampleVariance = squaredDeviationSum / (returns.size - 1)
         val annualizedVolatility = sqrt(sampleVariance * periodsPerYear)
         require(annualizedVolatility.isFinite()) { "Annualized volatility exceeds supported numeric range" }

@@ -66,7 +66,7 @@ Qué proveedores de mercado y FX usa AportIQ, cómo se integran, sincronizan y v
 
 | Trabajo | Worker | Cadencia | Ventana |
 |---|---|---|---|
-| `ecb-fx-reference-sync` | `EcbFxSyncWorker` en `app/src/main/java/com/aportiq/app/EcbFxWork.kt` | 24 h, flex 6 h, red requerida | 7 días naturales UTC hasta hoy; USD y GBP |
+| `ecb-fx-reference-sync` | `EcbFxSyncWorker` en `app/src/main/java/com/aportiq/app/EcbFxWork.kt` | 24 h, flex 6 h, red requerida | 7 días naturales UTC hasta hoy, ampliados hacia atrás hasta la primera operación del ledger (menos 7 días; tope 5 años); USD y GBP; volver a descargar una tasa sin cambios no añade filas (solo las correcciones) |
 | `eodhd-market-price-sync` | `EodhdMarketPriceWorker` en `app/src/main/java/com/aportiq/app/EodhdMarketPriceWorker.kt` | 24 h, flex 6 h, red requerida | últimos 30 días |
 
 - Programados al arrancar la app con `KEEP` y backoff exponencial; WorkManager puede aplazarlos, no son un disparador al cierre. La sincronización EOD también se lanza a mano desde la pantalla.

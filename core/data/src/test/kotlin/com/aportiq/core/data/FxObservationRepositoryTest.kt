@@ -138,6 +138,20 @@ class FxObservationRepositoryTest {
         assertEquals(0, loaded.rate.compareTo(BigDecimal("0.91")))
     }
 
+    @Test fun redownloadingAnUnchangedRateDoesNotAddARevisionButACorrectionDoesRegression() = runBlocking {
+        repository.save(listOf(observation("0.91", 100, 110)))
+        repository.save(listOf(observation("0.91", 100, 210)))
+        repository.save(listOf(observation("0.91", 100, 310)))
+        assertEquals(1, database.fxObservationDao().count())
+
+        repository.save(listOf(observation("0.92", 100, 410)))
+        repository.save(listOf(observation("0.92", 100, 510)))
+
+        assertEquals(2, database.fxObservationDao().count())
+        assertEquals(0, repository.observationsAsOf("ecb", FxRateType.REFERENCE, 450, 400).single().rate
+            .compareTo(BigDecimal("0.92")))
+    }
+
     @Test fun conflictingPayloadForTheSameObservationIdentityIsRejectedWithoutReplacingStoredRate() = runBlocking {
         repository.save(listOf(observation("0.91", 100, 110)))
         try {
