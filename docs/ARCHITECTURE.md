@@ -58,7 +58,7 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 | Backtesting | `BacktestExecutionEngine.kt`, `BacktestRejections.kt`, `BacktestDatasetIntegrity.kt`, `BacktestWalkForwardPlanner.kt`, `BacktestWalkForwardEvaluator.kt`, `BacktestRiskMetrics.kt`, `BacktestEquityCurveSampler.kt` | `BacktestExperimentRunner.kt`, `BacktestExperimentDao.kt`, `BacktestDatasetDao.kt`, `BacktestExperimentPayloadCodec.kt`, `BacktestWalkForwardEvaluationDao.kt`, `BacktestWalkForwardEvaluationPayloadCodec.kt`, `BacktestWalkForwardEvaluationStore.kt` | — |
 | Informes | `PortfolioReturns.kt`, `PortfolioPeriodicReport.kt`, `BenchmarkReporting.kt`, `BenchmarkSelectionPolicy.kt` | — | exportación CSV en `PortfolioViewModel.kt` |
 | Contrato de estrategia | `StrategySignal.kt` | — | — |
-| UI y arranque | — | — | `MainActivity.kt`, `PortfolioScreen.kt`, `PortfolioViewModel.kt`, `PortfolioSummaryText.kt` (textos de resumen y `runCatchingCancellable`), `AportIqApplication.kt` |
+| UI y arranque | — | — | `MainActivity.kt`, `PortfolioScreen.kt` (cabecera y barra de navegación), `AppTab.kt` y una pestaña por fichero (`PortfolioTab.kt`, `OperationsTab.kt`, `PaperTab.kt`, `RiskTab.kt`, `ReportsTab.kt`) con sus secciones (`PortfolioSections.kt`, `InstrumentsSection.kt`, `MarketSettingsForms.kt`, `OperationForm.kt`, `FormFields.kt`), tema y componentes (`AportIqTheme.kt`, `UiComponents.kt`), formateador es-ES (`UiFormat.kt`), `PortfolioViewModel.kt`, `PortfolioSummaryText.kt` (textos de resumen y `runCatchingCancellable`), `AportIqApplication.kt` |
 
 - Existen solo en dominio/datos y pruebas, sin UI ni flujo productivo: contrato de señales, backtesting y walk-forward, selección y comparación de benchmarks.
 
@@ -100,7 +100,7 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 ## Composición y concurrencia
 
 - Sin framework de DI. `PortfolioViewModel` (`AndroidViewModel`) es la raíz de composición de la UI: obtiene las bases con `get(context)` y construye repositorios, proveedores, runtime paper y casos de uso. Los workers construyen sus dependencias en `doWork()` y exponen lambdas `internal` para sustituirlas en tests.
-- Una sola `MainActivity` con Compose (`PortfolioScreen`); el estado se publica como `StateFlow`.
+- Una sola `MainActivity` con Compose (`PortfolioScreen`, barra inferior de 5 pestañas); el estado se publica como `StateFlow` y el de los formularios sobrevive a rotación y muerte de proceso con `rememberSaveable`.
 - `AportIqApplication` programa al arrancar tres trabajos periódicos únicos (`KEEP`, 24 h con flex de 6 h, backoff exponencial): FX y precios EOD (ambos con red `CONNECTED`) y snapshot diario de riesgo. WorkManager no garantiza ejecutar a la hora de cierre.
 - Bases Room como singletons por proceso. HTTP bloqueante (`HttpURLConnection`) despachado a `Dispatchers.IO`; nada de red en el hilo principal.
 - El tiempo se lee de `System.currentTimeMillis()` o de lambdas `now` inyectables; falta un `Clock` común (#234).
@@ -117,7 +117,7 @@ Rutas relativas a `core/domain/src/main/kotlin/com/aportiq/core/domain/`, `core/
 
 ## Límites conocidos
 
-- `PortfolioViewModel.kt` (1348 líneas), `PortfolioDatabase.kt` (989) y `PortfolioScreen.kt` concentran demasiadas responsabilidades, con reglas de negocio dentro de DAO (#234, #235, #238).
+- `PortfolioViewModel.kt` (1348 líneas), `PortfolioDatabase.kt` (989) concentran demasiadas responsabilidades, con reglas de negocio dentro de DAO (#234, #235).
 - UI y repositorios aún intercambian entidades Room en lugar de tipos de dominio (#240).
 - Esquemas Room v4–v8 de `PortfolioDatabase` sin exportar (#229).
 - Paper y real no tienen un modo de cuenta explícito que los aísle en datos e informes (#202).
