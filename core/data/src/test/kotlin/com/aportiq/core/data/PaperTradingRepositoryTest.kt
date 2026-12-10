@@ -46,7 +46,7 @@ class PaperTradingRepositoryTest {
         portfolios.createPortfolio("Paper", "EUR")
         val portfolio = portfolios.observePortfolios().let { it.first().single() }
         portfolioId = portfolio.id
-        accountId = portfolios.createManualBrokerAccount(portfolioId, "Paper account").id
+        accountId = portfolios.createManualBrokerAccount(portfolioId, "Paper account", BrokerAccountMode.PAPER).id
         db.portfolioDao().insertInstrument(InstrumentEntity("instrument-1", "ABC", "ABC", "EUR", "EQUITY"))
         db.portfolioDao().insertListing(ListingEntity(
             "listing-1", "instrument-1", "XPAR", "ABC", "EUR",
@@ -170,7 +170,7 @@ class PaperTradingRepositoryTest {
         paper.persistApprovedOrder("proposal-1", order(), "order-v1", now + 2)
         assertTrue(paper.recordExecution("paper-order-1", fill()))
         assertFalse(paper.recordExecution("paper-order-1", fill()))
-        val ledger = PortfolioRepository(db.portfolioDao()).ledgerEvents(portfolioId)
+        val ledger = PortfolioRepository(db.portfolioDao()).ledgerEventsWithPaper(portfolioId)
         assertEquals(listOf("fund-paper", "paper-fill-execution-1"), ledger.map { it.id })
         assertEquals("-21", BigDecimal(ledger.last().cashAmount).stripTrailingZeros().toPlainString())
         assertEquals(1, paper.executionsForOrder("paper-order-1").size)
@@ -185,7 +185,7 @@ class PaperTradingRepositoryTest {
             paper.recordExecution("paper-order-1", fill().copy(price = BigDecimal("11")))
             fail("Execution id collision must be rejected")
         } catch (_: IllegalArgumentException) { }
-        assertEquals(2, PortfolioRepository(db.portfolioDao()).ledgerEvents(portfolioId).size)
+        assertEquals(2, PortfolioRepository(db.portfolioDao()).ledgerEventsWithPaper(portfolioId).size)
     }
 
     @Test fun brokerStateSurvivesRepositoryRecreationAndCannotCrossPortfolio() = runBlocking {

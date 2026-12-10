@@ -106,7 +106,7 @@ Nada de esto está implementado. AportIQ nunca transmite órdenes al broker en e
 - Aprobación humana obligatoria, ligada a la versión exacta de la orden y con caducidad ante cambios materiales (#17, #246). La pantalla debe mostrar cartera, instrumento, lado, cantidad, tipo, límite, precio observado, costes y FX estimados, impacto y resultado de los controles.
 - Rechazo o timeout nunca ejecutan. Cada orden tiene ID interno estable y clave idempotente; ante resultado incierto se consulta por `clientOrderId` antes de reintentar.
 - Aceptación por el broker ≠ ejecución; cada fill parcial es un evento de ledger independiente; reconciliar siempre.
-- Paper y real aislados: credenciales, endpoints, cuentas y ledger separados (#202).
+- Paper y real aislados (#202): una cuenta es `REAL` o `PAPER` y solo las `PAPER` aceptan propuestas y sesiones paper (`proposeOrder` y `PaperTradingRuntime.sessionFor` lo exigen); los eventos `PAPER` no entran en el ledger real. La guarda preoperación mide una propuesta paper con lo que tiene la cuenta `PAPER` (efectivo y unidades), el equity y la historia de pérdidas de la cartera real (ensayo contra el capital real); valorar el libro paper por separado queda en el backlog. Credenciales y endpoints aislados al llegar un broker real.
 
 ## Límites conocidos
 

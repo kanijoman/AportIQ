@@ -34,13 +34,6 @@ data class PortfolioEntity(
     val createdAtEpochMillis: Long
 )
 
-@Entity(tableName = "broker_accounts", indices = [Index("provider")])
-data class BrokerAccountEntity(
-    @PrimaryKey val id: String,
-    val provider: String,
-    val displayName: String
-)
-
 @Entity(tableName = "portfolio_broker_accounts", primaryKeys = ["portfolioId", "brokerAccountId"],
     foreignKeys = [
         ForeignKey(entity = PortfolioEntity::class, parentColumns = ["id"], childColumns = ["portfolioId"], onDelete = ForeignKey.CASCADE),
@@ -465,6 +458,8 @@ interface PortfolioDao {
     @Query("SELECT * FROM portfolios ORDER BY createdAtEpochMillis DESC, id") fun observePortfolios(): Flow<List<PortfolioEntity>>
     @Query("SELECT * FROM portfolios WHERE id = :id LIMIT 1") suspend fun getPortfolio(id: String): PortfolioEntity?
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertBrokerAccount(account: BrokerAccountEntity)
+    @Query("SELECT * FROM broker_accounts WHERE id = :id LIMIT 1")
+    suspend fun getBrokerAccount(id: String): BrokerAccountEntity?
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun linkBrokerAccount(link: PortfolioBrokerAccountCrossRef)
     @Transaction
     suspend fun ensureManualBrokerAccount(portfolioId: String): String {
@@ -551,6 +546,12 @@ interface PortfolioDao {
     @Query("SELECT * FROM ledger_events WHERE portfolioId = :portfolioId ORDER BY occurredAtEpochMillis, rowid")
     suspend fun getLedgerEvents(portfolioId: String): List<LedgerEventEntity>
 
+    @Query(
+        "SELECT * FROM ledger_events WHERE portfolioId = :portfolioId AND (brokerAccountId IS NULL OR " +
+            "brokerAccountId NOT IN (SELECT id FROM broker_accounts WHERE mode = 'PAPER')) " +
+            "ORDER BY occurredAtEpochMillis, rowid"
+    )
+    suspend fun getRealLedgerEvents(portfolioId: String): List<LedgerEventEntity>
     @Query("SELECT * FROM ledger_events WHERE portfolioId = :portfolioId AND brokerAccountId = :accountId AND accountAttribution = 'ACCOUNT' ORDER BY occurredAtEpochMillis, rowid")
     suspend fun getLedgerEventsForAccount(portfolioId: String, accountId: String): List<LedgerEventEntity>
 
@@ -962,7 +963,7 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
 val PORTFOLIO_DATABASE_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
     MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-    MIGRATION_11_12, MIGRATION_12_13
+    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14
 )
 
 @Database(
@@ -975,7 +976,7 @@ val PORTFOLIO_DATABASE_MIGRATIONS: Array<Migration> = arrayOf(
         BacktestDatasetEntity::class, BacktestWalkForwardEvaluationEntity::class, RiskProfileEntity::class,
         KillSwitchChangeEntity::class, PreTradeDecisionEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {

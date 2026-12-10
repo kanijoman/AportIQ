@@ -3,6 +3,7 @@ package com.aportiq.app
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.aportiq.core.data.BrokerAccountMode
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PaperTradingRepository
@@ -67,7 +68,7 @@ class PaperTradingRuntimeIntegrationTest {
         portfolioRepository = PortfolioRepository(database.portfolioDao())
         portfolioRepository.createPortfolio("Paper integration", "USD")
         portfolioId = portfolioRepository.observePortfolios().let { it.first().single().id }
-        accountId = portfolioRepository.createManualBrokerAccount(portfolioId, "USD paper").id
+        accountId = portfolioRepository.createManualBrokerAccount(portfolioId, "USD paper", BrokerAccountMode.PAPER).id
         database.portfolioDao().insertInstrument(
             InstrumentEntity(instrumentId, "ABC", "ABC Inc.", "USD", "EQUITY")
         )
@@ -200,20 +201,20 @@ class PaperTradingRuntimeIntegrationTest {
         val accepted = result as BrokerOrderSubmission.Accepted
         assertEquals(accepted.order.quantity, accepted.order.filledQuantity)
         assertEquals(1, paperRepository.executionsForOrder(accepted.order.brokerOrderId).size)
-        assertEquals(2, portfolioRepository.ledgerEvents(portfolioId).size)
+        assertEquals(2, portfolioRepository.ledgerEventsWithPaper(portfolioId).size)
 
         // A new runtime simulates process death: Room restores the snapshot,
         // replays the fill idempotently and verifies it against the ledger.
         runtime().sessionFor(portfolioId, accountId, "USD")
         assertEquals(1, paperRepository.executionsForOrder(accepted.order.brokerOrderId).size)
-        assertEquals(2, portfolioRepository.ledgerEvents(portfolioId).size)
+        assertEquals(2, portfolioRepository.ledgerEventsWithPaper(portfolioId).size)
     }
 
     @Test
     fun restartRecoversFillWhenProcessStopsAfterSnapshotBeforeOrderLedgerSync() = runBlocking {
         val (proposalId, request) = approvedMarketProposal()
         val accountSnapshot = com.aportiq.core.domain.LedgerProjector.projectDetailed(
-            portfolioRepository.ledgerEvents(portfolioId).map { row ->
+            portfolioRepository.ledgerEventsWithPaper(portfolioId).map { row ->
                 com.aportiq.core.domain.LedgerEvent(
                     type = com.aportiq.core.domain.LedgerType.valueOf(row.type),
                     currency = row.currency,
@@ -254,14 +255,15 @@ class PaperTradingRuntimeIntegrationTest {
         val orders = paperRepository.ordersForPortfolio(portfolioId)
         assertEquals(1, orders.size)
         assertEquals(1, paperRepository.executionsForOrder(orders.single().id).size)
-        assertEquals(2, portfolioRepository.ledgerEvents(portfolioId).size)
+        assertEquals(2, portfolioRepository.ledgerEventsWithPaper(portfolioId).size)
     }
 
     @Test
     fun runtimeCreatesIndependentSessionsForDifferentBrokerAccounts() = runBlocking {
         val secondAccountId = portfolioRepository.createManualBrokerAccount(
             portfolioId,
-            "Second USD paper"
+            "Second USD paper",
+            BrokerAccountMode.PAPER
         ).id
         portfolioRepository.appendEvent(
             LedgerEventEntity(
@@ -302,7 +304,7 @@ class PaperTradingRuntimeIntegrationTest {
         }
 
         assertTrue(paperRepository.ordersForPortfolio(portfolioId).isEmpty())
-        assertEquals(1, portfolioRepository.ledgerEvents(portfolioId).size)
+        assertEquals(1, portfolioRepository.ledgerEventsWithPaper(portfolioId).size)
     }
 
     @Test

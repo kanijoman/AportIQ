@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.aportiq.core.data.BrokerAccountEntity
+import com.aportiq.core.data.BrokerAccountMode
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.domain.AssetClass
@@ -60,6 +61,7 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                 var cashFlow by remember { mutableStateOf("") }
                 var cashFlowCurrency by remember { mutableStateOf("EUR") }
                 var accountName by remember { mutableStateOf("") }
+                var accountIsPaper by remember { mutableStateOf(false) }
                 var cashFlowAttribution by remember { mutableStateOf("ACCOUNT") }
                 var transferAmount by remember { mutableStateOf("") }
                 var transferPendingCorrection by remember { mutableStateOf<Pair<LedgerEventEntity, LedgerEventEntity>?>(null) }
@@ -268,9 +270,15 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
 
                             Text("Cuentas de la cartera", style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(accountName, { accountName = it }, label = { Text("Nueva cuenta manual") }, modifier = Modifier.fillMaxWidth())
+                            FilterChip(
+                                selected = accountIsPaper,
+                                onClick = { accountIsPaper = !accountIsPaper },
+                                label = { Text("Cuenta paper (simulada, solo para órdenes paper)") }
+                            )
                             Button(onClick = {
-                                portfolioViewModel.createBrokerAccount(accountName)
+                                portfolioViewModel.createBrokerAccount(accountName, accountIsPaper)
                                 accountName = ""
+                                accountIsPaper = false
                             }, enabled = accountName.isNotBlank()) { Text("Añadir cuenta") }
 
                             HorizontalDivider()
@@ -715,7 +723,10 @@ private fun PortfolioLedgerSummarySection(
             FilterChip(
                 selected = selectedAccountId == account.id,
                 onClick = { onSelectAccount(account.id) },
-                label = { Text(account.displayName) }
+                label = {
+                    val suffix = if (account.mode == BrokerAccountMode.PAPER) " · paper" else ""
+                    Text(account.displayName + suffix)
+                }
             )
         }
     }

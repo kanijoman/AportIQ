@@ -1,5 +1,6 @@
 package com.aportiq.app
 
+import com.aportiq.core.data.BrokerAccountMode
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.PaperTradingRepository
 import com.aportiq.core.data.PortfolioRepository
@@ -93,7 +94,10 @@ class PaperTradingRuntime(
             val account = portfolioRepository.brokerAccounts(portfolioId)
                 .singleOrNull { it.id == accountId }
                 ?: throw IllegalArgumentException("Broker account is not linked to the selected portfolio")
-            val ledger = portfolioRepository.ledgerEvents(portfolioId).map(LedgerEventEntity::toDomain)
+            require(account.mode == BrokerAccountMode.PAPER) {
+                "Paper sessions only run on PAPER broker accounts"
+            }
+            val ledger = portfolioRepository.ledgerEventsWithPaper(portfolioId).map(LedgerEventEntity::toDomain)
             val projection = LedgerProjector.projectDetailed(ledger)
             val accountSnapshot = projection.accounts[accountId]
                 ?: PortfolioSnapshot(emptyMap(), emptyMap())
@@ -109,7 +113,7 @@ class PaperTradingRuntime(
                     "A paper session cannot change currency during its lifetime"
                 }
                 cached.session.recoverLedgerFromRestoredState()
-                val latestLedger = portfolioRepository.ledgerEvents(portfolioId)
+                val latestLedger = portfolioRepository.ledgerEventsWithPaper(portfolioId)
                     .map(LedgerEventEntity::toDomain)
                 val latestSnapshot = LedgerProjector.projectDetailed(latestLedger)
                     .accounts[accountId] ?: PortfolioSnapshot(emptyMap(), emptyMap())
@@ -159,7 +163,7 @@ class PaperTradingRuntime(
 
             // Recovery may have replayed fills into Room. Re-read the ledger
             // and require exact cash/position agreement before exposing session.
-            val reconciledLedger = portfolioRepository.ledgerEvents(portfolioId)
+            val reconciledLedger = portfolioRepository.ledgerEventsWithPaper(portfolioId)
                 .map(LedgerEventEntity::toDomain)
             val reconciledSnapshot = LedgerProjector.projectDetailed(reconciledLedger)
                 .accounts[accountId] ?: PortfolioSnapshot(emptyMap(), emptyMap())

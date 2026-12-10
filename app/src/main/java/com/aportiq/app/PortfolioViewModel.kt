@@ -8,6 +8,7 @@ import java.io.File
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.aportiq.core.data.BrokerAccountEntity
+import com.aportiq.core.data.BrokerAccountMode
 import com.aportiq.core.data.InstrumentEntity
 import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.ListingEntity
@@ -900,14 +901,16 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    fun createBrokerAccount(displayName: String) {
+    fun createBrokerAccount(displayName: String, paper: Boolean = false) {
         val portfolio = mutableScreenState.value.selectedPortfolio ?: run {
             publishScreenError(IllegalStateException("Selecciona una cartera"), "Selecciona una cartera")
             return
         }
         viewModelScope.launch {
             try {
-                val account = repository.createManualBrokerAccount(portfolio.id, displayName)
+                val account = repository.createManualBrokerAccount(
+                    portfolio.id, displayName, if (paper) BrokerAccountMode.PAPER else BrokerAccountMode.REAL
+                )
                 val accounts = repository.brokerAccounts(portfolio.id)
                 if (mutableScreenState.value.selectedPortfolio?.id == portfolio.id) {
                     mutableScreenState.value = mutableScreenState.value.copy(

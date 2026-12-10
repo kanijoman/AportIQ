@@ -62,6 +62,9 @@ class PaperTradingRepository(
         ) { "Proposal identity, request and timestamp are required" }
         require(dao.getPortfolio(portfolioId) != null) { "Unknown portfolio" }
         require(dao.isBrokerAccountLinked(portfolioId, accountId)) { "Broker account is not linked to portfolio" }
+        require(dao.getBrokerAccount(accountId)?.mode == BrokerAccountMode.PAPER) {
+            "Paper orders need a PAPER broker account"
+        }
         require(dao.getInstrument(instrumentId) != null) { "Unknown instrument" }
         val listing = dao.getListing(listingId) ?: throw IllegalArgumentException("Unknown listing")
         require(listing.instrumentId == instrumentId) { "Listing does not belong to instrument" }

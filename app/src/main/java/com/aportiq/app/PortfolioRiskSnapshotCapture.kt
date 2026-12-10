@@ -69,7 +69,7 @@ class PortfolioRiskSnapshotCapture(
                 return@forEach
             }
             try {
-                val ledgerRows = portfolios.getLedgerEvents(portfolio.id)
+                val ledgerRows = portfolios.getRealLedgerEvents(portfolio.id)
                 val events = ledgerRows.map(LedgerEventEntity::toDomain)
                 val performance = PortfolioPerformanceCalculator.calculate(
                     events = events,

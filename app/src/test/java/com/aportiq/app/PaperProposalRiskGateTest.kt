@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.aportiq.core.data.BrokerAccountMode
 import com.aportiq.core.data.AssetClassificationEntity
 import com.aportiq.core.data.FxObservationDatabase
 import com.aportiq.core.data.FxObservationRepository
@@ -84,7 +85,7 @@ class PaperProposalRiskGateTest {
 
         val dao = portfolioDb.portfolioDao()
         dao.insertPortfolio(PortfolioEntity("p1", "Cartera", "EUR", 1L))
-        accountId = portfolios.createManualBrokerAccount("p1", "Paper").id
+        accountId = portfolios.createManualBrokerAccount("p1", "Paper", BrokerAccountMode.PAPER).id
         dao.insertInstrument(InstrumentEntity("ABC", "ABC", "ABC Corp", "USD", "EQUITY"))
         dao.insertListing(
             ListingEntity("listing-xnas", "ABC", "XNAS", "ABC", "USD", "America/New_York", "XNYS", "ACTIVE")
@@ -105,6 +106,15 @@ class PaperProposalRiskGateTest {
                 id = "deposit-1", portfolioId = "p1", instrumentId = null, type = "DEPOSIT", currency = "USD",
                 quantity = "0", unitPrice = "0", fee = "0", cashAmount = "20000", occurredAtEpochMillis = at - 3 * day,
                 brokerAccountId = accountId, accountAttribution = "ACCOUNT"
+            )
+        )
+        // Equity is the real portfolio's: the same capital sits in a real account, apart from the paper book (#202).
+        val realAccountId = portfolios.createManualBrokerAccount("p1", "Real").id
+        portfolios.appendEvent(
+            LedgerEventEntity(
+                id = "real-deposit", portfolioId = "p1", instrumentId = null, type = "DEPOSIT", currency = "USD",
+                quantity = "0", unitPrice = "0", fee = "0", cashAmount = "20000", occurredAtEpochMillis = at - 3 * day,
+                brokerAccountId = realAccountId, accountAttribution = "ACCOUNT"
             )
         )
         // The deposit converts at its own time (an earlier rate); the valuation, at the latest one.
