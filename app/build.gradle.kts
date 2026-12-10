@@ -25,7 +25,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.aportiq.app"
+        applicationId = "com.fromthenorthlabs.aportiq"
         minSdk = 26
         targetSdk = 36
         versionCode = configuredVersionCode
