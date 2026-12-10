@@ -106,13 +106,13 @@ Nada de esto está implementado. AportIQ nunca transmite órdenes al broker en e
 - Aprobación humana obligatoria, ligada a la versión exacta de la orden y con caducidad ante cambios materiales (#17, #246). La pantalla debe mostrar cartera, instrumento, lado, cantidad, tipo, límite, precio observado, costes y FX estimados, impacto y resultado de los controles.
 - Rechazo o timeout nunca ejecutan. Cada orden tiene ID interno estable y clave idempotente; ante resultado incierto se consulta por `clientOrderId` antes de reintentar.
 - Aceptación por el broker ≠ ejecución; cada fill parcial es un evento de ledger independiente; reconciliar siempre.
-- Paper y real aislados: credenciales, endpoints, cuentas y ledger separados (#202).
+- Paper y real aislados (#202): una cuenta es `REAL` o `PAPER` y solo las `PAPER` aceptan propuestas y sesiones paper (`proposeOrder` y `PaperTradingRuntime.sessionFor` lo exigen); los eventos `PAPER` no entran en el ledger real. La guarda preoperación mide una propuesta paper con lo que tiene la cuenta `PAPER` (efectivo y unidades), el equity y la historia de pérdidas de la cartera real (ensayo contra el capital real); valorar el libro paper por separado queda en el backlog. Credenciales y endpoints aislados al llegar un broker real.
 
 ## Límites conocidos
 
 - Los fills paper se escriben en el mismo ledger y cuentas que los movimientos reales; no existe modo de cuenta PAPER/REAL y entran en valoraciones e informes (#202).
 - La aprobación humana no se liga a la cotización usada (#246); lo que caduca es la decisión preoperación (5 min), exigida para aprobar y para enviar una orden nueva.
-- La auditoría se añade fuera de la transacción de negocio (#214); cancelaciones, recuperaciones y conciliaciones no se auditan.
+- La propuesta, el rechazo y el fill se auditan en la misma transacción que su fila de negocio (#214): si el append de auditoría falla, no queda nada persistido, y la secuencia se lee y se usa dentro de la transacción. El envío al broker se audita después de la llamada, porque el broker queda fuera de la transacción. Cancelaciones, recuperaciones y conciliaciones no se auditan.
 - Broker en memoria, snapshot Room y ledger no son una única transacción física; el replay cubre el corte entre snapshot y sincronización.
 - La app solo crea órdenes GTC y no invoca `expireDayOrders`.
 - Falta la validación manual en dispositivo (#232).

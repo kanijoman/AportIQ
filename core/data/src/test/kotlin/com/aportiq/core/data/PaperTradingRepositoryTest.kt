@@ -46,7 +46,7 @@ class PaperTradingRepositoryTest {
         portfolios.createPortfolio("Paper", "EUR")
         val portfolio = portfolios.observePortfolios().let { it.first().single() }
         portfolioId = portfolio.id
-        accountId = portfolios.createManualBrokerAccount(portfolioId, "Paper account").id
+        accountId = portfolios.createManualBrokerAccount(portfolioId, "Paper account", BrokerAccountMode.PAPER).id
         db.portfolioDao().insertInstrument(InstrumentEntity("instrument-1", "ABC", "ABC", "EUR", "EQUITY"))
         db.portfolioDao().insertListing(ListingEntity(
             "listing-1", "instrument-1", "XPAR", "ABC", "EUR",
@@ -170,7 +170,7 @@ class PaperTradingRepositoryTest {
         paper.persistApprovedOrder("proposal-1", order(), "order-v1", now + 2)
         assertTrue(paper.recordExecution("paper-order-1", fill()))
         assertFalse(paper.recordExecution("paper-order-1", fill()))
-        val ledger = PortfolioRepository(db.portfolioDao()).ledgerEvents(portfolioId)
+        val ledger = PortfolioRepository(db.portfolioDao()).ledgerEventsWithPaper(portfolioId)
         assertEquals(listOf("fund-paper", "paper-fill-execution-1"), ledger.map { it.id })
         assertEquals("-21", BigDecimal(ledger.last().cashAmount).stripTrailingZeros().toPlainString())
         assertEquals(1, paper.executionsForOrder("paper-order-1").size)
@@ -185,7 +185,7 @@ class PaperTradingRepositoryTest {
             paper.recordExecution("paper-order-1", fill().copy(price = BigDecimal("11")))
             fail("Execution id collision must be rejected")
         } catch (_: IllegalArgumentException) { }
-        assertEquals(2, PortfolioRepository(db.portfolioDao()).ledgerEvents(portfolioId).size)
+        assertEquals(2, PortfolioRepository(db.portfolioDao()).ledgerEventsWithPaper(portfolioId).size)
     }
 
     @Test fun brokerStateSurvivesRepositoryRecreationAndCannotCrossPortfolio() = runBlocking {
@@ -255,4 +255,49 @@ class PaperTradingRepositoryTest {
         assertEquals("REJECTED", events.last().outcome.name)
     }
 
+    /** The audit store goes down: any audit insert aborts, as a failing writer would. */
+    private fun breakTheAuditStore() = db.openHelper.writableDatabase.execSQL(
+        "CREATE TRIGGER audit_down BEFORE INSERT ON execution_audit_events " +
+            "BEGIN SELECT RAISE(ABORT, 'audit down'); END"
+    )
+
+    /** The write fails because of the audit store, not because an earlier validation refused it. */
+    private fun assertAuditDown(write: suspend () -> Unit) {
+        val failure = assertThrows(Exception::class.java) { runBlocking { write() } }
+        generateSequence<Throwable>(failure) { it.cause }.any { it.message.orEmpty().contains("audit down") }
+            .also { assertTrue("expected an audit failure but got: $failure", it) }
+    }
+
+    /** #214: the business row used to be committed before the audit append, so a failing append left it unaudited. */
+    @Test fun aProposalIsNotPersistedWhenItsAuditAppendFailsRegression() = runBlocking {
+        breakTheAuditStore()
+
+        assertAuditDown { proposalWithoutDecision() }
+
+        assertEquals(emptyList<PaperOrderProposalEntity>(), paper.proposalsForPortfolio(portfolioId))
+    }
+
+    @Test fun aRejectionIsNotPersistedWhenItsAuditAppendFailsRegression() = runBlocking {
+        proposalWithoutDecision()
+        breakTheAuditStore()
+
+        assertAuditDown { paper.rejectProposal("proposal-1", "operator-1", now + 1, "no") }
+
+        assertEquals("PENDING", db.portfolioDao().getPaperProposal("proposal-1")?.status)
+    }
+
+    @Test fun aFillIsNotPersistedWhenItsAuditAppendFailsRegression() = runBlocking {
+        proposal()
+        paper.approveProposal("proposal-1", "operator-1", now + 1)
+        paper.persistApprovedOrder("proposal-1", order(), "order-v1", now + 2)
+        breakTheAuditStore()
+
+        assertAuditDown { paper.recordExecution("paper-order-1", fill()) }
+
+        assertEquals(emptyList<PaperExecutionRecordEntity>(), paper.executionsForOrder("paper-order-1"))
+        assertEquals(
+            listOf("fund-paper"),
+            PortfolioRepository(db.portfolioDao()).ledgerEventsWithPaper(portfolioId).map { it.id }
+        )
+    }
 }

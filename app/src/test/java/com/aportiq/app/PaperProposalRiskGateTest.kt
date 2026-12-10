@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.aportiq.core.data.BrokerAccountMode
 import com.aportiq.core.data.AssetClassificationEntity
 import com.aportiq.core.data.FxObservationDatabase
 import com.aportiq.core.data.FxObservationRepository
@@ -84,7 +85,7 @@ class PaperProposalRiskGateTest {
 
         val dao = portfolioDb.portfolioDao()
         dao.insertPortfolio(PortfolioEntity("p1", "Cartera", "EUR", 1L))
-        accountId = portfolios.createManualBrokerAccount("p1", "Paper").id
+        accountId = portfolios.createManualBrokerAccount("p1", "Paper", BrokerAccountMode.PAPER).id
         dao.insertInstrument(InstrumentEntity("ABC", "ABC", "ABC Corp", "USD", "EQUITY"))
         dao.insertListing(
             ListingEntity("listing-xnas", "ABC", "XNAS", "ABC", "USD", "America/New_York", "XNYS", "ACTIVE")
@@ -105,6 +106,15 @@ class PaperProposalRiskGateTest {
                 id = "deposit-1", portfolioId = "p1", instrumentId = null, type = "DEPOSIT", currency = "USD",
                 quantity = "0", unitPrice = "0", fee = "0", cashAmount = "20000", occurredAtEpochMillis = at - 3 * day,
                 brokerAccountId = accountId, accountAttribution = "ACCOUNT"
+            )
+        )
+        // Equity is the real portfolio's: the same capital sits in a real account, apart from the paper book (#202).
+        val realAccountId = portfolios.createManualBrokerAccount("p1", "Real").id
+        portfolios.appendEvent(
+            LedgerEventEntity(
+                id = "real-deposit", portfolioId = "p1", instrumentId = null, type = "DEPOSIT", currency = "USD",
+                quantity = "0", unitPrice = "0", fee = "0", cashAmount = "20000", occurredAtEpochMillis = at - 3 * day,
+                brokerAccountId = realAccountId, accountAttribution = "ACCOUNT"
             )
         )
         // The deposit converts at its own time (an earlier rate); the valuation, at the latest one.
@@ -194,6 +204,25 @@ class PaperProposalRiskGateTest {
         assertEquals(decision, decisions.latestFor("proposal-1"))
         assertEquals("portfolio-p1", decision.profileId)
         assertEquals("APPROVED", paper.approveProposal("proposal-1", "local-user", at + 1).status)
+    }
+
+    /** CodeRabbit on #309: holdings read one leg of a transfer between two PAPER accounts and the projector threw. */
+    @Test fun aTransferBetweenPaperAccountsStillGetsADecisionRegression() = runBlocking<Unit> {
+        val other = portfolios.createManualBrokerAccount("p1", "Paper 2", BrokerAccountMode.PAPER)
+        fun leg(id: String, type: String, account: String, amount: String) = LedgerEventEntity(
+            id = id, portfolioId = "p1", instrumentId = null, type = type, currency = "USD", quantity = "0",
+            unitPrice = "0", fee = "0", cashAmount = amount, occurredAtEpochMillis = at - 2 * day,
+            brokerAccountId = account, accountAttribution = "ACCOUNT", transferId = "transfer-1"
+        )
+        portfolios.appendTransfer(
+            leg("transfer-out", "TRANSFER_OUT", accountId, "-1000"), leg("transfer-in", "TRANSFER_IN", other.id, "1000")
+        )
+        captureYesterdaysSnapshot()
+        saveProfileAtTheCeilings()
+
+        val decision = gate().evaluate(buyProposal(), quote)
+
+        assertEquals(decision, decisions.latestFor("proposal-1"))
     }
 
     @Test fun withoutAnActiveProfileTheRejectionIsRecorded() = runBlocking<Unit> {

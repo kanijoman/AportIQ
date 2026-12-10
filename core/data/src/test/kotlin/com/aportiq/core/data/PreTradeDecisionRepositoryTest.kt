@@ -33,7 +33,7 @@ class PreTradeDecisionRepositoryTest {
         val portfolios = PortfolioRepository(db.portfolioDao())
         portfolios.createPortfolio("Paper", "EUR")
         val portfolioId = portfolios.observePortfolios().first().single().id
-        val accountId = portfolios.createManualBrokerAccount(portfolioId, "Paper account").id
+        val accountId = portfolios.createManualBrokerAccount(portfolioId, "Paper account", BrokerAccountMode.PAPER).id
         db.portfolioDao().insertInstrument(InstrumentEntity("instrument-1", "ABC", "ABC", "EUR", "EQUITY"))
         db.portfolioDao().insertListing(
             ListingEntity("listing-1", "instrument-1", "XPAR", "ABC", "EUR", "Europe/Paris", "XPAR", "ACTIVE")

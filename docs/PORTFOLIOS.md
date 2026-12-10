@@ -47,7 +47,8 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/Accounting.kt` (`L
 - Solo `BUY`/`SELL` pueden llevar listing; solo las transferencias llevan `transferId`/`reversesTransferId`.
 - Antes de insertar, el DAO proyecta el ledger completo de la cartera más el evento nuevo; cualquier violación (efectivo o posición insuficientes, moneda distinta, atribución inválida) aborta la escritura.
 - Orden: eventos por instante efectivo y, a igual instante, por orden de inserción (`rowid`). Ids únicos.
-- Las operaciones paper se escriben en el mismo ledger como `BUY`/`SELL` `ACCOUNT` mediante `PortfolioDao.appendPaperExecutionAndLedger`, solo tras una propuesta aprobada por una persona ([EXECUTION.md](EXECUTION.md)).
+- Las operaciones paper se escriben en el mismo ledger como `BUY`/`SELL` `ACCOUNT` mediante `PortfolioDao.appendPaperExecutionAndLedger`, solo tras una propuesta aprobada por una persona ([EXECUTION.md](EXECUTION.md)), y solo en cuentas `PAPER`.
+- **Modo de cuenta (#202)**: cada cuenta es `REAL` (por defecto) o `PAPER` (`BrokerAccountMode`, columna `broker_accounts.mode`, fijada al crearla). Los eventos de cuentas `PAPER` son el libro simulado: `PortfolioRepository.ledgerEvents` (valoraciones, snapshots, informes y la pantalla) los excluye; solo `ledgerEventsWithPaper` y `ledgerEventsForAccount` los devuelven, para reconstruir la sesión paper y mostrar la cuenta. La migración 13→14 marca `PAPER` las cuentas con estado u órdenes paper y `REAL` el resto. El efectivo inicial de una cuenta `PAPER` se registra con eventos normales sobre esa cuenta.
 
 ## Atribución a cuentas
 - `ACCOUNT`: el movimiento pertenece a una cuenta vinculada a la cartera. Obligatoria para `BUY`, `SELL` y transferencias.
@@ -98,4 +99,3 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioPerforman
 - No hay evento de cambio de divisa: comprar en USD exige efectivo USD aportado como `DEPOSIT` o transferido.
 - Sin política de redondeo por divisa (#210).
 - El FX de una operación debe haberse recibido antes de su fecha (`receivedAt ≤ instante del evento`) y no hay relleno de FX histórico: una operación en divisa anterior a la primera sincronización FX hace fallar la valoración y deja sin snapshots a la cartera (#208).
-- Las operaciones paper se escriben en el mismo ledger que las reales y entran en valoraciones e informes (#202).

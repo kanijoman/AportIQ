@@ -121,14 +121,19 @@ class PortfolioRepository(private val dao: PortfolioDao) {
     suspend fun ensureManualBrokerAccount(portfolioId: String): String =
         dao.ensureManualBrokerAccount(portfolioId)
 
-    suspend fun createManualBrokerAccount(portfolioId: String, displayName: String): BrokerAccountEntity {
+    suspend fun createManualBrokerAccount(
+        portfolioId: String,
+        displayName: String,
+        mode: BrokerAccountMode = BrokerAccountMode.REAL
+    ): BrokerAccountEntity {
         val normalizedName = displayName.trim()
         require(normalizedName.isNotBlank()) { "Account name is required" }
         require(!normalizedName.equals("Manual", ignoreCase = true)) { "Manual is a reserved account name" }
         val account = BrokerAccountEntity(
             id = UUID.randomUUID().toString(),
             provider = "MANUAL",
-            displayName = normalizedName
+            displayName = normalizedName,
+            mode = mode
         )
         dao.createBrokerAccountForPortfolio(portfolioId, account)
         return account
@@ -191,7 +196,11 @@ class PortfolioRepository(private val dao: PortfolioDao) {
         dao.appendValidatedTransferCorrection(originalTransferId, outgoing, incoming)
     }
 
-    suspend fun ledgerEvents(portfolioId: String): List<LedgerEventEntity> = dao.getLedgerEvents(portfolioId)
+    /** The real ledger: events of PAPER accounts are left out, so valuations and reports never see simulated trades. */
+    suspend fun ledgerEvents(portfolioId: String): List<LedgerEventEntity> = dao.getRealLedgerEvents(portfolioId)
+
+    /** Real and paper events together; only the paper session reconstruction needs them. */
+    suspend fun ledgerEventsWithPaper(portfolioId: String): List<LedgerEventEntity> = dao.getLedgerEvents(portfolioId)
 
     suspend fun brokerAccounts(portfolioId: String): List<BrokerAccountEntity> =
         dao.getBrokerAccountsForPortfolio(portfolioId)

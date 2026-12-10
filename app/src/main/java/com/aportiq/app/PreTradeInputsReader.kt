@@ -1,6 +1,7 @@
 package com.aportiq.app
 
 import com.aportiq.core.data.FxObservationRepository
+import com.aportiq.core.data.LedgerEventEntity
 import com.aportiq.core.data.MarketPriceObservationRepository
 import com.aportiq.core.data.PaperOrderProposalEntity
 import com.aportiq.core.data.PaperTradingRepository
@@ -68,9 +69,8 @@ class PreTradeInputsReader(
         atEpochMillis: Long
     ): PreTradeReading {
         val portfolio = requireNotNull(portfolios.portfolio(proposal.portfolioId)) { "Unknown portfolio" }
-        // One cut-off for valuation and holdings: nothing dated after the evaluation instant counts.
-        val events = portfolios.ledgerEvents(proposal.portfolioId).map { it.toDomain() }
-            .filter { it.occurredAtEpochMillis <= atEpochMillis }
+        val events = eventsAsOf(portfolios.ledgerEvents(proposal.portfolioId), atEpochMillis)
+        val paperEvents = eventsAsOf(portfolios.ledgerEventsWithPaper(proposal.portfolioId), atEpochMillis)
         val fx = fxObservations.observationsReceivedBy(atEpochMillis)
         val valuation = valuation(events, portfolio.baseCurrency, fx, atEpochMillis)
         val fxRate = unavailableAs(PreTradeRejectionReason.INVALID_MARKET_DATA) {
@@ -87,7 +87,7 @@ class PreTradeInputsReader(
             order = orderInput(proposal, request, quote, fxRate),
             costs = costs,
             valuation = valuation,
-            holdings = holdings(events, proposal, request.currency),
+            holdings = holdings(paperEvents, proposal, request.currency),
             assetClasses = classifications.associate { it.instrumentId to it.assetClass },
             history = snapshots.getHistory(proposal.portfolioId).map { it.toDomain() },
             quote = PreTradeQuote(quote.bidPrice, quote.askPrice, quote.observedAtEpochMillis, MARKET_SOURCE),
@@ -146,6 +146,15 @@ class PreTradeInputsReader(
         currency = request.currency,
         fxRateToBaseCurrency = fxRate
     )
+
+    /**
+     * One cut-off for valuation and holdings: nothing dated after the evaluation instant counts.
+     * #202: equity and loss history come from the real portfolio (the limit is measured against real capital as a
+     * rehearsal); what is held, and so what can be sold, comes from the PAPER account of the proposal. Holdings
+     * project the whole ledger and pick the account afterwards, so both legs of a transfer stay together.
+     */
+    private fun eventsAsOf(rows: List<LedgerEventEntity>, atEpochMillis: Long) =
+        rows.map { it.toDomain() }.filter { it.occurredAtEpochMillis <= atEpochMillis }
 
     /** Cash and units of the proposal's own paper account, from its ledger. */
     private fun holdings(events: List<LedgerEvent>, proposal: PaperOrderProposalEntity, currency: String) =
