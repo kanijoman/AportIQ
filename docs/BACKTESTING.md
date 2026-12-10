@@ -42,7 +42,7 @@ Marco de backtesting reproducible y point-in-time (`:core:domain` + persistencia
 - Fill en la primera barra del mismo instrumento y listing con apertura **estrictamente posterior** a la generación y dentro de `[start, end]`; nunca en la barra de la señal. Sin barra posible, la intención queda en `unfilledIntentIds`.
 - La cantidad disponible de cada barra se comparte entre las intenciones que caen en ella; un fill parcial ejecuta lo disponible, marca la intención como no ejecutada y el remanente no se reprograma.
 - Orden dentro de un mismo instante: acciones corporativas (split → dividendo → delisting), cobro de dividendos vencidos y después fills ordenados por apertura, generación e ID.
-- FX: `BacktestFxRate.rate` = unidades de moneda base por una unidad de moneda cotizada; se usa el último tipo con observación y disponibilidad ≤ instante del fill. Sin tipo, la ejecución lanza excepción; no se presupone paridad.
+- FX: `BacktestFxRate` usa la misma convención que `FxObservation` (1 `baseCurrency` = `rate` `quoteCurrency`; un EUR/USD del BCE es `("EUR", "USD", 1.17)`) y el motor convierte en la dirección que necesita, directa o inversa (`unitsOfPerUnit`); se usa el último tipo con observación y disponibilidad ≤ instante del fill. Sin tipo, la ejecución lanza excepción; no se presupone paridad.
 
 ## Costes y contabilidad de posiciones
 
@@ -99,7 +99,6 @@ Marco de backtesting reproducible y point-in-time (`:core:domain` + persistencia
 - Una intención inválida aborta toda la ejecución en lugar de rechazarse sola: venta mayor que la posición, caja negativa, FX ausente en el fill, intención fuera de la pertenencia PIT o costes que hacen el precio no positivo (#276).
 - Los puntos intermedios de la curva se omiten en silencio cuando el precio o el FX están obsoletos o no hay precio posterior a la última acción corporativa; solo el cierre final es fail-closed, y el muestreo puede arrastrar el punto anterior y ocultar el hueco (#276).
 - El FX del fill no tiene límite de antigüedad (solo lo tienen valoración y acciones corporativas).
-- Convenciones FX opuestas: `BacktestFxRate.rate` es moneda base por unidad cotizada; `FxObservation` (`core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioPerformance.kt`) convierte base → cotizada multiplicando (#209).
 - Validación de dataset triplicada (integridad, motor, evaluador) y no idéntica: el motor exige `availableAt == openAt` en cada barra, la integridad solo `availableAt ≤ openAt` (#236).
 - No modelado: impuestos, custodia, impacto de mercado, latencia, órdenes limitadas, precios de cierre, revaluación FX de dividendos pendientes ni liquidación de fracciones.
 - No implementado: ejecución de estrategias, optimización, purgado, baselines y validación estadística (DSR, bootstrap, SPA): épica #270 (#263–#269).

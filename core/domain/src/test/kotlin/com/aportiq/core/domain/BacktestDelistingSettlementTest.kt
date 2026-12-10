@@ -76,8 +76,8 @@ class BacktestDelistingSettlementTest {
             ),
             universeMembership = listOf(membership)
         )
-        val fxAtFill = BacktestFxRate("USD", "EUR", d("1.1"), 1_900L, 1_900L)
-        val fxAtDelisting = BacktestFxRate("USD", "EUR", d("1.2"), 2_400L, 2_400L)
+        val fxAtFill = BacktestFxRate("EUR", "USD", d("1.1"), 1_900L, 1_900L)
+        val fxAtDelisting = BacktestFxRate("EUR", "USD", d("1.2"), 2_400L, 2_400L)
         val result = BacktestExecutionEngine.run(
             dataset, request(listOf(intent("buy", 1_500L)), listOf(fxAtFill, fxAtDelisting)).copy(baseCurrency = "USD")
         )

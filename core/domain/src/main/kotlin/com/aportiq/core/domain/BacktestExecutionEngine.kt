@@ -147,14 +147,28 @@ data class BacktestTradeIntent(
     val generatedAtEpochMillis: Long
 )
 
+/**
+ * Same convention as [FxObservation]: 1 [baseCurrency] = [rate] [quoteCurrency] (an ECB EUR/USD
+ * quote is `("EUR", "USD", 1.17)`). The engine converts in whichever direction it needs, so a
+ * rate is never silently inverted.
+ */
 data class BacktestFxRate(
     val baseCurrency: String,
     val quoteCurrency: String,
-    /** Units of base currency for one unit of quote currency. */
     val rate: BigDecimal,
     val observedAtEpochMillis: Long,
     val availableAtEpochMillis: Long
-)
+) {
+    /** Units of [to] per one unit of [from]; null when this rate does not link the two currencies. */
+    fun unitsOfPerUnit(from: String, to: String, mathContext: MathContext): BigDecimal? = when {
+        baseCurrency == from && quoteCurrency == to -> rate
+        baseCurrency == to && quoteCurrency == from -> BigDecimal.ONE.divide(rate, mathContext)
+        else -> null
+    }
+
+    fun links(a: String, b: String): Boolean =
+        (baseCurrency == a && quoteCurrency == b) || (baseCurrency == b && quoteCurrency == a)
+}
 
 data class BacktestCostModel(
     val fixedCommission: BigDecimal,
@@ -286,6 +300,18 @@ data class BacktestRunResult(
  */
 object BacktestExecutionEngine {
     private val mc = MathContext.DECIMAL128
+
+    private data class SelectedFx(val observedAtEpochMillis: Long, val unitsOfBasePerUnit: BigDecimal)
+
+    /** Latest point-in-time rate linking [currency] with the base currency, as units of base per unit of it. */
+    private fun selectFx(request: BacktestRunRequest, currency: String, atEpochMillis: Long): SelectedFx? =
+        request.fxRates.asSequence()
+            .filter {
+                it.links(request.baseCurrency, currency) &&
+                    it.observedAtEpochMillis <= atEpochMillis && it.availableAtEpochMillis <= atEpochMillis
+            }
+            .maxByOrNull(BacktestFxRate::observedAtEpochMillis)
+            ?.let { SelectedFx(it.observedAtEpochMillis, requireNotNull(it.unitsOfPerUnit(currency, request.baseCurrency, mc))) }
     private val basisPoint = BigDecimal("10000")
 
     fun run(dataset: BacktestDataset, request: BacktestRunRequest): BacktestRunResult {
@@ -428,15 +454,12 @@ object BacktestExecutionEngine {
 
         fun corporateActionFx(currency: String, atEpochMillis: Long): BigDecimal {
             if (currency == request.baseCurrency) return BigDecimal.ONE
-            val selected = request.fxRates.asSequence().filter {
-                it.baseCurrency == request.baseCurrency && it.quoteCurrency == currency &&
-                    it.observedAtEpochMillis <= atEpochMillis && it.availableAtEpochMillis <= atEpochMillis
-            }.maxByOrNull(BacktestFxRate::observedAtEpochMillis)
+            val selected = selectFx(request, currency, atEpochMillis)
                 ?: throw IllegalArgumentException("No point-in-time corporate-action FX rate for " + currency + "/" + request.baseCurrency)
             require(atEpochMillis - selected.observedAtEpochMillis <= request.maxCorporateActionFxAgeMillis) {
                 "Corporate-action FX rate is stale for " + currency + "/" + request.baseCurrency
             }
-            return selected.rate
+            return selected.unitsOfBasePerUnit
         }
 
         fun applyActionsThrough(timestamp: Long) {
@@ -542,11 +565,7 @@ object BacktestExecutionEngine {
             consumedLiquidity[liquidityKey] = (consumedLiquidity[liquidityKey] ?: BigDecimal.ZERO).add(fillQuantity)
 
             val fx = if (bar.currency == request.baseCurrency) BigDecimal.ONE else
-                request.fxRates.asSequence().filter {
-                    it.baseCurrency == request.baseCurrency && it.quoteCurrency == bar.currency &&
-                        it.observedAtEpochMillis <= bar.openAtEpochMillis &&
-                        it.availableAtEpochMillis <= bar.openAtEpochMillis
-                }.maxByOrNull(BacktestFxRate::observedAtEpochMillis)?.rate
+                selectFx(request, bar.currency, bar.openAtEpochMillis)?.unitsOfBasePerUnit
                     ?: throw IllegalArgumentException(
                         "No point-in-time FX rate for " + bar.currency + "/" + request.baseCurrency + " at fill time"
                     )
@@ -629,14 +648,9 @@ object BacktestExecutionEngine {
                 val fx = if (position.currency == request.baseCurrency) {
                     BigDecimal.ONE
                 } else {
-                    val selected = request.fxRates.asSequence()
-                        .filter {
-                            it.baseCurrency == request.baseCurrency && it.quoteCurrency == position.currency &&
-                                it.observedAtEpochMillis <= timestamp && it.availableAtEpochMillis <= timestamp
-                        }
-                        .maxByOrNull(BacktestFxRate::observedAtEpochMillis) ?: return null
+                    val selected = selectFx(request, position.currency, timestamp) ?: return null
                     if (timestamp - selected.observedAtEpochMillis > request.maxValuationFxAgeMillis) return null
-                    selected.rate
+                    selected.unitsOfBasePerUnit
                 }
                 result += BacktestPositionValuation(
                     instrumentId = position.instrumentId,
@@ -724,18 +738,12 @@ object BacktestExecutionEngine {
             val valuationFx = if (position.currency == request.baseCurrency) {
                 BigDecimal.ONE
             } else {
-                request.fxRates.asSequence()
-                    .filter {
-                        it.baseCurrency == request.baseCurrency && it.quoteCurrency == position.currency &&
-                            it.observedAtEpochMillis <= request.endAtEpochMillis &&
-                            it.availableAtEpochMillis <= request.endAtEpochMillis
-                    }
-                    .maxByOrNull(BacktestFxRate::observedAtEpochMillis)
+                selectFx(request, position.currency, request.endAtEpochMillis)
                     ?.also { fx ->
                         require(request.endAtEpochMillis - fx.observedAtEpochMillis <= request.maxValuationFxAgeMillis) {
                             "Closing valuation FX rate is stale for ${position.currency}/${request.baseCurrency}"
                         }
-                    }?.rate
+                    }?.unitsOfBasePerUnit
                     ?: throw IllegalArgumentException(
                         "No point-in-time closing FX rate for ${position.currency}/${request.baseCurrency}"
                     )

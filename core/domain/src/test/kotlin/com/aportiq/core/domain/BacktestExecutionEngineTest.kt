@@ -15,7 +15,7 @@ class BacktestExecutionEngineTest {
         "run-1", "EUR", 1_000L, 3_000L, d("1000"),
         listOf(BacktestTradeIntent("intent-1", "signal-1", "instrument-1", "listing-1",
             BacktestSide.BUY, d("2"), 1_500L)),
-        listOf(BacktestFxRate("EUR", "USD", d("0.9"), 1_900L, 1_900L)),
+        listOf(BacktestFxRate("USD", "EUR", d("0.9"), 1_900L, 1_900L)),
         BacktestCostModel(d("1"), d("0.01"), d("100"), d("50")),
         maxValuationPriceAgeMillis = 86_400_000L,
         maxValuationFxAgeMillis = 86_400_000L
@@ -36,6 +36,19 @@ class BacktestExecutionEngineTest {
     }
 
     @Test
+    fun ratesAreConvertedInTheDirectionTheyStateRegression() {
+        // ECB convention: 1 EUR = 1.25 USD, so 1 USD = 0.8 EUR.
+        val quoted = request.copy(fxRates = listOf(BacktestFxRate("EUR", "USD", d("1.25"), 1_900L, 1_900L)))
+        val inverse = request.copy(fxRates = listOf(BacktestFxRate("USD", "EUR", d("0.8"), 1_900L, 1_900L)))
+
+        listOf(quoted, inverse).forEach { run ->
+            val fill = BacktestExecutionEngine.run(dataset, run).fills.single()
+            assertEquals(0, fill.fxRate.compareTo(d("0.8")))
+            assertEquals(0, fill.grossValueBase.compareTo(d("161.600")))
+        }
+    }
+
+    @Test
     fun rejectsBarsWhosePriceWasNotAvailableAtTheClaimedExecutionTime() {
         val unavailable = dataset.copy(bars = listOf(dataset.bars.single().copy(availableAtEpochMillis = 2_001L)))
         assertThrows(IllegalArgumentException::class.java) { BacktestExecutionEngine.run(unavailable, request) }
@@ -43,7 +56,7 @@ class BacktestExecutionEngineTest {
 
     @Test
     fun rejectsFutureFxAndDoesNotUseItToConvertAnEarlierFill() {
-        val futureFx = request.copy(fxRates = listOf(BacktestFxRate("EUR", "USD", d("0.9"), 2_001L, 2_001L)))
+        val futureFx = request.copy(fxRates = listOf(BacktestFxRate("USD", "EUR", d("0.9"), 2_001L, 2_001L)))
         assertThrows(IllegalArgumentException::class.java) { BacktestExecutionEngine.run(dataset, futureFx) }
     }
 

@@ -140,8 +140,8 @@ class BacktestCorporateActionsTest {
             listOf(BacktestCashDividend("dividend-1", "asset", "listing", "EUR", 3_000L, 2_900L, 3_500L, d("1")))
         )
         val intents = listOf(intent("buy", BacktestSide.BUY, "2", 1_500L))
-        val fillFx = BacktestFxRate("USD", "EUR", d("1.1"), 1_900L, 1_900L)
-        val dividendFx = BacktestFxRate("USD", "EUR", d("1.1"), 2_500L, 2_500L)
+        val fillFx = BacktestFxRate("EUR", "USD", d("1.1"), 1_900L, 1_900L)
+        val dividendFx = BacktestFxRate("EUR", "USD", d("1.1"), 2_500L, 2_500L)
         val result = BacktestExecutionEngine.run(dataset, request(intents, "USD", listOf(fillFx, dividendFx), 500L))
         assertEquals(0, result.endingCash.compareTo(d("782.2")))
 
