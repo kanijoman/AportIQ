@@ -8,7 +8,8 @@ Identidad visual de AportIQ y reglas para las pantallas. Decisión de dirección
 - Recursos gráficos -> qué hay en `design/brand/`, cómo se regeneran y de dónde sale cada uno.
 - En la app -> icono adaptativo, splash y recursos Android.
 - Play Console -> gráficos de la ficha y capturas.
-- Pendiente -> tema Material 3, navegación y accesibilidad (sub-issues de #304).
+- Tema, formato y navegación -> tema Material 3, formateador es-ES, componentes y mapa de pestañas.
+- Pendiente -> rediseño de pantallas, accesibilidad y rondas en dispositivo (sub-issues de #304).
 
 ## Concepto y tono
 - Herramienta privada, sobria y fiable. Sin gamificación, sin urgencia artificial, sin confeti. Coherente con «fail closed» y la aprobación humana.
@@ -79,6 +80,12 @@ Origen y licencias: el símbolo es dibujo propio (geometría en `build_brand.py`
 - Capturas de teléfono (mínimo 2, 16:9 o 9:16): se hacen con las pantallas rediseñadas (#300).
 - Textos de la ficha y política de privacidad: ver [OPERATIONS.md](OPERATIONS.md).
 
+## Tema, formato y navegación
+- `AportIqTheme(darkTheme)` aplica la paleta de marca en claro y oscuro; `AportIqTheme.semantic` expone `SemanticColors(gain, loss, warning, paper)` (ganancia/pérdida nunca solo por color: el formateador añade signo). Sin color dinámico: la marca manda.
+- `UiFormat` formatea con separadores es-ES explícitos (no depende del locale del dispositivo): `money`, `percent`, `quantity`, `date`, `dateTime`. Todo importe o porcentaje mostrado pasa por él; los textos de resumen del ViewModel migran a él con #300.
+- Componentes comunes (`UiComponents.kt`): `DataCard`, `MoneyText`, `PercentText`, `ModeChip`, `StatusChip`, `StaleDataNotice`, `ConfirmDialog`. Formularios con `Field`/`ChipRow`/`FieldRow` (`FormFields.kt`).
+- Navegación: barra inferior con 5 pestañas (`AppTab`): Cartera, Operaciones, Paper, Riesgo e Informes. Cabecera fija con cartera, divisa y modo («libro REAL · N cuenta(s) paper aparte»); la pestaña Paper avisa de que es simulación. La pestaña seleccionada y los borradores de formulario se conservan con `rememberSaveable`.
+- Las acciones destructivas o correctoras piden confirmación (`ConfirmDialog`).
+
 ## Pendiente
-- Tema Material 3 claro/oscuro con estos tokens y formateador es-ES (#298).
-- Navegación y flujos (#299), rediseño de pantallas (#300), accesibilidad (#301) y rondas en dispositivo (#303).
+- Rediseño de pantallas (#300), accesibilidad (#301) y rondas en dispositivo (#303); tests de Compose reactivados (#230).
