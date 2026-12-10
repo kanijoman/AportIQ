@@ -72,6 +72,9 @@ class AppNotesTest(unittest.TestCase):
         def run(*args):
             if args[0] == "log":
                 return "".join(f"{sha}\x1f{subject}\x1f{body}\x1e" for sha, subject, body, _ in reversed(merges))
+            # Regression: the first release has no previous tag, so its history includes a root commit without a
+            # parent; ``git diff <sha>^1 <sha>`` fails for it. Only a root-aware ``diff-tree`` is accepted.
+            assert args[0] == "diff-tree" and "--root" in args, f"command not valid for a root commit: {args}"
             sha = args[-1]
             return "\n".join(next(files for s, _, _, files in merges if s == sha))
         return run

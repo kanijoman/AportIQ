@@ -111,7 +111,10 @@ def app_pull_requests(run_git: Callable[..., str], since: Optional[str], until: 
     titles: List[str] = []
     for record in reversed([r for r in out.split(_RECORD) if r.strip()]):
         commit, subject, body = (record.strip("\n").split(_FIELD, 2) + ["", ""])[:3]
-        files = changed_app_files(run_git("diff", "--name-only", f"{commit.strip()}^1", commit.strip()).splitlines())
+        # ``--root`` also covers the first commit of the history, which has no parent to compare with.
+        files = changed_app_files(run_git(
+            "diff-tree", "--no-commit-id", "--name-only", "-r", "-m", "--first-parent", "--root", commit.strip()
+        ).splitlines())
         if not files:
             continue
         merged = subject.startswith("Merge pull request")
