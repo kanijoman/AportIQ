@@ -228,7 +228,7 @@ class PortfolioReturnsCalculatorTest {
             "TWR precision grew to ${result.precision()} digits",
             result.precision() <= java.math.MathContext.DECIMAL128.precision
         )
-        assertTrue(result.signum() > 0)
+        assertTrue(result.subtract(BigDecimal.ONE).abs() < d("0.000000000001"))
     }
 
     @Test

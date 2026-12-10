@@ -194,7 +194,10 @@ object PortfolioRiskReportBuilder {
                 RiskValuationPoint(
                     observedAtEpochMillis = snapshot.valuationAtEpochMillis,
                     equityBase = snapshot.totalEquityBase,
-                    externalFlowSincePrevious = flowSincePrevious
+                    externalFlowSincePrevious = flowSincePrevious,
+                    periodsSincePrevious = if (index == 0) 1.0 else {
+                        (utcDay(snapshot) - utcDay(daily[index - 1])).toDouble()
+                    }
                 )
             },
             periodsPerYear = periodsPerYear

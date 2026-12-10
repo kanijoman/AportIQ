@@ -285,6 +285,18 @@ class PortfolioPerformanceCalculatorTest {
     }
 
     @Test
+    fun aBackfilledRateNeverReplacesOneAlreadyKnownAtTheEventRegression() {
+        val events = listOf(event(LedgerType.DEPOSIT, "100", 2, "deposit").copy(currency = "USD"))
+        val knownAtEvent = FxObservation("USD", "EUR", d("0.8"), 1, "live", receivedAtEpochMillis = 1)
+        val revisedLater = FxObservation("USD", "EUR", d("0.9"), 2, "revision", receivedAtEpochMillis = 8)
+        val atValuation = FxObservation("USD", "EUR", d("0.95"), 10, "fresh", receivedAtEpochMillis = 10)
+
+        val snapshot = calculate(events, fx = listOf(knownAtEvent, revisedLater, atValuation), base = "EUR", at = 10)
+
+        assertEquals(0, snapshot.externalFlowsBase.compareTo(d("80")))
+    }
+
+    @Test
     fun historicalFxMustStillBeObservedByTheEventAndKnownByTheValuation() {
         val events = listOf(event(LedgerType.DEPOSIT, "100", 2, "deposit").copy(currency = "USD"))
         val observedAfterEvent = FxObservation("USD", "EUR", d("0.8"), 5, "late", receivedAtEpochMillis = 5)
@@ -292,9 +304,10 @@ class PortfolioPerformanceCalculatorTest {
         val atValuation = FxObservation("USD", "EUR", d("0.9"), 10, "fresh", receivedAtEpochMillis = 10)
 
         listOf(observedAfterEvent, receivedAfterValuation).forEach { unusable ->
-            assertThrows(LedgerException::class.java) {
+            val error = assertThrows(LedgerException::class.java) {
                 calculate(events, fx = listOf(unusable, atValuation), base = "EUR", at = 10)
             }
+            assertEquals("Missing fresh FX observation for USD/EUR at 2", error.message)
         }
     }
 
