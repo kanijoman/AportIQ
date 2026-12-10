@@ -53,9 +53,42 @@ class RiskProfileRepositoryTest {
         repository.save(profile(), recordedAtEpochMillis = 10L)
         repository.save(profile(status = RiskProfileStatus.DISABLED), recordedAtEpochMillis = 20L)
 
-        assertThrows(IllegalArgumentException::class.java) {
+        val failure = assertThrows(IllegalArgumentException::class.java) {
             runBlocking { repository.snapshotFor("p1", strategyId = null, evaluatedAtEpochMillis = 30L) }
         }
+        assertEquals("Only ACTIVE risk profiles can be validated for activation", failure.message)
+    }
+
+    /** Regression (CodeRabbit on #295): an evaluation uses the limits in force at its instant, not later ones. */
+    @Test fun anEvaluationUsesTheVersionRecordedByItsInstantNotALaterOne() = runBlocking<Unit> {
+        repository.save(profile(maxRiskPerTradePct = "0.01"), recordedAtEpochMillis = 10L)
+        repository.save(profile(maxRiskPerTradePct = "0.015"), recordedAtEpochMillis = 20L)
+
+        val snapshot = repository.snapshotFor("p1", strategyId = null, evaluatedAtEpochMillis = 15L)
+
+        assertEquals(1, snapshot.profileVersion)
+        assertEquals(0, BigDecimal("0.01").compareTo(snapshot.profile.maxRiskPerTradePct))
+        val beforeAny = assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.snapshotFor("p1", strategyId = null, evaluatedAtEpochMillis = 5L) }
+        }
+        assertEquals("No risk profile matches the requested portfolio and strategy", beforeAny.message)
+    }
+
+    /**
+     * Regression (CodeRabbit on #295): a disabled strategy profile blocks that strategy instead of letting the
+     * portfolio's general profile apply.
+     */
+    @Test fun aDisabledStrategyProfileBlocksInsteadOfFallingBackToThePortfolioProfile() = runBlocking<Unit> {
+        repository.save(profile(), recordedAtEpochMillis = 10L)
+        repository.save(
+            profile(status = RiskProfileStatus.DISABLED).copy(profileId = "strategy-s1", strategyId = "s1"),
+            recordedAtEpochMillis = 10L
+        )
+
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.snapshotFor("p1", strategyId = "s1", evaluatedAtEpochMillis = 30L) }
+        }
+        assertEquals("Only ACTIVE risk profiles can be validated for activation", failure.message)
     }
 
     @Test fun anActiveProfileLooserThanTheShippedCeilingsIsNotSaved() = runBlocking<Unit> {

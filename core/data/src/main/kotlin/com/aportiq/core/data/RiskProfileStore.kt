@@ -101,6 +101,19 @@ interface RiskProfileDao {
     """)
     suspend fun currentVersions(portfolioId: String): List<RiskProfileEntity>
 
+    /** The version of every profile of a portfolio in force at [atEpochMillis]: the latest one recorded by then. */
+    @Query("""
+        SELECT * FROM risk_profiles latest
+        WHERE latest.portfolioId = :portfolioId AND latest.recordedAtEpochMillis <= :atEpochMillis
+          AND NOT EXISTS (
+              SELECT 1 FROM risk_profiles newer
+              WHERE newer.profileId = latest.profileId AND newer.version > latest.version
+                AND newer.recordedAtEpochMillis <= :atEpochMillis
+          )
+        ORDER BY latest.profileId
+    """)
+    suspend fun versionsAsOf(portfolioId: String, atEpochMillis: Long): List<RiskProfileEntity>
+
     /** Appends the next version; the version passed in is ignored and assigned here, inside the transaction. */
     @Transaction
     suspend fun appendVersion(profile: RiskProfileEntity): RiskProfileEntity {
@@ -151,16 +164,19 @@ class RiskProfileRepository(private val dao: RiskProfileDao) {
     suspend fun currentPortfolioProfile(portfolioId: String): RiskProfile? =
         dao.currentVersions(portfolioId).map { it.toDomain() }.singleOrNull { it.strategyId == null }
 
-    /** Throws when no single active profile applies: the caller turns that into a rejection, never a default. */
+    /**
+     * The profile in force at the evaluation instant, never one recorded later. Disabled versions take part in the
+     * resolution, so a disabled strategy profile rejects instead of letting the portfolio profile apply. Throws when
+     * no single active profile applies: the caller turns that into a rejection, never a default.
+     */
     suspend fun snapshotFor(
         portfolioId: String,
         strategyId: String?,
         evaluatedAtEpochMillis: Long
     ): RiskProfileSnapshot {
-        val active = dao.currentVersions(portfolioId).map { it.toDomain() }
-            .filter { it.status == RiskProfileStatus.ACTIVE }
+        val inForce = dao.versionsAsOf(portfolioId, evaluatedAtEpochMillis).map { it.toDomain() }
         val resolved = RiskProfileResolver.resolve(
-            portfolioId, strategyId, active, AportIqRiskPolicy.guardrails, evaluatedAtEpochMillis
+            portfolioId, strategyId, inForce, AportIqRiskPolicy.guardrails, evaluatedAtEpochMillis
         )
         return AportIqRiskPolicy.snapshot(resolved.profile, evaluatedAtEpochMillis)
     }
