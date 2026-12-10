@@ -43,21 +43,25 @@ Cómo se prepara el entorno, se compila, se publica y se protege AportIQ (app An
 | Workflow | Fichero | Disparo | Hace |
 |---|---|---|---|
 | CI | `.github/workflows/ci.yml` | PR a `main`, push a `main`, manual | job requerido «Android (tests + detekt + lint)», prueba de rojo y tamaño informativos; Kover en `main` (detalle en [TESTING](TESTING.md)) |
-| Android Release Validation | `.github/workflows/android-release.yml` | manual o GitHub Release publicado | tests, debug y `bundleRelease`; sube el AAB (30 días) y esquemas |
+| Release | `.github/workflows/release.yml` | lunes 01:00 UTC (noche del domingo al lunes) y manual (`version`, `force`, `dry_run`) | decide con `scripts/release.py` si hay algo que publicar y la versión; genera las notas y lanza Android release |
+| Android release | `.github/workflows/android-release.yml` | lo lanza Release (manual con `version` obligatoria) | tests, `bundleRelease` firmado, comprobación de la firma, tag `vX.Y.Z` y GitHub Release con el AAB; deja en el resumen el enlace, el `versionCode` y las notas para Play |
 | Android Nightly | `.github/workflows/android-nightly.yml` | solo manual | tests, `connectedDebugAndroidTest` en emulador (macOS, API 35), AAB; entorno de emulador pendiente (#48) |
 
 - La persistencia instrumentada no se considera validada hasta que `connectedDebugAndroidTest` pase en CI.
-- Ningún workflow publica en Play Console ni tiene permisos de escritura (`contents: read`).
+- Ningún workflow publica en Play Console. Solo Release y Android release escriben (`contents: write`, para tag y release).
 - Si cambia el nombre del job requerido, actualizar el ruleset «Protect main» en el mismo PR.
 - Baselines (detekt, lint): solo se regeneran al reducir deuda, nunca para admitir un hallazgo nuevo.
 - Lint no ejecuta los avisos de versiones (`GradleDependency`, `NewerVersionAvailable`, `AndroidGradlePluginVersion`, `OldTargetApi`): dependen de lo publicado ese día y de los SDK de la máquina, y romperían el CI sin cambios; las versiones las gestionan Dependabot y la épica #255.
 
 ## Release y firma
 
-- Entregable: AAB (`app/build/outputs/bundle/release/*.aab`), subido a mano a Play Console. No se distribuye APK.
+- Entregable: AAB (`app/build/outputs/bundle/release/*.aab`), subido a mano a la pista de pruebas internas de Play Console. No se distribuye APK.
+- **Cadencia**: una release semanal, el lunes a primera hora (cron `0 1 * * 1`, 02:00-03:00 en Madrid), y las intermedias que se quieran lanzando Release a mano. Sin cambios en la app (`app/`, `core/`, `gradle/`, ficheros de build; no docs ni tests) desde el último tag, el lunes no se publica nada; `force` publica igualmente. La versión es la siguiente menor (`0.N+1.0`) o la forzada con `version` (X.Y.Z posterior a la última). `dry_run` muestra versión y notas sin publicar.
+- **Flujo**: Release decide y lanza Android release, que construye desde `main`, crea el tag y la GitHub Release con `aportiq-X.Y.Z.aab` y escribe en el resumen del run lo que hace falta para subirlo a mano a Play (enlace, `versionCode`, notas de hasta 500 caracteres). La release guarda el `versionCode` en su cuerpo (`versionCode N`) para comparar con el siguiente: Play rechaza uno que no sea mayor. Si falta cualquier secreto de firma, el workflow falla (no hay AAB sin firmar publicable).
+- **Primera subida**: se firma con la clave de subida y Play App Signing guarda la de distribución; el `applicationId` `com.aportiq.app` queda fijado al crear la app en Play. Un AAB de prueba local se genera con las cuatro variables de firma y `VERSION_CODE` explícito; la clave de subida y sus contraseñas se guardan fuera del repo y con copia de seguridad.
 - Firma por variables de entorno leídas en `app/build.gradle.kts`: `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Todas o ninguna: una configuración parcial hace fallar el build; sin ninguna se genera un AAB sin firmar, útil solo para validar.
 - En GitHub Actions, el secreto `ANDROID_KEYSTORE_BASE64` se decodifica en `$RUNNER_TEMP` y define `ANDROID_KEYSTORE_PATH`; los otros tres vienen de secretos homónimos. El keystore nunca entra en el repositorio.
-- `VERSION_CODE` = hora UTC de la build en formato `yyDDDHHmm` (única y creciente entre nightly y release; 1 en local); `VERSION_NAME` = `0.1.<run>` (nightly con sufijo `-nightly`; `0.1.0` en local).
+- `VERSION_CODE` = hora UTC de la build en formato `yyDDDHHmm` (única y creciente entre nightly y release; 1 en local); `VERSION_NAME` = la versión X.Y.Z de la release (nightly: `0.1.<run>-nightly`; `0.1.0` en local).
 
 ## Secretos y datos privados
 

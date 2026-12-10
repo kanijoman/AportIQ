@@ -52,6 +52,7 @@ Entorno (JDK 21 para Gradle, SDK 36, `local.properties`): [OPERATIONS.md](OPERAT
 - `python scripts/pre_pr.py` (`--no-gradle` salta detekt y la prueba de rojo). Bloquea: rama `main`, rama sin rebase sobre `origin/main`, otro PR abierto, detekt en rojo, docs inconsistentes. Avisa: cambios sin commit y prueba de rojo sin rojo.
 - `python scripts/red_proof.py`: ejecuta los tests unitarios nuevos o modificados de la rama (por módulo Gradle, filtrando por clase) contra la base en un `git worktree` (copia `local.properties`); deben fallar o no compilar. Compara commits. No cubre `androidTest`.
 - `python scripts/size_report.py`: ficheros de `main` por encima de 300/500 líneas y cuánto los hace crecer la rama.
+- `python scripts/release.py decide|app-notes|play-summary`: decisiones de la release (OPERATIONS «Release y firma»), con tests en `scripts/tests/test_release.py`.
 - Los scripts tienen tests: `python -m unittest discover -s scripts/tests`.
 - Hook opcional (lo activa el usuario; un agente no se concede permisos ni hooks): en `.claude/settings.local.json`, `PreToolUse` con matcher `Bash|PowerShell` y comando `python "$CLAUDE_PROJECT_DIR/scripts/pre_pr.py" --hook`, que bloquea `gh pr create` si falla algo bloqueante.
 

@@ -45,6 +45,7 @@ Lo decidido y no re-debatible, con su razón, fecha y excepciones; [CLAUDE.md](.
   - detekt `dev.detekt` 2.0.0-alpha.7: la 1.23 no soporta Kotlin 2.5. Se aplica en el proyecto raíz sobre las fuentes de los tres módulos porque, aplicado por módulo, lee los source sets de Kotlin Android y Kotlin 2.5 lo rechaza como error de configuración. Solo reglas de estructura y complejidad (sin type resolution).
   - Sin ktlint/formatting: el wrapper de detekt 2.0 alpha falla con finales de línea CRLF en Windows. El estilo lo fija `.editorconfig`; reevaluar con detekt 2.0 estable.
 - **CodeRabbit bajo demanda (09/12/2026, #223).** El repositorio no recibe revisiones automáticas (<10 estrellas); `auto_review` desactivado y un `@coderabbitai review` por PR de complejidad media o alta (OPERATIONS).
+- **Releases en AAB, semanales y a demanda (10/12/2026, #285, #302).** Solo AAB (no APK), subido a mano a pruebas internas de Play Console. Una release automática el lunes a primera hora (noche del domingo al lunes) si la app cambió, y una intermedia manual cuando se quiera; tag `vX.Y.Z` y GitHub Release con el AAB; falla sin firma. Sustituye la condición de esperar a cerrar #217 que figuraba en #285. Descartado: una release por merge (ruido y `versionCode` que se queman sin probar), APK sideload (Play App Signing exige AAB). Subida automática a Play con cuenta de servicio, aplazada.
 - **Entorno local por línea de comandos (09/12/2026).** JDK 17 + JDK 21 y Android SDK con cmdline-tools; Android Studio opcional; el APK de release se genera en Actions.
 
 ## Cuestiones abiertas
