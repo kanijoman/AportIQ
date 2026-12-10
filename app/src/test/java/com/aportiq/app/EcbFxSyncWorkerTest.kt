@@ -58,6 +58,7 @@ class EcbFxSyncWorkerTest {
     private fun worker(transport: EcbFxTransport): EcbFxSyncWorker {
         val worker = TestListenableWorkerBuilder<EcbFxSyncWorker>(context).build()
         worker.now = { Instant.parse("2026-12-05T23:30:00Z") }
+        worker.earliestEventProvider = { null }
         worker.syncFactory = {
             EcbFxSync(
                 EcbFxProvider(transport) { Instant.parse("2026-12-05T23:31:00Z").toEpochMilli() },
@@ -82,6 +83,18 @@ class EcbFxSyncWorkerTest {
         assertEquals(2, (result as ListenableWorker.Result.Success).outputData.getInt("observations_saved", -1))
         assertEquals("2026-11-28", result.outputData.getString("window_start"))
         assertEquals("2026-12-05", result.outputData.getString("window_end"))
+    }
+
+    @Test
+    fun workBackfillsTheWindowFromTheEarliestLedgerEventRegression() = runBlocking {
+        val csv = "FREQ,CURRENCY,CURRENCY_DENOM,EXR_TYPE,EXR_SUFFIX,TIME_PERIOD,OBS_VALUE"
+        val worker = worker(EcbFxTransport { csv })
+        worker.earliestEventProvider = { Instant.parse("2026-10-15T09:00:00Z") }
+
+        val result = worker.doWork()
+
+        assertTrue(result is ListenableWorker.Result.Success)
+        assertEquals("2026-10-08", (result as ListenableWorker.Result.Success).outputData.getString("window_start"))
     }
 
     @Test

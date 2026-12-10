@@ -560,6 +560,11 @@ interface PortfolioDao {
             "ORDER BY occurredAtEpochMillis, rowid"
     )
     suspend fun getRealLedgerEvents(portfolioId: String): List<LedgerEventEntity>
+
+    /** Earliest event of any portfolio: the oldest date for which FX rates may be needed. */
+    @Query("SELECT MIN(occurredAtEpochMillis) FROM ledger_events")
+    suspend fun earliestLedgerEventAt(): Long?
+
     @Query("SELECT * FROM ledger_events WHERE portfolioId = :portfolioId AND brokerAccountId = :accountId AND accountAttribution = 'ACCOUNT' ORDER BY occurredAtEpochMillis, rowid")
     suspend fun getLedgerEventsForAccount(portfolioId: String, accountId: String): List<LedgerEventEntity>
 
