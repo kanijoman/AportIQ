@@ -72,8 +72,10 @@ jobs:
           packages: platform-tools
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - name: Version code from the UTC build time (unique across nightly and release)
-        run: echo "VERSION_CODE=$(date -u +%y%j%H%M)" >> "$GITHUB_ENV"
+      # Play only needs a versionCode higher than the last one uploaded; the run number of this workflow only grows
+      # (as in BasketLab). Do not rename or recreate the workflow: its counter would restart.
+      - name: Version code from the run number of this workflow
+        run: echo "VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
       - name: Run tests and build the release Android App Bundle
         run: ./gradlew :core:domain:test :core:data:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:bundleRelease
       - name: Name and verify the signed bundle
