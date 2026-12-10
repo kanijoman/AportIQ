@@ -5,8 +5,11 @@ import java.math.BigDecimal
 /**
  * Builds a risk report from complete, point-in-time portfolio performance snapshots.
  *
- * The history must use one base currency, one FX policy and a regular valuation
- * cadence. It does not derive prices, FX or classifications; it verifies that
+ * The history must use one base currency and one FX policy. Metrics are computed on a
+ * daily series: the last snapshot of each UTC day, optionally limited to the last
+ * [windowDays] days. Days without a snapshot (a phone off, Doze) are accepted and
+ * reported in [PortfolioRiskReport.missingDailyObservations] instead of invalidating
+ * the history. It does not derive prices, FX or classifications; it verifies that
  * the supplied snapshots and current exposure inputs reconcile.
  */
 object PortfolioRiskReportBuilder {
@@ -16,8 +19,10 @@ object PortfolioRiskReportBuilder {
         knowledgeAtEpochMillis: Long,
         periodsPerYear: Int = 252,
         maxDataAgeMillis: Long = 7L * 24L * 60L * 60L * 1000L,
-        maxSnapshotAgeMillis: Long? = null
+        maxSnapshotAgeMillis: Long? = null,
+        windowDays: Int? = null
     ): PortfolioRiskReport {
+        require(windowDays == null || windowDays > 0) { "Risk window must be a positive number of days" }
         require(knowledgeAtEpochMillis >= 0L) { "Report knowledge timestamp cannot be negative" }
         require(maxDataAgeMillis >= 0L) { "Maximum data age cannot be negative" }
         require(snapshots.size >= 3) { "Risk report requires at least three complete valuations" }
@@ -41,15 +46,6 @@ object PortfolioRiskReportBuilder {
                 val previous = snapshots[index - 1]
                 require(snapshot.valuationAtEpochMillis > previous.valuationAtEpochMillis) {
                     "Valuation timestamps must be strictly increasing"
-                }
-                if (index > 1) {
-                    val previousInterval = previous.valuationAtEpochMillis -
-                        snapshots[index - 2].valuationAtEpochMillis
-                    val currentInterval = snapshot.valuationAtEpochMillis - previous.valuationAtEpochMillis
-                    val cadenceTolerance = maxOf(1L, previousInterval / 4L)
-                    require(kotlin.math.abs(currentInterval - previousInterval) <= cadenceTolerance) {
-                        "Risk history cadence varies beyond the permitted 25% scheduling tolerance"
-                    }
                 }
             }
 
@@ -186,12 +182,14 @@ object PortfolioRiskReportBuilder {
             }
         }
 
+        val daily = dailySeries(snapshots, windowDays)
+        require(daily.size >= 3) { "Risk report requires at least three daily valuations" }
         val metrics = PortfolioRiskMetricsCalculator.calculate(
-            valuations = snapshots.mapIndexed { index, snapshot ->
+            valuations = daily.mapIndexed { index, snapshot ->
                 val flowSincePrevious = if (index == 0) {
                     BigDecimal.ZERO
                 } else {
-                    snapshot.externalFlowsBase.subtract(snapshots[index - 1].externalFlowsBase)
+                    snapshot.externalFlowsBase.subtract(daily[index - 1].externalFlowsBase)
                 }
                 RiskValuationPoint(
                     observedAtEpochMillis = snapshot.valuationAtEpochMillis,
@@ -204,7 +202,25 @@ object PortfolioRiskReportBuilder {
         return PortfolioRiskReport(
             baseCurrency = latest.baseCurrency,
             metrics = metrics,
-            concentration = PortfolioRiskMetricsCalculator.calculateExposureConcentration(exposures)
+            concentration = PortfolioRiskMetricsCalculator.calculateExposureConcentration(exposures),
+            missingDailyObservations = missingDays(daily)
         )
     }
+
+    private fun utcDay(snapshot: PortfolioPerformanceSnapshot) =
+        Math.floorDiv(snapshot.valuationAtEpochMillis, MILLIS_PER_DAY)
+
+    private fun dailySeries(
+        snapshots: List<PortfolioPerformanceSnapshot>,
+        windowDays: Int?
+    ): List<PortfolioPerformanceSnapshot> {
+        val lastPerDay = snapshots.groupBy(::utcDay).map { (_, sameDay) -> sameDay.last() }
+        val lastDay = utcDay(lastPerDay.last())
+        return if (windowDays == null) lastPerDay else lastPerDay.filter { utcDay(it) >= lastDay - windowDays }
+    }
+
+    private fun missingDays(daily: List<PortfolioPerformanceSnapshot>): Int =
+        (utcDay(daily.last()) - utcDay(daily.first()) + 1 - daily.size).toInt()
+
+    private const val MILLIS_PER_DAY = 86_400_000L
 }

@@ -61,7 +61,9 @@ data class PortfolioExposureConcentration(
 data class PortfolioRiskReport(
     val baseCurrency: String,
     val metrics: PortfolioRiskMetrics,
-    val concentration: PortfolioExposureConcentration
+    val concentration: PortfolioExposureConcentration,
+    /** UTC days without a snapshot between the first and the last of the daily series. */
+    val missingDailyObservations: Int = 0
 )
 
 /**

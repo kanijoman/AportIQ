@@ -60,7 +60,8 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioPeriodicR
 
 ## Informe de riesgo
 Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioRiskMetrics.kt` (`PortfolioRiskMetricsCalculator`, `PortfolioRiskReportCalculator`), `PortfolioRiskReportBuilder.kt`.
-- Requisitos del histórico (`PortfolioRiskReportBuilder`): ≥ 3 snapshots; misma moneda base y versión de política FX; instantes crecientes y no posteriores al instante de conocimiento; cada intervalo a ±25 % del anterior; desgloses de posiciones y efectivo que reconcilian con los totales; una observación RAW por listing mantenida, recibida antes de la valoración y con antigüedad ≤ máximo; FX directo o inverso fresco para cada moneda con exposición no nula (un FX histórico usado para contabilizar operaciones antiguas no basta).
+- Serie diaria del informe de riesgo: se usa el último snapshot de cada día UTC (los de varias capturas el mismo día se colapsan), opcionalmente limitado a los últimos `windowDays` días. Los días sin captura (doze, móvil apagado) se aceptan y se informan en `missingDailyObservations`; la rentabilidad que cruza un hueco cuenta como un solo periodo. Hacen falta ≥ 3 días distintos. La app anualiza con 365 periodos/año (días naturales) y muestra los días sin snapshot en el resumen.
+- Requisitos del histórico (`PortfolioRiskReportBuilder`): ≥ 3 snapshots; misma moneda base y versión de política FX; instantes crecientes y no posteriores al instante de conocimiento; desgloses de posiciones y efectivo que reconcilian con los totales; una observación RAW por listing mantenida, recibida antes de la valoración y con antigüedad ≤ máximo; FX directo o inverso fresco para cada moneda con exposición no nula (un FX histórico usado para contabilizar operaciones antiguas no basta).
 - Volatilidad anualizada: desviación estándar **muestral** de los retornos de subperiodo ajustados por flujos (mismo factor que TWR) × √`periodsPerYear`. Se calcula en `Double`; las agregaciones monetarias, en `BigDecimal`.
 - Drawdown máximo: mayor caída desde un máximo del índice de riqueza enlazado (fracción positiva, `DECIMAL128`), con fechas de máximo, valle y recuperación (primera valoración posterior que iguala el máximo). Sin recuperación en la muestra → fecha y duración nulas; sin caída → fechas nulas.
 - Concentración (último snapshot): pesos e HHI (suma de pesos al cuadrado) por activo (varias listings del mismo instrumento cuentan como un activo), por clase verificada y por moneda de cotización (listings separadas). El efectivo entra como exposición explícita de clase `CASH` por moneda; un instrumento no puede clasificarse `CASH`.
@@ -69,7 +70,6 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioRiskMetri
 - Interpretación: describe la muestra; no predice pérdidas ni calcula VaR/CVaR, beta o correlación. Porcentajes como fracción (`0.2` = 20 %).
 
 ## Límites conocidos
-- Un intervalo entre snapshots fuera de ±25 % del anterior (un día sin captura por doze o móvil apagado) invalida para siempre todo informe de riesgo que incluya ese tramo; `periodsPerYear` fijo en 365 (#212).
 - Dividendos registrados como `DEPOSIT` cuentan como aportación del propietario y distorsionan TWR y riesgo (#261).
 - Un evento retroactivo invalida los snapshots afectados sin forma de recapturarlos; un FX ausente para operaciones antiguas impide capturar snapshots (#208).
 - Paper y real no se distinguen en los informes (#202).

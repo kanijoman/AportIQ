@@ -124,18 +124,49 @@ class PortfolioRiskReportBuilderTest {
     }
 
     @Test
-    fun rejectsIrregularValuationCadenceRatherThanMisannualizingVolatility() {
-        assertThrows(IllegalArgumentException::class.java) {
-            PortfolioRiskReportBuilder.calculate(
-                snapshots = listOf(
-                    snapshot(0L, "100"),
-                    snapshot(86_400_000L, "110"),
-                    snapshot(259_200_000L, "99")
-                ),
-                classifications = mapOf("instrument-1" to classification()),
-                knowledgeAtEpochMillis = 259_200_000L
-            )
-        }
+    fun aMissedDailySnapshotNoLongerInvalidatesTheReportRegression() {
+        val report = PortfolioRiskReportBuilder.calculate(
+            snapshots = listOf(
+                snapshot(0L, "100"),
+                snapshot(DAY, "110"),
+                snapshot(3 * DAY, "99")
+            ),
+            classifications = mapOf("instrument-1" to classification()),
+            knowledgeAtEpochMillis = 3 * DAY
+        )
+
+        assertEquals(2, report.metrics.returnSampleCount)
+        assertEquals(1, report.missingDailyObservations)
+    }
+
+    @Test
+    fun keepsOnlyTheLastSnapshotOfEachUtcDay() {
+        val report = PortfolioRiskReportBuilder.calculate(
+            snapshots = listOf(
+                snapshot(0L, "100"),
+                snapshot(DAY + 1_000L, "110"),
+                snapshot(DAY + 6 * HOUR, "111"),
+                snapshot(2 * DAY, "105")
+            ),
+            classifications = mapOf("instrument-1" to classification()),
+            knowledgeAtEpochMillis = 2 * DAY
+        )
+
+        assertEquals(2, report.metrics.returnSampleCount)
+        assertEquals(0, report.missingDailyObservations)
+    }
+
+    @Test
+    fun movingWindowKeepsOnlyTheLastDaysOfHistory() {
+        val report = PortfolioRiskReportBuilder.calculate(
+            snapshots = (0..5).map { snapshot(it * DAY, (100 + it).toString()) },
+            classifications = mapOf("instrument-1" to classification()),
+            knowledgeAtEpochMillis = 5 * DAY,
+            windowDays = 2
+        )
+
+        assertEquals(2, report.metrics.returnSampleCount)
+        assertEquals(3 * DAY, report.metrics.periodStartEpochMillis)
     }
 
     @Test
@@ -381,4 +412,9 @@ class PortfolioRiskReportBuilderTest {
         assertEquals(0, report.metrics.maximumDrawdown.compareTo(BigDecimal.ZERO))
     }
 
+
+    private companion object {
+        const val HOUR = 3_600_000L
+        const val DAY = 24 * HOUR
+    }
 }

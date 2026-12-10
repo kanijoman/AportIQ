@@ -101,7 +101,6 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/AssetClassExposure
 ## Límites conocidos
 - La pérdida estimada de una compra es un movimiento adverso fijo (10 %), no un modelo de volatilidad; la del día usa snapshots diarios EOD, así que dentro del día solo refleja costes y operaciones registradas.
 - La exposición por clase exige clasificación verificada de **todas** las posiciones: una sin clasificar bloquea cualquier propuesta.
-- El informe de riesgo de cartera se rompe de forma permanente con un hueco de snapshots y anualiza siempre con 365 periodos (#212); detalle en [REPORTING.md](REPORTING.md).
 - Dos implementaciones de drawdown con signos opuestos: positiva en `PortfolioRiskMetrics.kt`, negativa en `BacktestRiskMetrics.kt` (#243).
 - Sin eventos de dividendo/split/interés/retención en el ledger: los dividendos entran como `DEPOSIT` y distorsionan TWR, volatilidad y drawdown (#261).
 - Perfil solo de cartera (sin overrides por estrategia en la UI); límites por clase, sector y exposición económica pendientes (#16).

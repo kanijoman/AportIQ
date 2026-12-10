@@ -38,7 +38,7 @@ Duplicaciones (mappers de ledger ×4, reversiones ×3, transportes FX ×2, calen
 - **Ninguna estrategia validada**: solo el contrato de señal y una hipótesis sin validar (STRATEGY).
 - **Ejecución real no viable con el diseño actual**: Trade Republic sin API oficial; IBKR exige gateway siempre encendido. Ejecución manual asistida (DECISIONS).
 - **Sin copia de seguridad**: local-first con `allowBackup=false`; perder el dispositivo es perder el ledger (#256).
-- **WorkManager no garantiza la hora**: válido para un ciclo EOD tolerante a huecos, no para nada sensible al tiempo; hoy un hueco rompe el informe de riesgo (#212).
+- **WorkManager no garantiza la hora**: válido para un ciclo EOD tolerante a huecos, no para nada sensible al tiempo: el informe de riesgo acepta días sin snapshot.
 - **Datos**: solo EOD; cotizaciones paper solo XNAS/XNYS en USD; cobertura europea sin validar (#78).
 - **Sin fiscalidad** por decisión.
 - **Tests locales en Windows**: 4 tests de Room sobre fichero fallan con `SQLITE_CANTOPEN` (#278).
