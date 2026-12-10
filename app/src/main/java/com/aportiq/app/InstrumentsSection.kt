@@ -22,7 +22,7 @@ private val CURRENCY_PATTERN = Regex("[A-Z]{3}")
 @Composable
 fun InstrumentsSection(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScreenState) {
     val selectedInstrumentId = screenState.selectedInstrumentId
-    Text("Instrumentos y mercados", style = MaterialTheme.typography.titleMedium)
+    SectionTitle("Instrumentos y mercados")
     Text(
         "Selecciona un instrumento económico y, después, su listing concreto. " +
             "La moneda de la cartera no determina la moneda de negociación."

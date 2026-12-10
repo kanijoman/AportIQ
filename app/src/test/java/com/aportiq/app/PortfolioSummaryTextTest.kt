@@ -28,8 +28,8 @@ class PortfolioSummaryTextTest {
         assertEquals(
             listOf(
                 "Valoración por divisa (RAW EODHD, máximo 7 días; sin conversión FX):",
-                "EUR: efectivo 10 + posiciones 5 = 15",
-                "USD: efectivo 1 + posiciones 2 = 3",
+                "EUR: efectivo 10,00\u00A0€ + posiciones 5,00\u00A0€ = 15,00\u00A0€",
+                "USD: efectivo 1,00\u00A0$ + posiciones 2,00\u00A0$ = 3,00\u00A0$",
                 "Sin precio reciente o listing: listing-a, listing-b"
             ),
             text.lines()

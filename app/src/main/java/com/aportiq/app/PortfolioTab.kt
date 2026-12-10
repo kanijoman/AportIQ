@@ -37,7 +37,7 @@ fun PortfolioTab(portfolioViewModel: PortfolioViewModel, screenState: PortfolioS
             onSelectAccount = portfolioViewModel::selectAccountFilter
         )
         DataCard("Valoración de mercado") {
-            Text(screenState.marketValuationSummary, style = MaterialTheme.typography.bodyMedium)
+            SummaryBlock(screenState.marketValuationSummary)
         }
     }
 }
@@ -70,7 +70,7 @@ private fun PortfolioAccountsSection(portfolioViewModel: PortfolioViewModel) {
     var accountName by rememberSaveable { mutableStateOf("") }
     var accountIsPaper by rememberSaveable { mutableStateOf(false) }
 
-    Text("Cuentas de la cartera", style = MaterialTheme.typography.titleMedium)
+    SectionTitle("Cuentas de la cartera")
     OutlinedTextField(
         accountName, { accountName = it },
         label = { Text("Nueva cuenta manual") },

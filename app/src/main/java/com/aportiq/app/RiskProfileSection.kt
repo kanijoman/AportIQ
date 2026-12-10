@@ -30,9 +30,9 @@ fun RiskProfileSection(
     onKillSwitchChange: (Boolean) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Interruptor de emergencia", style = MaterialTheme.typography.titleMedium)
+        SectionTitle("Interruptor de emergencia")
         LabelledSwitch(killSwitchActive, onKillSwitchChange, "Activo: se rechaza toda propuesta paper", "Inactivo")
-        Text("Perfil de riesgo de la cartera", style = MaterialTheme.typography.titleMedium)
+        SectionTitle("Perfil de riesgo de la cartera")
         Text(summary, style = MaterialTheme.typography.bodySmall)
         if (form == null) return@Column
         var draft by remember(form) { mutableStateOf(form) }

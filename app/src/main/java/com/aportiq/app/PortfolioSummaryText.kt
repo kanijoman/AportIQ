@@ -8,8 +8,9 @@ internal object PortfolioSummaryText {
     fun marketValuation(valuation: PortfolioMarketValuation): String = buildString {
         append("Valoración por divisa (RAW EODHD, máximo 7 días; sin conversión FX):\n")
         val lines = valuation.byCurrency.values.joinToString("\n") { value ->
-            "${value.currency}: efectivo ${value.cash.toPlainString()} + posiciones " +
-                "${value.positionsMarketValue.toPlainString()} = ${value.totalEquity.toPlainString()}"
+            "${value.currency}: efectivo ${UiFormat.money(value.cash, value.currency)} + posiciones " +
+                "${UiFormat.money(value.positionsMarketValue, value.currency)} = " +
+                UiFormat.money(value.totalEquity, value.currency)
         }
         append(lines.ifBlank { "Sin efectivo ni precios de mercado disponibles." })
         val missing = valuation.missingPriceListingIds.joinToString(", ")

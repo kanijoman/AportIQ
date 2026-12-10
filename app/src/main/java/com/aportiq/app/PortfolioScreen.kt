@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.aportiq.core.data.BrokerAccountMode
 
@@ -41,7 +42,7 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                     NavigationBarItem(
                         selected = entry == tab,
                         onClick = { tabIndex = entry.ordinal },
-                        icon = { Text(entry.glyph) },
+                        icon = { Text(entry.glyph, modifier = Modifier.clearAndSetSemantics {}) },
                         label = { Text(entry.label) }
                     )
                 }
@@ -60,15 +61,15 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
                 AppTab.RISK -> RiskTab(portfolioViewModel, screenState)
                 AppTab.REPORTS -> ReportsTab(portfolioViewModel, screenState)
             }
-            screenState.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-            commandState.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+            screenState.message?.let { StatusMessage(it) }
+            commandState.message?.let { StatusMessage(it) }
         }
     }
 }
 
 @Composable
 private fun PortfolioHeader(screenState: PortfolioScreenState) {
-    Text("AportIQ", style = MaterialTheme.typography.headlineMedium)
+    SectionTitle("AportIQ", style = MaterialTheme.typography.headlineMedium)
     val selected = screenState.selectedPortfolio
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -82,5 +83,8 @@ private fun PortfolioHeader(screenState: PortfolioScreenState) {
                 style = MaterialTheme.typography.labelMedium
             )
         }
+    }
+    if (screenState.killSwitchActive) {
+        StaleDataNotice("Interruptor de emergencia ACTIVO: se rechaza toda propuesta paper (pestaña Riesgo).")
     }
 }

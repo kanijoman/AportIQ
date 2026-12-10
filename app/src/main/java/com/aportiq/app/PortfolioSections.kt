@@ -23,7 +23,7 @@ internal fun PortfolioListSection(
     selectedPortfolio: PortfolioEntity?,
     onSelect: (PortfolioEntity) -> Unit
 ) {
-    Text("Carteras", style = MaterialTheme.typography.titleMedium)
+    SectionTitle("Carteras")
     LazyColumn(
         Modifier.heightIn(max = 160.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -66,9 +66,8 @@ internal fun PortfolioLedgerSummarySection(
     selectedAccountId: String?,
     onSelectAccount: (String?) -> Unit
 ) {
-    Text("Estado contable", style = MaterialTheme.typography.titleSmall)
-    Text(ledgerSummary, style = MaterialTheme.typography.bodyMedium)
-    Text("Movimientos por cuenta", style = MaterialTheme.typography.titleSmall)
+    DataCard("Estado contable") { SummaryBlock(ledgerSummary) }
+    SectionTitle("Movimientos por cuenta", style = MaterialTheme.typography.titleSmall)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         FilterChip(
             selected = selectedAccountId == null,
