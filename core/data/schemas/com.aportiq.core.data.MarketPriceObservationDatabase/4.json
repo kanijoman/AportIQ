@@ -1,0 +1,185 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 4,
+    "identityHash": "4c9583d053e0d69a02f76d86bbe3f223",
+    "entities": [
+      {
+        "tableName": "market_price_observations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`instrumentId` TEXT NOT NULL, `listingId` TEXT NOT NULL, `currency` TEXT NOT NULL, `price` TEXT NOT NULL, `observedAtEpochMillis` INTEGER NOT NULL, `source` TEXT NOT NULL, `basis` TEXT NOT NULL, `receivedAtEpochMillis` INTEGER NOT NULL, `volume` TEXT, PRIMARY KEY(`instrumentId`, `listingId`, `currency`, `observedAtEpochMillis`, `receivedAtEpochMillis`, `source`, `basis`))",
+        "fields": [
+          {
+            "fieldPath": "instrumentId",
+            "columnName": "instrumentId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "listingId",
+            "columnName": "listingId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currency",
+            "columnName": "currency",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "price",
+            "columnName": "price",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedAtEpochMillis",
+            "columnName": "observedAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "basis",
+            "columnName": "basis",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "receivedAtEpochMillis",
+            "columnName": "receivedAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "volume",
+            "columnName": "volume",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "instrumentId",
+            "listingId",
+            "currency",
+            "observedAtEpochMillis",
+            "receivedAtEpochMillis",
+            "source",
+            "basis"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_market_price_observations_source_instrumentId_listingId_observedAtEpochMillis",
+            "unique": false,
+            "columnNames": [
+              "source",
+              "instrumentId",
+              "listingId",
+              "observedAtEpochMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_market_price_observations_source_instrumentId_listingId_observedAtEpochMillis` ON `${TABLE_NAME}` (`source`, `instrumentId`, `listingId`, `observedAtEpochMillis`)"
+          },
+          {
+            "name": "index_market_price_observations_receivedAtEpochMillis",
+            "unique": false,
+            "columnNames": [
+              "receivedAtEpochMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_market_price_observations_receivedAtEpochMillis` ON `${TABLE_NAME}` (`receivedAtEpochMillis`)"
+          }
+        ]
+      },
+      {
+        "tableName": "market_session_overrides",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `exchangeCode` TEXT NOT NULL, `sessionDate` TEXT NOT NULL, `type` TEXT NOT NULL, `finalCloseTimeLocal` TEXT, `operatorBulletinUrl` TEXT NOT NULL, `governmentDecreeUrl` TEXT, `announcedAtEpochMillis` INTEGER NOT NULL, `recordedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "exchangeCode",
+            "columnName": "exchangeCode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sessionDate",
+            "columnName": "sessionDate",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "finalCloseTimeLocal",
+            "columnName": "finalCloseTimeLocal",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "operatorBulletinUrl",
+            "columnName": "operatorBulletinUrl",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "governmentDecreeUrl",
+            "columnName": "governmentDecreeUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "announcedAtEpochMillis",
+            "columnName": "announcedAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recordedAtEpochMillis",
+            "columnName": "recordedAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_market_session_overrides_exchangeCode_sessionDate_announcedAtEpochMillis_recordedAtEpochMillis",
+            "unique": false,
+            "columnNames": [
+              "exchangeCode",
+              "sessionDate",
+              "announcedAtEpochMillis",
+              "recordedAtEpochMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_market_session_overrides_exchangeCode_sessionDate_announcedAtEpochMillis_recordedAtEpochMillis` ON `${TABLE_NAME}` (`exchangeCode`, `sessionDate`, `announcedAtEpochMillis`, `recordedAtEpochMillis`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4c9583d053e0d69a02f76d86bbe3f223')"
+    ]
+  }
+}

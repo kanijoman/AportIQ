@@ -197,13 +197,14 @@ class MarketPriceObservationRepositoryTest {
             context,
             MarketPriceObservationDatabase::class.java,
             name
-        ).addMigrations(MARKET_PRICE_MIGRATION_1_2, MARKET_PRICE_MIGRATION_2_3).allowMainThreadQueries().build()
+        ).addMigrations(*MARKET_PRICE_DATABASE_MIGRATIONS).allowMainThreadQueries().build()
         try {
             val migratedRepository = MarketPriceObservationRepository(migrated.marketPriceObservationDao())
             val stored = migratedRepository.observationsAsOf("feed-a", 110, 20).single()
             assertEquals("ABC", stored.instrumentId)
             assertNull(stored.listingId)
             assertEquals(BigDecimal("12.34"), stored.price)
+            assertNull("prices stored before #291 have no volume", stored.volume)
         } finally {
             migrated.close()
             context.deleteDatabase(name)
@@ -231,6 +232,39 @@ class MarketPriceObservationRepositoryTest {
         )
     }
 
+    /** #291: a re-sync that brings the volume of an already stored close must keep it as a revision. */
+    @Test
+    fun sameCloseWithANewVolumeIsStoredAsARevisionAndAnUnchangedOneIsNot() = runBlocking {
+        val withoutVolume = observation(listingId = "listing-a", observedAt = 100, receivedAt = 105)
+        assertEquals(1, repository.save(listOf(withoutVolume)))
+        val withVolume = withoutVolume.copy(receivedAtEpochMillis = 110, volume = BigDecimal("500"))
+        assertEquals(1, repository.save(listOf(withVolume)))
+        val unchangedReplay = withoutVolume.copy(receivedAtEpochMillis = 120, volume = BigDecimal("500.0"))
+        assertEquals(0, repository.save(listOf(unchangedReplay)))
+
+        val latest = repository.observationsAsOf("feed-a", 130, 100).single()
+        assertEquals(0, BigDecimal("500").compareTo(latest.volume))
+        assertEquals(110L, latest.receivedAtEpochMillis)
+    }
+
+    @Test
+    fun historyReturnsEveryRevisionOfOneListingInTheWindowKnownAtTheInstant() = runBlocking {
+        repository.save(listOf(
+            observation(listingId = "listing-a", observedAt = 100, receivedAt = 101, volume = "10"),
+            observation(listingId = "listing-a", observedAt = 200, receivedAt = 201, volume = "20"),
+            observation(listingId = "listing-a", observedAt = 200, receivedAt = 400, price = "13", volume = "20"),
+            observation(listingId = "listing-a", observedAt = 50, receivedAt = 51, volume = "5"),
+            observation(listingId = "listing-b", observedAt = 200, receivedAt = 201, volume = "99")
+        ))
+
+        val history = repository.historyAsOf(
+            "feed-a", "ABC", "listing-a", "EUR", fromObservedAtEpochMillis = 100, asOfEpochMillis = 300
+        )
+
+        val revisions = history.map { it.observedAtEpochMillis to it.receivedAtEpochMillis }
+        assertEquals(listOf(100L to 101L, 200L to 201L), revisions)
+    }
+
     private fun observation(
         instrumentId: String = "ABC",
         listingId: String? = null,
@@ -239,7 +273,8 @@ class MarketPriceObservationRepositoryTest {
         observedAt: Long,
         receivedAt: Long,
         source: String = "feed-a",
-        basis: MarketPriceBasis = MarketPriceBasis.RAW
+        basis: MarketPriceBasis = MarketPriceBasis.RAW,
+        volume: String? = null
     ) = MarketPriceObservation(
         instrumentId = instrumentId,
         listingId = listingId,
@@ -248,6 +283,7 @@ class MarketPriceObservationRepositoryTest {
         observedAtEpochMillis = observedAt,
         source = source,
         basis = basis,
-        receivedAtEpochMillis = receivedAt
+        receivedAtEpochMillis = receivedAt,
+        volume = volume?.let(::BigDecimal)
     )
 }

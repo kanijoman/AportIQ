@@ -141,7 +141,8 @@ class EodhdMarketPriceProvider(
                     observedAtEpochMillis = observedAt,
                     source = sourceId,
                     basis = MarketPriceBasis.RAW,
-                    receivedAtEpochMillis = receivedAt
+                    receivedAtEpochMillis = receivedAt,
+                    volume = bar.volume
                 )
             }
         }
@@ -180,7 +181,7 @@ class EodhdMarketPriceProvider(
                 }
                 val close = BigDecimal(closeValue.toString())
                 require(close.signum() > 0) { "EODHD close must be positive" }
-                add(DailyBar(sessionDate, close))
+                add(DailyBar(sessionDate, close, parseVolume(row)))
             }
         }
     }
@@ -218,7 +219,15 @@ class EodhdMarketPriceProvider(
     private fun pathSegment(value: String): String =
         URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20")
 
-    private data class DailyBar(val sessionDate: LocalDate, val close: BigDecimal)
+    /** Absent or null volume is unknown (null); anything else must be a non-negative number. */
+    private fun parseVolume(row: JSONObject): BigDecimal? {
+        if (!row.has("volume") || row.isNull("volume")) return null
+        val value = row.get("volume")
+        require(value is Number || value is String) { "EODHD volume must be a number" }
+        return BigDecimal(value.toString()).also { require(it.signum() >= 0) { "EODHD volume cannot be negative" } }
+    }
+
+    private data class DailyBar(val sessionDate: LocalDate, val close: BigDecimal, val volume: BigDecimal?)
 
     private inner class ExchangeDetails(
         val timezone: String,

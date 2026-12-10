@@ -70,7 +70,8 @@ internal fun ProviderInstrumentMappingEntity.toDomain(): ProviderInstrumentMappi
         status = ProviderMappingStatus.valueOf(status)
     )
 
-internal fun LedgerEventEntity.toDomain(): LedgerEvent = LedgerEvent(
+/** The single entity → ledger-event mapper; app copies predate it and are debt (E3). */
+fun LedgerEventEntity.toDomain(): LedgerEvent = LedgerEvent(
     type = LedgerType.valueOf(type),
     currency = currency,
     cashAmount = BigDecimal(cashAmount),

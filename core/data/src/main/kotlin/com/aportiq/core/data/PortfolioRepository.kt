@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.Flow
 class PortfolioRepository(private val dao: PortfolioDao) {
     fun observePortfolios(): Flow<List<PortfolioEntity>> = dao.observePortfolios()
 
+    suspend fun portfolio(id: String): PortfolioEntity? = dao.getPortfolio(id)
+
     suspend fun createPortfolio(name: String, baseCurrency: String) {
         require(name.isNotBlank()) { "Portfolio name is required" }
         require(baseCurrency.matches(Regex("[A-Z]{3}"))) { "Currency must be ISO 4217 code" }

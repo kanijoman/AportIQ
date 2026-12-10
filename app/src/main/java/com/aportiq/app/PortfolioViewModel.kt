@@ -14,7 +14,13 @@ import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.FxObservationDatabase
+import com.aportiq.core.data.FxObservationRepository
+import com.aportiq.core.data.KillSwitchRepository
+import com.aportiq.core.data.PreTradeDecisionRepository
+import com.aportiq.core.data.RiskProfileRepository
 import com.aportiq.core.data.PaperTradingRepository
+import com.aportiq.core.data.transactionRunner
 import com.aportiq.core.data.PaperOrderProposalEntity
 import com.aportiq.core.data.PaperOrderRecordEntity
 import com.aportiq.core.data.PaperExecutionRecordEntity
@@ -57,6 +63,7 @@ import com.aportiq.core.domain.ProviderInstrumentMapping
 import com.aportiq.core.domain.ProviderMappingStatus
 import com.aportiq.core.domain.Listing
 import com.aportiq.core.domain.ListingStatus
+import com.aportiq.core.domain.PreTradeDecisionStatus
 import java.math.BigDecimal
 import java.util.UUID
 import java.time.LocalDate
@@ -103,6 +110,9 @@ data class PortfolioScreenState(
     val paperQuoteSummary: String = "Cotización paper todavía no consultada.",
     val paperExecutionPolicySummary: String = "Política paper no configurada.",
     val paperQuoteInProgress: Boolean = false,
+    val riskProfileForm: RiskProfileFormInput? = null,
+    val riskProfileSummary: String = "Selecciona una cartera para configurar su perfil de riesgo.",
+    val killSwitchActive: Boolean = false,
     val message: String? = null
 ) {
     fun selectingPortfolio(portfolio: PortfolioEntity?): PortfolioScreenState = copy(
@@ -123,7 +133,9 @@ data class PortfolioScreenState(
         paperOrders = emptyList(),
         paperExecutions = emptyList(),
         paperQuoteSummary = "Cotización paper todavía no consultada.",
-        paperQuoteInProgress = false
+        paperQuoteInProgress = false,
+        riskProfileForm = null,
+        riskProfileSummary = "Cargando perfil de riesgo…"
     )
 
     fun selectingInstrument(instrumentId: String?): PortfolioScreenState = copy(
@@ -152,7 +164,11 @@ data class RegisterListingRequest(
 class PortfolioViewModel(application: Application) : AndroidViewModel(application) {
     private val portfolioDatabase = PortfolioDatabase.get(application)
     private val repository = PortfolioRepository(portfolioDatabase.portfolioDao())
-    private val paperTradingRepository = PaperTradingRepository(portfolioDatabase.portfolioDao())
+    private val paperTradingRepository = PaperTradingRepository(
+        portfolioDatabase.portfolioDao(), portfolioDatabase.preTradeDecisionDao(), portfolioDatabase.transactionRunner()
+    )
+    private val riskProfileRepository = RiskProfileRepository(portfolioDatabase.riskProfileDao())
+    private val killSwitchRepository = KillSwitchRepository(portfolioDatabase.killSwitchDao())
     private val snapshotDao = portfolioDatabase.portfolioValuationSnapshotDao()
     private val marketPriceDatabase = MarketPriceObservationDatabase.get(application)
     private val marketPriceRepository = MarketPriceObservationRepository(marketPriceDatabase.marketPriceObservationDao())
@@ -182,6 +198,20 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     )
 
+    private val riskGate = PaperProposalRiskGate(
+        reader = PreTradeInputsReader(
+            portfolios = repository,
+            paperTrading = paperTradingRepository,
+            snapshots = snapshotDao,
+            marketPrices = marketPriceRepository,
+            fxObservations = FxObservationRepository(FxObservationDatabase.get(application).fxObservationDao()),
+            costs = paperExecutionPolicy
+        ),
+        riskProfiles = riskProfileRepository,
+        killSwitch = killSwitchRepository,
+        decisions = PreTradeDecisionRepository(portfolioDatabase.preTradeDecisionDao())
+    )
+
     private val mutableCommandState = MutableStateFlow(PortfolioCommandState())
     val commandState: StateFlow<PortfolioCommandState> = mutableCommandState.asStateFlow()
     private val mutableScreenState = MutableStateFlow(PortfolioScreenState())
@@ -200,6 +230,18 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 paperExecutionPolicy.fixedFee + " + " +
                 paperExecutionPolicy.proportionalFeeRate.multiply(BigDecimal("100")) + "%"
         )
+        viewModelScope.launch {
+            try {
+                val isActive = killSwitchRepository.isActive()
+                mutableScreenState.value = mutableScreenState.value.copy(killSwitchActive = isActive)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // Fail closed: when its state cannot be read, the switch is shown and treated as active.
+                mutableScreenState.value = mutableScreenState.value.copy(killSwitchActive = true)
+                publishScreenError(failure, "No se pudo leer el interruptor de emergencia")
+            }
+        }
         viewModelScope.launch {
             repository.observePortfolios().collect { portfolios ->
                 mutableScreenState.value = mutableScreenState.value.copy(portfolios = portfolios)
@@ -236,6 +278,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 )
                 refreshLedger(portfolio.id)
                 refreshPaperTrading(portfolio.id)
+                refreshRiskProfile(portfolio.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -301,21 +344,16 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             try {
                 val proposal = paperTradingRepository.proposalsForPortfolio(portfolio.id).single { it.id == proposalId }
                 require(proposal.status == "PENDING") { "La propuesta ya fue decidida" }
-                val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
-                val listing = repository.listingsForInstrument(proposal.instrumentId).single { it.id == proposal.listingId }
-                require(paperMarketDataSource.quoteForListing(proposal.instrumentId, proposal.listingId) != null) {
-                    "Actualiza primero la cotización del listing exacto antes de aprobar y ejecutar"
-                }
-                val session = paperTradingRuntime.sessionFor(portfolio.id, proposal.brokerAccountId, listing.tradingCurrency)
-                paperTradingRepository.approveProposal(
-                    proposalId = proposalId,
-                    approver = "local-user",
-                    nowEpochMillis = System.currentTimeMillis(),
-                    note = "Aprobación explícita desde AportIQ"
-                )
-                val submission = session.submitApprovedProposal(proposalId, listing.id, request)
-                refreshPaperTrading(portfolio.id)
-                refreshLedger(portfolio.id)
+                // #288: the risk gate decides first; only its recorded approval lets the human approval through,
+                // and approvals run one at a time so two never read the same exposure.
+                val submission = submitThroughRiskGate(portfolio.id, proposal) {
+                    paperTradingRepository.approveProposal(
+                        proposalId = proposalId,
+                        approver = "local-user",
+                        nowEpochMillis = System.currentTimeMillis(),
+                        note = "Aprobación explícita desde AportIQ"
+                    )
+                } ?: return@launch
                 if (submission is BrokerOrderSubmission.Accepted) {
                     publishMessage("Orden paper aceptada · " + submission.order.status + " · " +
                         submission.order.filledQuantity + "/" + submission.order.quantity + " ejecutadas. Sin broker real.")
@@ -332,6 +370,30 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    /**
+     * Evaluates [proposal] with the risk gate and, when approved, runs [beforeSubmit] and submits it to the paper
+     * session, all before any other evaluation. Returns null after publishing the rejection.
+     */
+    private suspend fun submitThroughRiskGate(
+        portfolioId: String,
+        proposal: PaperOrderProposalEntity,
+        beforeSubmit: suspend () -> Unit
+    ): BrokerOrderSubmission? {
+        val quote = paperMarketDataSource.quoteForListing(proposal.instrumentId, proposal.listingId)
+        var submission: BrokerOrderSubmission? = null
+        val decision = riskGate.evaluateThen(proposal, quote) {
+            val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
+            val listing = repository.listingsForInstrument(proposal.instrumentId).single { it.id == proposal.listingId }
+            val session = paperTradingRuntime.sessionFor(portfolioId, proposal.brokerAccountId, listing.tradingCurrency)
+            beforeSubmit()
+            submission = session.submitApprovedProposal(proposal.id, listing.id, request)
+        }
+        refreshPaperTrading(portfolioId)
+        if (decision.status != PreTradeDecisionStatus.APPROVED) publishMessage(PreTradeDecisionText.describe(decision))
+        else refreshLedger(portfolioId)
+        return submission
+    }
+
     fun executeApprovedPaperProposal(proposalId: String) {
         val portfolio = mutableScreenState.value.selectedPortfolio ?: return
         viewModelScope.launch {
@@ -341,15 +403,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 require(paperTradingRepository.ordersForPortfolio(portfolio.id).none { it.proposalId == proposalId }) {
                     "La propuesta ya tiene una orden persistida"
                 }
-                val request = PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
-                val listing = repository.listingsForInstrument(proposal.instrumentId).single { it.id == proposal.listingId }
-                require(paperMarketDataSource.quoteForListing(proposal.instrumentId, proposal.listingId) != null) {
-                    "Actualiza la cotización del listing aprobado antes de reintentar"
-                }
-                val session = paperTradingRuntime.sessionFor(portfolio.id, proposal.brokerAccountId, listing.tradingCurrency)
-                val submission = session.submitApprovedProposal(proposalId, listing.id, request)
-                refreshPaperTrading(portfolio.id)
-                refreshLedger(portfolio.id)
+                // A retry is a new order: the risk gate evaluates it again (the earlier decision may have expired).
+                val submission = submitThroughRiskGate(portfolio.id, proposal) {} ?: return@launch
                 publishMessage(if (submission is BrokerOrderSubmission.Accepted) {
                     "Orden paper aceptada · " + submission.order.status + " · " +
                         submission.order.filledQuantity + "/" + submission.order.quantity + " ejecutadas."
@@ -433,6 +488,50 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 paperProposals = proposals,
                 paperOrders = orders,
                 paperExecutions = executions
+            )
+        }
+    }
+
+    /** Stores the form as the next immutable version of the portfolio risk profile (#286). */
+    fun saveRiskProfile(input: RiskProfileFormInput) {
+        val portfolio = mutableScreenState.value.selectedPortfolio ?: return
+        viewModelScope.launch {
+            try {
+                val profile = RiskProfileForm.toProfile(portfolio.id, portfolio.baseCurrency, input)
+                val saved = riskProfileRepository.save(profile, System.currentTimeMillis())
+                refreshRiskProfile(portfolio.id)
+                publishMessage("Perfil de riesgo guardado como versión ${saved.version}.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo guardar el perfil de riesgo")
+            }
+        }
+    }
+
+    /** Records a kill-switch change (#293); while active, every paper proposal is rejected. */
+    fun setKillSwitch(active: Boolean) {
+        viewModelScope.launch {
+            try {
+                val note = if (active) "Activado desde AportIQ" else "Desactivado desde AportIQ"
+                killSwitchRepository.set(active, System.currentTimeMillis(), note)
+                val isActive = killSwitchRepository.isActive()
+                mutableScreenState.value = mutableScreenState.value.copy(killSwitchActive = isActive)
+                publishMessage("Interruptor de emergencia " + if (active) "activado." else "desactivado.")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                publishScreenError(failure, "No se pudo cambiar el interruptor de emergencia")
+            }
+        }
+    }
+
+    private suspend fun refreshRiskProfile(portfolioId: String) {
+        val current = riskProfileRepository.currentPortfolioProfile(portfolioId)
+        if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) {
+            mutableScreenState.value = mutableScreenState.value.copy(
+                riskProfileForm = RiskProfileForm.initial(current),
+                riskProfileSummary = RiskProfileForm.summary(current)
             )
         }
     }

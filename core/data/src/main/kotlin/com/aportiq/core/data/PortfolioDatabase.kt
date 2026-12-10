@@ -961,12 +961,21 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
  */
 val PORTFOLIO_DATABASE_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
-    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10
+    MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
+    MIGRATION_11_12, MIGRATION_12_13
 )
 
 @Database(
-    entities = [PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class, PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class, ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class, PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class, PaperExecutionRecordEntity::class, ExecutionAuditEventEntity::class, BacktestExperimentEntity::class, BacktestDatasetEntity::class, BacktestWalkForwardEvaluationEntity::class],
-    version = 10,
+    entities = [
+        PortfolioEntity::class, PortfolioValuationSnapshotEntity::class, BrokerAccountEntity::class,
+        PortfolioBrokerAccountCrossRef::class, InstrumentEntity::class, AssetClassificationEntity::class,
+        ListingEntity::class, ProviderInstrumentMappingEntity::class, LedgerEventEntity::class,
+        PaperTradingStateEntity::class, PaperOrderProposalEntity::class, PaperOrderRecordEntity::class,
+        PaperExecutionRecordEntity::class, ExecutionAuditEventEntity::class, BacktestExperimentEntity::class,
+        BacktestDatasetEntity::class, BacktestWalkForwardEvaluationEntity::class, RiskProfileEntity::class,
+        KillSwitchChangeEntity::class, PreTradeDecisionEntity::class
+    ],
+    version = 13,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
@@ -975,6 +984,9 @@ abstract class PortfolioDatabase : RoomDatabase() {
     abstract fun backtestExperimentDao(): BacktestExperimentDao
     abstract fun backtestDatasetDao(): BacktestDatasetDao
     abstract fun backtestWalkForwardEvaluationDao(): BacktestWalkForwardEvaluationDao
+    abstract fun riskProfileDao(): RiskProfileDao
+    abstract fun killSwitchDao(): KillSwitchDao
+    abstract fun preTradeDecisionDao(): PreTradeDecisionDao
 
     companion object {
         @Volatile private var INSTANCE: PortfolioDatabase? = null

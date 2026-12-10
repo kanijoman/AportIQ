@@ -58,9 +58,9 @@ Entorno (JDK 21 para Gradle, SDK 36, `local.properties`): [OPERATIONS.md](OPERAT
 ## Mapa de tests
 | Módulo | Ficheros | Tests | Notas |
 |---|---|---|---|
-| `core/domain` | 36 | 369 | JUnit puro: ledger, rentabilidades, FX, riesgo, paper broker, backtesting, contratos |
-| `core/data` | 42 | 242 | 31 con Robolectric: Room (transacciones, FK, migraciones), repositorios, proveedores EODHD/BCE/Frankfurter, transporte HTTP |
-| `app` | 17 | 66 | 10 con Robolectric: workers, codecs, runtime paper, capturas de riesgo; textos de resumen (JUnit puro); `MainActivityUiFlowTest` en cuarentena con `@Ignore` (#230) |
+| `core/domain` | 44 | 398 | JUnit puro: ledger, rentabilidades, FX, riesgo, paper broker, backtesting, contratos |
+| `core/data` | 46 | 259 | 34 con Robolectric: Room (transacciones, FK, migraciones), repositorios, proveedores EODHD/BCE/Frankfurter, transporte HTTP |
+| `app` | 20 | 83 | 11 con Robolectric: workers, codecs, runtime paper, gate preoperación, capturas de riesgo; textos de resumen (JUnit puro); `MainActivityUiFlowTest` en cuarentena con `@Ignore` (#230) |
 | `core/data/src/androidTest` | 2 | 2 | reapertura de BD y migración v1 en dispositivo; no se ejecutan en CI |
 
 Contratos compartidos: `BrokerPortContractTest` (fake de broker reutilizable por adaptadores reales).
@@ -75,7 +75,7 @@ Contratos compartidos: `BrokerPortContractTest` (fake de broker reutilizable por
 
 ## Cobertura y huecos
 Kover agrega la cobertura de líneas de los tests unitarios (debug en Android, JVM en dominio; excluye `@Composable`). Medida el 09/12/2026: **84,8 %** global (domain 89,0 %, data 87,6 %, app 35,6 %). El CI exige **≥ 82 %** en `main` (`koverVerifyUnit`); el umbral solo sube. Local: `.\gradlew.bat koverLogUnit` (o `koverHtmlReportUnit`). Huecos conocidos, cada uno con issue:
-- `PortfolioViewModel` (1348 líneas) sin tests (#234); UI Compose en cuarentena (#230).
+- `PortfolioViewModel` (1447 líneas) sin tests (#234); UI Compose en cuarentena (#230).
 - Esquemas Room v4–v8 de `PortfolioDatabase` sin exportar; `MigrationTestHelper` no usable para esas versiones (#229).
 - Sin builders compartidos (#231); sin tests de propiedades (#253).
 - Validación manual en dispositivo pendiente (#232); journeys E2E (#154) e integración entre capas (#153).

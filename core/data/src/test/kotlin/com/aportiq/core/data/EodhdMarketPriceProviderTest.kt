@@ -11,6 +11,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -247,5 +248,28 @@ class EodhdMarketPriceProviderTest {
         val failure = runCatching { provider.fetch(request) }.exceptionOrNull()
         assertTrue(failure is MarketPriceProviderException)
         assertTrue((failure as MarketPriceProviderException).retryable)
+    }
+
+    /** #291: the volume of the session travels with the RAW close for the liquidity rule. */
+    @Test
+    fun keepsTheSessionVolumeWithTheRawCloseAndRejectsANegativeOne() = runBlocking {
+        val provider = { bars: String ->
+            EodhdMarketPriceProvider(
+                apiToken = "test-token",
+                httpGet = { url -> if (url.contains("/api/v2/exchange-details/")) standardExchangeDetails else bars },
+                nowEpochMillis = { Instant.parse("2026-12-06T10:00:00Z").toEpochMilli() }
+            )
+        }
+        assertEquals(0, BigDecimal("12345").compareTo(provider(dailyBar).fetch(request).single().volume))
+
+        val withoutVolume = """[{"date":"2026-12-04","close":1.2345}]"""
+        assertEquals(null, provider(withoutVolume).fetch(request).single().volume)
+
+        val negative = """[{"date":"2026-12-04","close":1.2345,"volume":-1}]"""
+        val failure = assertThrows(MarketPriceProviderException::class.java) {
+            runBlocking { provider(negative).fetch(request) }
+        }
+        assertTrue(failure.message.orEmpty().contains("EODHD volume cannot be negative"))
+        assertFalse(failure.retryable)
     }
 }

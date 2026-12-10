@@ -39,7 +39,7 @@ Qué proveedores de mercado y FX usa AportIQ, cómo se integran, sincronizan y v
 ## Precios EOD (EODHD)
 
 - Adaptador: `core/data/src/main/kotlin/com/aportiq/core/data/EodhdMarketPriceProvider.kt` (`sourceId = "EODHD"`).
-- `GET /api/eod/{SYMBOL.EXCHANGE}?from&to&period=d&fmt=json` por listing; solo se usa `close` como precio `RAW` en la moneda de negociación del listing. `adjusted_close` y OHLV se descartan.
+- `GET /api/eod/{SYMBOL.EXCHANGE}?from&to&period=d&fmt=json` por listing; se usan `close` como precio `RAW` en la moneda de negociación del listing y `volume` (unidades negociadas en la sesión; ausente o nulo → desconocido, negativo → respuesta inválida). `adjusted_close` y OHL se descartan. Un mismo cierre con un volumen nuevo se guarda como revisión, así que la primera sincronización tras la migración v4 completa el volumen de los últimos 30 días.
 - `observedAt` = fecha de sesión a la hora de cierre del mercado en la zona del listing (no medianoche): cierre regular de `GET /api/v2/exchange-details/{EXCHANGE}`, cierre anticipado del proveedor u override oficial (buscado por el MIC del listing, la misma clave que usa el calendario paper; un override registrado con un código EODHD como `US` ya no se aplica y hay que registrarlo por MIC); los festivos `Official` y los cierres totales no generan observación.
 - Validaciones: zona del listing igual a la del exchange en EODHD, fechas sin duplicar, cierre positivo, cierre no futuro respecto a la recepción (la barra del día en curso se ignora), observación dentro de la ventana pedida, lote completo validado antes de una inserción atómica.
 

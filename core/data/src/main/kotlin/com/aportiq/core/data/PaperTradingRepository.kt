@@ -8,14 +8,20 @@ import com.aportiq.core.domain.BrokerOrder
 import com.aportiq.core.domain.ExecutionAuditEvent
 import com.aportiq.core.domain.ExecutionAuditEventType
 import com.aportiq.core.domain.ExecutionAuditOutcome
+import com.aportiq.core.domain.PreTradeDecisionRecord
 import java.util.UUID
 
 /**
  * Durable boundary around paper-only orders. Submission itself remains in the
  * caller's explicitly injected BrokerPort; only a paper-capable implementation
- * may be used. Approval is persisted before any order can be recorded.
+ * may be used. Approval is persisted before any order can be recorded, and only
+ * when the latest pre-trade decision approves that exact payload (#294).
  */
-class PaperTradingRepository(private val dao: PortfolioDao) {
+class PaperTradingRepository(
+    private val dao: PortfolioDao,
+    private val decisions: PreTradeDecisionDao,
+    private val transactions: TransactionRunner
+) {
     private val auditRepository = ExecutionAuditRepository(dao)
     suspend fun saveBrokerState(
         portfolioId: String,
@@ -83,19 +89,32 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         note: String? = null
     ): PaperOrderProposalEntity {
         require(approver.isNotBlank() && nowEpochMillis >= 0L) { "A named approver and valid timestamp are required" }
-        require(dao.decidePaperProposal(proposalId, "APPROVED", nowEpochMillis, approver.trim(), note) == 1) {
-            "Proposal does not exist or has already been decided"
+        // One transaction: no decision can be recorded between the check and the approval it guards.
+        return transactions.inTransaction {
+            val pending = dao.getPaperProposal(proposalId) ?: throw IllegalArgumentException("Unknown proposal")
+            requireAuthorizingDecision(pending, nowEpochMillis)
+            require(dao.decidePaperProposal(proposalId, "APPROVED", nowEpochMillis, approver.trim(), note) == 1) {
+                "Proposal does not exist or has already been decided"
+            }
+            val decided = requireNotNull(dao.getPaperProposal(proposalId))
+            recordAudit(
+                portfolioId = decided.portfolioId,
+                accountId = decided.brokerAccountId,
+                proposalId = decided.id,
+                eventType = ExecutionAuditEventType.PROPOSAL_APPROVED,
+                outcome = ExecutionAuditOutcome.SUCCEEDED,
+                occurredAtEpochMillis = nowEpochMillis
+            )
+            decided
         }
-        val decided = requireNotNull(dao.getPaperProposal(proposalId))
-        recordAudit(
-            portfolioId = decided.portfolioId,
-            accountId = decided.brokerAccountId,
-            proposalId = decided.id,
-            eventType = ExecutionAuditEventType.PROPOSAL_APPROVED,
-            outcome = ExecutionAuditOutcome.SUCCEEDED,
-            occurredAtEpochMillis = nowEpochMillis
-        )
-        return decided
+    }
+
+    private suspend fun requireAuthorizingDecision(proposal: PaperOrderProposalEntity, nowEpochMillis: Long) {
+        val digest = PreTradeDecisionRecord.payloadDigest(proposal.requestPayload)
+        val latest = decisions.latestFor(proposal.id)?.toDomain()
+        require(latest?.authorizes(proposal.id, digest, nowEpochMillis) == true) {
+            "The latest pre-trade decision does not approve this exact proposal payload"
+        }
     }
 
     suspend fun rejectProposal(
@@ -185,7 +204,8 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         proposalId: String,
         broker: BrokerPort,
         request: BrokerOrderRequest,
-        encodeRequest: (BrokerOrderRequest) -> String
+        encodeRequest: (BrokerOrderRequest) -> String,
+        nowEpochMillis: Long
     ): BrokerOrderSubmission {
         val proposal = dao.getPaperProposal(proposalId)
             ?: throw IllegalArgumentException("Unknown proposal")
@@ -204,8 +224,12 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
         }
         val existing = broker.findOrderByClientOrderId(request.accountId, request.clientOrderId)
         val submission = if (existing != null) {
+            // Recovery of an order the broker already holds: no new risk is taken, so no new decision is needed.
             BrokerOrderSubmission.Accepted(existing)
         } else {
+            // A new order needs a decision that still authorizes it: a retry after it expired, or an approval from
+            // before #294, is evaluated again first.
+            requireAuthorizingDecision(proposal, nowEpochMillis)
             broker.submitOrder(request)
         }
         when (submission) {
@@ -253,7 +277,8 @@ class PaperTradingRepository(private val dao: PortfolioDao) {
             proposalId = proposalId,
             broker = broker,
             request = request,
-            encodeRequest = encodeRequest
+            encodeRequest = encodeRequest,
+            nowEpochMillis = nowEpochMillis
         )
         if (submission is BrokerOrderSubmission.Accepted) {
             persistApprovedOrder(proposalId, submission.order, encodeOrder(submission.order), nowEpochMillis)

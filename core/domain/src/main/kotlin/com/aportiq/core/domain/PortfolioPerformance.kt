@@ -19,7 +19,9 @@ data class MarketPriceObservation(
     /** When this observation became available to AportIQ; defaults for legacy callers. */
     val receivedAtEpochMillis: Long = observedAtEpochMillis,
     /** Explicit market listing; null is reserved for legacy observations. */
-    val listingId: String? = null
+    val listingId: String? = null,
+    /** Units traded in the session (EOD bars); null when the provider gave none. */
+    val volume: BigDecimal? = null
 )
 
 /**
@@ -131,7 +133,9 @@ data class PortfolioPerformanceSnapshot(
     /** Complete position-level exposure values, retaining listing identity and quote currency. */
     val positionExposuresBase: List<PositionExposureValue> = emptyList(),
     /** Cash exposure split by original currency, already converted to base currency. */
-    val cashExposuresBase: List<CashExposureValue> = emptyList()
+    val cashExposuresBase: List<CashExposureValue> = emptyList(),
+    /** The subset of [fxDataUsed] that converted cash and positions at the valuation instant (#288). */
+    val valuationFxDataUsed: List<FxObservation> = emptyList()
 ) {
     /** Security P&L, excluding FX changes on cash balances. */
     val securityPnlBase: BigDecimal get() = realizedPnlBase.add(unrealizedPnlBase)
@@ -189,6 +193,23 @@ object PortfolioPerformanceCalculator {
         val rateType: FxRateType
     )
 
+    /** Units of [toCurrency] per unit of [fromCurrency], selected exactly as a valuation would (#288). */
+    fun valuationRate(
+        fromCurrency: String,
+        toCurrency: String,
+        atEpochMillis: Long,
+        maxDataAgeMillis: Long,
+        fxObservations: List<FxObservation>,
+        fxSelectionPolicy: FxRateSelectionPolicy = FxRateSelectionPolicy.DEFAULT
+    ): BigDecimal = if (fromCurrency == toCurrency) {
+        BigDecimal.ONE
+    } else {
+        convertCurrency(
+            BigDecimal.ONE, fromCurrency, toCurrency, atEpochMillis, maxDataAgeMillis,
+            fxObservations, fxSelectionPolicy, FxConversionPurpose.VALUATION
+        ).value
+    }
+
     fun calculate(
         events: List<LedgerEvent>,
         marketPrices: List<MarketPriceObservation>,
@@ -214,6 +235,7 @@ object PortfolioPerformanceCalculator {
 
         val usedPrices = mutableListOf<MarketPriceObservation>()
         val usedFx = linkedSetOf<FxObservation>()
+        val valuationFx = linkedSetOf<FxObservation>()
 
         fun convert(
             amount: BigDecimal,
@@ -227,6 +249,7 @@ object PortfolioPerformanceCalculator {
                 fxObservations, fxSelectionPolicy, purpose
             )
             conversion.observation?.let(usedFx::add)
+            if (purpose == FxConversionPurpose.VALUATION) conversion.observation?.let(valuationFx::add)
             return conversion.value
         }
 
@@ -358,7 +381,8 @@ object PortfolioPerformanceCalculator {
             marketDataUsed = usedPrices.distinctBy { Triple(it.instrumentId, it.listingId, it.currency) },
             fxDataUsed = usedFx.toList(),
             positionExposuresBase = positionExposuresBase,
-            cashExposuresBase = cashExposuresBase
+            cashExposuresBase = cashExposuresBase,
+            valuationFxDataUsed = valuationFx.toList()
         )
     }
 
