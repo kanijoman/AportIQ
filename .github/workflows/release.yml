@@ -71,7 +71,8 @@ jobs:
         run: |
           args=(-f "tag_name=v$VERSION" -f "target_commitish=$GITHUB_SHA")
           if [ -n "$PREVIOUS" ]; then args+=(-f "previous_tag_name=$PREVIOUS"); fi
-          gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > generated-notes.md
+          # The first release has the whole history; a workflow input holds at most 65535 characters.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body | head -c 20000 > generated-notes.md
           {
             echo "short<<EOF_SHORT_NOTES"
             python3 scripts/release.py app-notes --since "$PREVIOUS"
