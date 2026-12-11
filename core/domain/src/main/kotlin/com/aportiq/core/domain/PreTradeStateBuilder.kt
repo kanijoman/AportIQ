@@ -117,14 +117,9 @@ object PreTradeStateBuilder {
     private fun proposedOrder(inputs: PreTradeStateInputs): ProposedOrder {
         val order = inputs.order
         val fx = order.fxRateToBaseCurrency
-        val notional = order.quantity.multiply(order.price)
-        val policy = inputs.costs
-        // Like the paper broker, the fee is charged on the slipped notional; for a sell this over-estimates it.
-        val slippage = notional.multiply(policy.slippageBps).divide(basisPoints, context)
-        val costs = policy.fixedFee
-            .add(notional.add(slippage).multiply(policy.proportionalFeeRate))
-            .add(slippage)
-            .multiply(fx).setScale(MONEY_SCALE, RoundingMode.UP)
+        val estimate = PaperOrderCosts.estimate(order.quantity, order.price, inputs.costs)
+        val notional = estimate.notional
+        val costs = estimate.costs.multiply(fx).setScale(MONEY_SCALE, RoundingMode.UP)
         val value = notional.multiply(fx).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
         val loss = if (order.side == ProposedOrderSide.BUY) {
             value.multiply(inputs.adverseMovePct).setScale(MONEY_SCALE, RoundingMode.UP).add(costs)

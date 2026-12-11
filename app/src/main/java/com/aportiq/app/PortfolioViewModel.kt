@@ -64,6 +64,7 @@ import com.aportiq.core.domain.ProviderInstrumentMapping
 import com.aportiq.core.domain.ProviderMappingStatus
 import com.aportiq.core.domain.Listing
 import com.aportiq.core.domain.ListingStatus
+import com.aportiq.core.domain.PaperOrderEstimate
 import com.aportiq.core.domain.PreTradeDecisionRecord
 import com.aportiq.core.domain.PreTradeDecisionStatus
 import java.math.BigDecimal
@@ -108,6 +109,7 @@ data class PortfolioScreenState(
     val eodhdTokenConfigured: Boolean = false,
     val paperProposals: List<PaperOrderProposalEntity> = emptyList(),
     val paperDecisions: Map<String, PreTradeDecisionRecord> = emptyMap(),
+    val paperEstimates: Map<String, PaperOrderEstimate> = emptyMap(),
     val paperOrders: List<PaperOrderRecordEntity> = emptyList(),
     val paperExecutions: List<PaperExecutionRecordEntity> = emptyList(),
     val paperQuoteSummary: String = "Cotización paper todavía no consultada.",
@@ -134,6 +136,7 @@ data class PortfolioScreenState(
         periodicReportCsv = null,
         paperProposals = emptyList(),
         paperDecisions = emptyMap(),
+        paperEstimates = emptyMap(),
         paperOrders = emptyList(),
         paperExecutions = emptyList(),
         paperQuoteSummary = "Cotización paper todavía no consultada.",
@@ -202,6 +205,12 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     )
 
+    private val paperProposalEstimates = PaperProposalEstimates(
+        fxObservations = FxObservationRepository(FxObservationDatabase.get(application).fxObservationDao()),
+        policy = paperExecutionPolicy,
+        quoteFor = paperMarketDataSource::quoteForListing,
+        nowEpochMillis = System::currentTimeMillis
+    )
     private val preTradeDecisions = PreTradeDecisionRepository(portfolioDatabase.preTradeDecisionDao())
     private val riskGate = PaperProposalRiskGate(
         reader = PreTradeInputsReader(
@@ -498,8 +507,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         val latestDecisions = proposals.mapNotNull { p ->
             preTradeDecisions.latestFor(p.id)?.let { p.id to it }
         }.toMap()
+        val baseCurrency = mutableScreenState.value.selectedPortfolio?.baseCurrency
+        val estimates = baseCurrency?.let { paperProposalEstimates.forPending(it, proposals) }.orEmpty()
         if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) {
             mutableScreenState.value = mutableScreenState.value.copy(
+                paperEstimates = estimates,
                 paperProposals = proposals,
                 paperDecisions = latestDecisions,
                 paperOrders = orders,
@@ -724,6 +736,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     mutableScreenState.value.selectedInstrumentId == listing.instrumentId
                 ) {
                     if (quote != null) paperMarketDataSource.update(listing.id, quote)
+                    mutableScreenState.value.selectedPortfolio?.let { refreshPaperTrading(it.id) }
                     mutableScreenState.value = mutableScreenState.value.copy(paperQuoteSummary = summary)
                 }
                 publishMessage(if (quote == null) "No hay bid/ask verificable para el listing seleccionado" else "Cotización paper retrasada actualizada")
