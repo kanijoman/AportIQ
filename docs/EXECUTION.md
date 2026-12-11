@@ -34,7 +34,7 @@ Código en `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`, `app/src/m
 - **Envío** (`submitApprovedProposalToBroker`): exige `APPROVED`, payload idéntico al aprobado, cuenta/instrumento/listing/moneda coherentes y un broker con `paperTrading=true` y `liveTrading=false`. Consulta antes por `clientOrderId` y reutiliza la orden si ya existe (recuperación, sin riesgo nuevo); una orden **nueva** exige además una decisión que la siga autorizando, así que una aprobación antigua o anterior a #294 no llega al broker sin evaluarse otra vez.
 - **Persistencia**: si el broker acepta, se guarda primero el snapshot del simulador y después la orden y sus fills; cada fill se escribe junto con su evento de ledger (`paper-fill-<executionId>`, `PaperExecutionLedgerMapper`) en una misma transacción Room.
 - Si el simulador rechaza, la propuesta queda `APPROVED` y puede reintentarse mientras no tenga orden persistida; el reintento pasa otra vez por el control de riesgo.
-- Las órdenes LIMIT en reposo se procesan a petición contra una cotización nueva del mismo listing; si la cotización es de otro listing o no lleva identidad de listing, falla (sin cotización en caché no se ejecuta nada). Las órdenes abiertas se pueden cancelar.
+- Las órdenes LIMIT en reposo se procesan a petición contra una cotización nueva del mismo listing; si la cotización es de otro listing, falla (sin cotización en caché no se ejecuta nada). Las órdenes abiertas se pueden cancelar.
 
 ## Simulador PaperBroker
 
@@ -65,7 +65,7 @@ Código en `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`, `app/src/m
 - Valida símbolo, MIC y moneda; bid/ask y tamaños positivos sin spread cruzado; timestamps no futuros, dentro de la antigüedad máxima y dentro de la sesión.
 - La sesión viene de `EodhdPaperSessionCalendar` (`core/data/src/main/kotlin/com/aportiq/core/data/EodhdPaperSessionCalendar.kt`), con festivos y cierres anticipados del proveedor más overrides oficiales del usuario (por MIC, los mismos que aplica la sincronización EOD); sin ventana autoritativa, falla. No deduce horarios del reloj del teléfono.
 - Datos retrasados e indicativos; la liquidez simulada se limita a los tamaños bid/ask.
-- `MutablePaperMarketDataSource` (`app/src/main/java/com/aportiq/app/MutablePaperMarketDataSource.kt`) guarda la cotización con su listing; cambiar de instrumento, listing o cartera invalida la anterior.
+- `MutablePaperMarketDataSource` (`app/src/main/java/com/aportiq/app/MutablePaperMarketDataSource.kt`) guarda la cotización con su listing (no admite cotizaciones sin él); cambiar de instrumento, listing o cartera invalida la anterior.
 
 ## Sesión paper y reconciliación
 

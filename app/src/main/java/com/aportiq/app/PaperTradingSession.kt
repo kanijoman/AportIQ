@@ -17,8 +17,7 @@ class PaperTradingSession(
     private val repository: PaperTradingRepository,
     private val persistence: PaperBrokerPersistence,
     private val nowEpochMillis: () -> Long,
-    private val listingIdForInstrument: (String) -> String?,
-    private val hasQuoteWithoutListing: (String) -> Boolean
+    private val listingIdForInstrument: (String) -> String?
 ) {
     suspend fun submitApprovedProposal(
         proposalId: String,
@@ -111,12 +110,11 @@ class PaperTradingSession(
             val proposal = proposals[persisted.proposalId]
                 ?: throw IllegalStateException("Open paper order references a missing proposal")
             val activeListingId = listingIdForInstrument(order.instrumentId)
-            // Fail closed: a quote without listing identity cannot prove it belongs to the approved listing.
-            // No quote at all is fine here: the broker finds nothing to execute against.
-            require(!hasQuoteWithoutListing(order.instrumentId) &&
-                (activeListingId == null || activeListingId == proposal.listingId)
-            ) {
-                "Pending order listing does not match the currently injected quote"
+            // The cache never holds a quote without its listing, so null means no quote: nothing to execute against.
+            if (activeListingId != null) {
+                require(activeListingId == proposal.listingId) {
+                    "Pending order listing does not match the currently injected quote"
+                }
             }
         }
         val updated = broker.processPendingOrders()

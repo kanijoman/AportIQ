@@ -7,22 +7,18 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Process-local quote cache. The broker still resolves by instrument, but the
  * selected listing is retained alongside every quote so the execution session
- * can fail closed when an order refers to another listing of that instrument.
+ * can fail closed when an order refers to another listing of that instrument. A quote cannot be stored without its
+ * listing (#318), so a missing listing always means a missing quote.
  */
 class MutablePaperMarketDataSource : PaperMarketDataSource {
     private data class ListingQuote(
-        val listingId: String?,
+        val listingId: String,
         val quote: PaperMarketQuote
     )
 
     private val quotes = ConcurrentHashMap<String, ListingQuote>()
 
     override fun quoteFor(instrumentId: String): PaperMarketQuote? = quotes[instrumentId]?.quote
-
-    fun update(quote: PaperMarketQuote) {
-        require(quote.instrumentId.isNotBlank()) { "Quote instrument ID is required" }
-        quotes[quote.instrumentId] = ListingQuote(null, quote)
-    }
 
     fun update(listingId: String, quote: PaperMarketQuote) {
         require(listingId.isNotBlank()) { "Quote listing ID is required" }
@@ -35,9 +31,6 @@ class MutablePaperMarketDataSource : PaperMarketDataSource {
         quotes[instrumentId]?.takeIf { it.listingId == listingId }?.quote
 
     fun listingIdFor(instrumentId: String): String? = quotes[instrumentId]?.listingId
-
-    fun hasQuoteWithoutListing(instrumentId: String): Boolean =
-        quotes[instrumentId]?.let { it.listingId == null } ?: false
 
     fun clear(instrumentId: String) {
         quotes.remove(instrumentId)
