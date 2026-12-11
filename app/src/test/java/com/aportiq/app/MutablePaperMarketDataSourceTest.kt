@@ -3,9 +3,8 @@ package com.aportiq.app
 import com.aportiq.core.domain.PaperMarketQuote
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class MutablePaperMarketDataSourceTest {
@@ -25,9 +24,9 @@ class MutablePaperMarketDataSourceTest {
     @Test
     fun storesLatestQuotePerInstrumentAndDoesNotLeakAcrossInstruments() {
         val source = MutablePaperMarketDataSource()
-        source.update(quote("a", "10"))
-        source.update(quote("b", "20"))
-        source.update(quote("a", "11"))
+        source.update("l", quote("a", "10"))
+        source.update("l", quote("b", "20"))
+        source.update("l", quote("a", "11"))
 
         assertEquals(BigDecimal("11"), source.quoteFor("a")?.bidPrice)
         assertEquals(BigDecimal("20"), source.quoteFor("b")?.bidPrice)
@@ -50,21 +49,19 @@ class MutablePaperMarketDataSourceTest {
     @Test
     fun supportsExplicitInvalidationWhenListingSelectionChanges() {
         val source = MutablePaperMarketDataSource()
-        source.update(quote("a", "10"))
+        source.update("l", quote("a", "10"))
         source.clear("a")
         assertNull(source.quoteFor("a"))
-        source.update(quote("b", "20"))
+        source.update("l", quote("b", "20"))
         source.clearAll()
         assertNull(source.quoteFor("b"))
     }
 
     @Test
-    fun reportsQuotesStoredWithoutListingIdentity() {
+    fun aQuoteCannotBeStoredWithoutItsListingRegression() {
         val source = MutablePaperMarketDataSource()
-        assertFalse(source.hasQuoteWithoutListing("a"))
-        source.update(quote("a", "10"))
-        assertTrue(source.hasQuoteWithoutListing("a"))
-        source.update("listing-xnas", quote("a", "10"))
-        assertFalse(source.hasQuoteWithoutListing("a"))
+        assertThrows(IllegalArgumentException::class.java) { source.update(" ", quote("a", "10")) }
+        assertNull(source.quoteFor("a"))
+        assertNull(source.listingIdFor("a"))
     }
 }

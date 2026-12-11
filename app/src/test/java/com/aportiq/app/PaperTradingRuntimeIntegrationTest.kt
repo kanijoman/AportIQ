@@ -308,16 +308,18 @@ class PaperTradingRuntimeIntegrationTest {
         assertEquals(1, portfolioRepository.ledgerEventsWithPaper(portfolioId).size)
     }
 
-    /** #318: a resting order must not be processed against a quote that carries no listing identity. */
+    /** #318: a resting order is not processed against a quote of another listing of the same instrument. */
     @Test
-    fun pendingOrderIsNotProcessedAgainstQuoteWithoutListingRegression() = runBlocking {
-        marketData.update(listingId, quote())
+    fun pendingOrderIsNotProcessedAgainstQuoteOfAnotherListingRegression() = runBlocking {
         val (proposalId, request) = approvedMarketProposal(limitPrice = BigDecimal("5"))
         val session = runtime().sessionFor(portfolioId, accountId, "USD")
         session.submitApprovedProposal(proposalId, listingId, request)
         val eventsBefore = portfolioRepository.ledgerEventsWithPaper(portfolioId).size
-        // The limit is now marketable, but the quote has no listing.
-        marketData.update(quote().copy(askPrice = BigDecimal("4.00"), bidPrice = BigDecimal("3.99")))
+        // The limit is now marketable, but the quote belongs to another listing.
+        marketData.update(
+            "listing-xnys",
+            quote().copy(marketId = "XNYS", askPrice = BigDecimal("4.00"), bidPrice = BigDecimal("3.99"))
+        )
 
         val failure = assertThrows(IllegalArgumentException::class.java) {
             runBlocking { session.processPendingOrders() }
