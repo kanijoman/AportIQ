@@ -34,7 +34,7 @@ Código en `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`, `app/src/m
 - **Envío** (`submitApprovedProposalToBroker`): exige `APPROVED`, payload idéntico al aprobado, cuenta/instrumento/listing/moneda coherentes y un broker con `paperTrading=true` y `liveTrading=false`. Consulta antes por `clientOrderId` y reutiliza la orden si ya existe (recuperación, sin riesgo nuevo); una orden **nueva** exige además una decisión que la siga autorizando, así que una aprobación antigua o anterior a #294 no llega al broker sin evaluarse otra vez.
 - **Persistencia**: si el broker acepta, se guarda primero el snapshot del simulador y después la orden y sus fills; cada fill se escribe junto con su evento de ledger (`paper-fill-<executionId>`, `PaperExecutionLedgerMapper`) en una misma transacción Room.
 - Si el simulador rechaza, la propuesta queda `APPROVED` y puede reintentarse mientras no tenga orden persistida; el reintento pasa otra vez por el control de riesgo.
-- Las órdenes LIMIT en reposo se procesan a petición contra una cotización nueva del mismo listing; si la cotización es de otro listing, falla. Las órdenes abiertas se pueden cancelar.
+- Las órdenes LIMIT en reposo se procesan a petición contra una cotización nueva del mismo listing; si la cotización es de otro listing o no lleva identidad de listing, falla (sin cotización en caché no se ejecuta nada). Las órdenes abiertas se pueden cancelar.
 
 ## Simulador PaperBroker
 
@@ -47,7 +47,7 @@ Código en `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`, `app/src/m
 - Liquidez por snapshot de cotización compartida entre todas las órdenes y consumida una sola vez.
 - Comisión fija + proporcional por fill. Las compras incorporan la comisión al coste medio, igual que el ledger.
 - Fills parciales; MARKET e IOC cancelan el remanente; FOK se rechaza si no se llena completo; DAY expira con el cierre de sesión de la última cotización (incluye cierres anticipados); GTC permanece abierta.
-- Reservas: BUY LIMIT abiertas reservan efectivo y SELL abiertas reservan cantidad; se liberan al cancelar o expirar.
+- Reservas: BUY LIMIT abiertas reservan efectivo y SELL abiertas reservan cantidad; se liberan al cancelar o expirar. El cálculo vive en `PaperOrderReservations` (dominio) y lo comparten el simulador y la guarda preoperación.
 - `clientOrderId` idempotente por cuenta; el mismo ID con otro payload es `IDEMPOTENCY_CONFLICT`.
 - Liquidación inmediata; sin latencia, cola, impacto de mercado, impuestos, custodia, FX ni settlement diferido.
 

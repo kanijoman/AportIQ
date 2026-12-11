@@ -36,6 +36,9 @@ class MutablePaperMarketDataSource : PaperMarketDataSource {
 
     fun listingIdFor(instrumentId: String): String? = quotes[instrumentId]?.listingId
 
+    fun hasQuoteWithoutListing(instrumentId: String): Boolean =
+        quotes[instrumentId]?.let { it.listingId == null } ?: false
+
     fun clear(instrumentId: String) {
         quotes.remove(instrumentId)
     }

@@ -3,7 +3,9 @@ package com.aportiq.app
 import com.aportiq.core.domain.PaperMarketQuote
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MutablePaperMarketDataSourceTest {
@@ -54,5 +56,15 @@ class MutablePaperMarketDataSourceTest {
         source.update(quote("b", "20"))
         source.clearAll()
         assertNull(source.quoteFor("b"))
+    }
+
+    @Test
+    fun reportsQuotesStoredWithoutListingIdentity() {
+        val source = MutablePaperMarketDataSource()
+        assertFalse(source.hasQuoteWithoutListing("a"))
+        source.update(quote("a", "10"))
+        assertTrue(source.hasQuoteWithoutListing("a"))
+        source.update("listing-xnas", quote("a", "10"))
+        assertFalse(source.hasQuoteWithoutListing("a"))
     }
 }

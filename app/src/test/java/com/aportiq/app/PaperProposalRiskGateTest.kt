@@ -15,6 +15,7 @@ import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.MarketPriceObservationDatabase
 import com.aportiq.core.data.MarketPriceObservationRepository
 import com.aportiq.core.data.PaperOrderProposalEntity
+import com.aportiq.core.data.PaperOrderRecordEntity
 import com.aportiq.core.data.PaperTradingRepository
 import com.aportiq.core.data.transactionRunner
 import com.aportiq.core.data.PortfolioDatabase
@@ -24,7 +25,9 @@ import com.aportiq.core.data.PreTradeDecisionRepository
 import com.aportiq.core.data.RiskProfileRepository
 import com.aportiq.core.domain.ASSET_CLASS_TAXONOMY_VERSION
 import com.aportiq.core.domain.AssetClass
+import com.aportiq.core.domain.BrokerOrder
 import com.aportiq.core.domain.BrokerOrderRequest
+import com.aportiq.core.domain.BrokerOrderStatus
 import com.aportiq.core.domain.BrokerOrderSide
 import com.aportiq.core.domain.BrokerOrderType
 import com.aportiq.core.domain.BrokerTimeInForce
@@ -204,6 +207,47 @@ class PaperProposalRiskGateTest {
         assertEquals(decision, decisions.latestFor("proposal-1"))
         assertEquals("portfolio-p1", decision.profileId)
         assertEquals("APPROVED", paper.approveProposal("proposal-1", "local-user", at + 1).status)
+    }
+
+    /**
+     * #319: cash held by an open BUY order on another instrument is not free: the simulator would refuse the new order,
+     * so the gate must not approve it.
+     */
+    @Test fun cashReservedByAnOpenOrderOnAnotherInstrumentIsNotAvailableRegression() = runBlocking<Unit> {
+        val dao = portfolioDb.portfolioDao()
+        dao.insertInstrument(InstrumentEntity("XYZ", "XYZ", "XYZ Corp", "USD", "EQUITY"))
+        dao.insertListing(
+            ListingEntity("listing-xyz", "XYZ", "XNAS", "XYZ", "USD", "America/New_York", "XNYS", "ACTIVE")
+        )
+        captureYesterdaysSnapshot()
+        saveProfileAtTheCeilings()
+        val other = paper.proposeOrder(
+            "p1", accountId, "XYZ", "listing-xyz",
+            PaperBrokerStateCodec.encodeRequestPayload(
+                BrokerOrderRequest(
+                    "client-xyz", accountId, "XYZ", BrokerOrderSide.BUY, BrokerOrderType.LIMIT, BigDecimal("195"),
+                    BigDecimal("100"), null, "USD", BrokerTimeInForce.GOOD_TIL_CANCELLED
+                )
+            ),
+            at - 120_000L, "proposal-xyz"
+        )
+        // 195 x 100 + 0.1 % fee = 19 519.50 of the 20 000 USD stay reserved; 480.50 is free.
+        val open = BrokerOrder(
+            "paper-order-1", "client-xyz", accountId, "XYZ", BrokerOrderSide.BUY, BrokerOrderType.LIMIT,
+            BigDecimal("195"), BigDecimal.ZERO, BigDecimal("100"), null, "USD",
+            BrokerTimeInForce.GOOD_TIL_CANCELLED, BrokerOrderStatus.ACCEPTED, at - 90_000L, at - 90_000L
+        )
+        dao.insertPaperOrder(
+            PaperOrderRecordEntity(
+                "paper-order-1", other.id, "p1", accountId, "client-xyz",
+                PaperBrokerStateCodec.encodeOrderPayload(open), "ACCEPTED", at - 90_000L, at - 90_000L
+            )
+        )
+
+        val decision = gate().evaluate(buyProposal(), quote)
+
+        assertEquals(PreTradeDecisionStatus.REJECTED, decision.status)
+        assertTrue(decision.reasons.toString(), PreTradeRejectionReason.INSUFFICIENT_CASH in decision.reasons)
     }
 
     /** CodeRabbit on #309: holdings read one leg of a transfer between two PAPER accounts and the projector threw. */

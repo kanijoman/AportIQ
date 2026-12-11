@@ -131,16 +131,17 @@ class PaperTradingRuntimeIntegrationTest {
     )
 
     private suspend fun approvedMarketProposal(
-        clientOrderId: String = "client-order-1"
+        clientOrderId: String = "client-order-1",
+        limitPrice: BigDecimal? = null
     ): Pair<String, BrokerOrderRequest> {
         val request = BrokerOrderRequest(
             clientOrderId = clientOrderId,
             accountId = accountId,
             instrumentId = instrumentId,
             side = BrokerOrderSide.BUY,
-            orderType = BrokerOrderType.MARKET,
+            orderType = if (limitPrice == null) BrokerOrderType.MARKET else BrokerOrderType.LIMIT,
             quantity = BigDecimal("2"),
-            limitPrice = null,
+            limitPrice = limitPrice,
             currency = "USD",
             timeInForce = BrokerTimeInForce.GOOD_TIL_CANCELLED
         )
@@ -305,6 +306,36 @@ class PaperTradingRuntimeIntegrationTest {
 
         assertTrue(paperRepository.ordersForPortfolio(portfolioId).isEmpty())
         assertEquals(1, portfolioRepository.ledgerEventsWithPaper(portfolioId).size)
+    }
+
+    /** #318: a resting order must not be processed against a quote that carries no listing identity. */
+    @Test
+    fun pendingOrderIsNotProcessedAgainstQuoteWithoutListingRegression() = runBlocking {
+        marketData.update(listingId, quote())
+        val (proposalId, request) = approvedMarketProposal(limitPrice = BigDecimal("5"))
+        val session = runtime().sessionFor(portfolioId, accountId, "USD")
+        session.submitApprovedProposal(proposalId, listingId, request)
+        val eventsBefore = portfolioRepository.ledgerEventsWithPaper(portfolioId).size
+        // The limit is now marketable, but the quote has no listing.
+        marketData.update(quote().copy(askPrice = BigDecimal("4.00"), bidPrice = BigDecimal("3.99")))
+
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { session.processPendingOrders() }
+        }
+
+        assertEquals("Pending order listing does not match the currently injected quote", failure.message)
+        assertEquals(eventsBefore, portfolioRepository.ledgerEventsWithPaper(portfolioId).size)
+        assertEquals(0, paperRepository.ordersForPortfolio(portfolioId).count { it.status == "FILLED" })
+    }
+
+    @Test
+    fun pendingOrdersWithNoCachedQuoteAreLeftUntouched() = runBlocking {
+        val (proposalId, request) = approvedMarketProposal(limitPrice = BigDecimal("5"))
+        val session = runtime().sessionFor(portfolioId, accountId, "USD")
+        session.submitApprovedProposal(proposalId, listingId, request)
+        marketData.clear(instrumentId)
+
+        assertTrue(session.processPendingOrders().isEmpty())
     }
 
     @Test

@@ -157,7 +157,8 @@ class PaperTradingRuntime(
                 repository = paperTradingRepository,
                 persistence = persistence,
                 nowEpochMillis = nowEpochMillis,
-                listingIdForInstrument = marketDataSource::listingIdFor
+                listingIdForInstrument = marketDataSource::listingIdFor,
+                hasQuoteWithoutListing = marketDataSource::hasQuoteWithoutListing
             )
             if (restored != null) session.recoverLedgerFromRestoredState()
 
