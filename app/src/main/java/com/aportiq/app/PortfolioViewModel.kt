@@ -64,6 +64,7 @@ import com.aportiq.core.domain.ProviderInstrumentMapping
 import com.aportiq.core.domain.ProviderMappingStatus
 import com.aportiq.core.domain.Listing
 import com.aportiq.core.domain.ListingStatus
+import com.aportiq.core.domain.PreTradeDecisionRecord
 import com.aportiq.core.domain.PreTradeDecisionStatus
 import java.math.BigDecimal
 import java.util.UUID
@@ -106,6 +107,7 @@ data class PortfolioScreenState(
     val eodhdSyncInProgress: Boolean = false,
     val eodhdTokenConfigured: Boolean = false,
     val paperProposals: List<PaperOrderProposalEntity> = emptyList(),
+    val paperDecisions: Map<String, PreTradeDecisionRecord> = emptyMap(),
     val paperOrders: List<PaperOrderRecordEntity> = emptyList(),
     val paperExecutions: List<PaperExecutionRecordEntity> = emptyList(),
     val paperQuoteSummary: String = "Cotización paper todavía no consultada.",
@@ -131,6 +133,7 @@ data class PortfolioScreenState(
         periodicReportSummary = "Genera un informe para esta cartera.",
         periodicReportCsv = null,
         paperProposals = emptyList(),
+        paperDecisions = emptyMap(),
         paperOrders = emptyList(),
         paperExecutions = emptyList(),
         paperQuoteSummary = "Cotización paper todavía no consultada.",
@@ -199,6 +202,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     )
 
+    private val preTradeDecisions = PreTradeDecisionRepository(portfolioDatabase.preTradeDecisionDao())
     private val riskGate = PaperProposalRiskGate(
         reader = PreTradeInputsReader(
             portfolios = repository,
@@ -210,7 +214,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         ),
         riskProfiles = riskProfileRepository,
         killSwitch = killSwitchRepository,
-        decisions = PreTradeDecisionRepository(portfolioDatabase.preTradeDecisionDao())
+        decisions = preTradeDecisions
     )
 
     private val mutableCommandState = MutableStateFlow(PortfolioCommandState())
@@ -491,9 +495,13 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         val proposals = paperTradingRepository.proposalsForPortfolio(portfolioId)
         val orders = paperTradingRepository.ordersForPortfolio(portfolioId)
         val executions = paperTradingRepository.executionsForPortfolio(portfolioId)
+        val latestDecisions = proposals.mapNotNull { p ->
+            preTradeDecisions.latestFor(p.id)?.let { p.id to it }
+        }.toMap()
         if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) {
             mutableScreenState.value = mutableScreenState.value.copy(
                 paperProposals = proposals,
+                paperDecisions = latestDecisions,
                 paperOrders = orders,
                 paperExecutions = executions
             )

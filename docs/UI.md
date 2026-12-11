@@ -85,6 +85,7 @@ Origen y licencias: el símbolo es dibujo propio (geometría en `build_brand.py`
 - `UiFormat` formatea con separadores es-ES explícitos (no depende del locale del dispositivo): `money`, `percent`, `quantity`, `date`, `dateTime`. Todo importe o porcentaje mostrado pasa por él; los textos de resumen del ViewModel migran a él con #300.
 - Componentes comunes (`UiComponents.kt`): `DataCard`, `MoneyText`, `PercentText`, `ModeChip`, `StatusChip`, `StaleDataNotice`, `ConfirmDialog`. Formularios con `Field`/`ChipRow`/`FieldRow` (`FormFields.kt`).
 - Navegación: barra inferior con 5 pestañas (`AppTab`): Cartera, Operaciones, Paper, Riesgo e Informes. Cabecera fija con cartera, divisa y modo («libro REAL · N cuenta(s) paper aparte»); la pestaña Paper avisa de que es simulación. La pestaña seleccionada y los borradores de formulario se conservan con `rememberSaveable`.
+- Cola de propuestas paper: cada tarjeta muestra el resultado de los controles de riesgo (`DecisionStatusLine`, texto de `PreTradeDecisionText.queueStatus`): sin decisión, «se evalúan al aprobar»; aprobada, hora de evaluación y «válida hasta»; aprobada y caducada (5 min, `PreTradeDecisionRecord.isExpired`), aviso de que se evaluará de nuevo; rechazada, los motivos en español con su código. El reloj de pantalla solo refresca el texto; caduca el dominio.
 - Las acciones destructivas o correctoras piden confirmación (`ConfirmDialog`).
 - Los resúmenes multilínea del ViewModel se muestran con `SummaryBlock` (`SummaryRows`): `etiqueta — valor` o `etiqueta: valor` en dos columnas, y las líneas de dato ausente («Sin precio…», «no disponible») como aviso `StaleDataNotice`. Con el interruptor de emergencia activo, la cabecera lo avisa en todas las pestañas.
 
@@ -96,11 +97,11 @@ Origen y licencias: el símbolo es dibujo propio (geometría en `build_brand.py`
 | Mensajes de resultado anunciados (`StatusMessage`, región viva educada) | hecho |
 | Estado nunca solo por color (signo, flecha, texto en chips y avisos) | hecho |
 | Zonas táctiles ≥ 48 dp | componentes Material 3 estándar; sin controles propios menores |
-| Rotación y muerte de proceso sin perder formularios | `rememberSaveable` en todos los formularios menos `RiskProfileSection` (borrador con `remember`) |
+| Rotación y muerte de proceso sin perder formularios | `rememberSaveable` en todos los formularios; el borrador del perfil de riesgo usa `RiskProfileFormInput.Saver` |
 | Estados vacío/error | mensajes de texto por pantalla; sin estado de carga visual (cadenas «Cargando…») |
 | Contraste AA, escala de fuente 200 %, apaisado y pantallas pequeñas | por verificar en dispositivo (#303) |
 | Tests de UI de lo crítico | tras reactivar la suite (#230) |
 
 ## Pendiente
-- Rediseño (#300): detalle de la propuesta paper (precio observado, costes y FX estimados, impacto y resultado de los controles; la caducidad de 5 min de la decisión aún no existe en el dominio), cobertura de datos en TWR/MWR y borrador del perfil de riesgo guardable.
+- Rediseño (#300): detalle de la propuesta paper (precio observado, costes y FX estimados, impacto en exposición: exige extraer el cálculo de costes de `PreTradeStateBuilder` a un caso de uso reutilizable) y cobertura de datos en TWR/MWR (el dominio aún no expone cobertura; MWR no tiene pantalla).
 - Comprobaciones en dispositivo (#301, #303); tests de Compose reactivados (#230).

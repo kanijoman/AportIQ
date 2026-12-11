@@ -22,6 +22,7 @@ object UiFormat {
     private const val QUANTITY_DIGITS = 8
     private val currencySymbols = mapOf("EUR" to "€", "USD" to "$", "GBP" to "£")
     private val dateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT)
+    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
     private val dateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.ROOT)
 
     /** `1.234,56 €`; other currencies show their ISO code unless they have a common symbol. */
@@ -45,6 +46,9 @@ object UiFormat {
 
     fun date(epochMillis: Long, zone: ZoneId): String =
         dateFormatter.format(Instant.ofEpochMilli(epochMillis).atZone(zone))
+
+    fun time(epochMillis: Long, zone: ZoneId): String =
+        timeFormatter.format(Instant.ofEpochMilli(epochMillis).atZone(zone))
 
     fun dateTime(epochMillis: Long, zone: ZoneId): String =
         dateTimeFormatter.format(Instant.ofEpochMilli(epochMillis).atZone(zone))

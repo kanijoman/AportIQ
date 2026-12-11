@@ -1,0 +1,22 @@
+package com.aportiq.app
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import com.aportiq.core.domain.PreTradeDecisionRecord
+import com.aportiq.core.domain.PreTradeDecisionStatus
+import java.time.ZoneId
+
+/** Outcome and expiry of the pre-trade controls; the clock only refreshes what is shown (the domain decides). */
+@Composable
+fun DecisionStatusLine(decision: PreTradeDecisionRecord?) {
+    val now by rememberNowMillis()
+    val text = PreTradeDecisionText.queueStatus(decision, now, ZoneId.systemDefault())
+    val approved = decision?.status == PreTradeDecisionStatus.APPROVED && !decision.isExpired(now)
+    if (decision == null || approved) {
+        Text(text, style = MaterialTheme.typography.bodySmall)
+    } else {
+        StaleDataNotice(text)
+    }
+}
