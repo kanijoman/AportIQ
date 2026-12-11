@@ -3,6 +3,7 @@ package com.aportiq.app
 import com.aportiq.core.domain.PreTradeDecisionRecord
 import com.aportiq.core.domain.PreTradeDecisionStatus
 import com.aportiq.core.domain.PreTradeRejectionReason
+import java.time.ZoneId
 
 /**
  * User-facing text of a pre-trade decision (#288): every reason in Spanish, followed by its code (documented in
@@ -93,4 +94,25 @@ object PreTradeDecisionText {
                 decision.reasons.joinToString("; ") { "${reason(it)} (${it.name})" } +
                 ". Los códigos están descritos en RISK.md."
         }
+
+    /**
+     * One line for the proposal queue (#300): the outcome of the controls, when they ran and, for an approval, until
+     * when it lets the proposal be approved (the decision expires; an expired one is evaluated again).
+     */
+    fun queueStatus(decision: PreTradeDecisionRecord?, nowEpochMillis: Long, zone: ZoneId): String {
+        if (decision == null) return "Controles de riesgo: aún no evaluados; se evalúan al aprobar."
+        val head = "Controles de riesgo: " + decision.statusWord() +
+            " · evaluada " + UiFormat.dateTime(decision.evaluatedAtEpochMillis, zone)
+        val expires = UiFormat.time(decision.expiresAtEpochMillis, zone)
+        return when {
+            decision.status != PreTradeDecisionStatus.APPROVED ->
+                head + " · " + decision.reasons.joinToString("; ") { "${reason(it)} (${it.name})" } + "."
+            decision.isExpired(nowEpochMillis) ->
+                "$head · caducada a las $expires; se evaluará de nuevo al aprobar."
+            else -> "$head · válida hasta $expires."
+        }
+    }
+
+    private fun PreTradeDecisionRecord.statusWord() =
+        if (status == PreTradeDecisionStatus.APPROVED) "aprobada" else "rechazada"
 }

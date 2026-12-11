@@ -33,6 +33,13 @@ class PreTradeDecisionRecordTest : PreTradeEvaluatorFixture() {
         assertEquals(ProposalOrigin.MANUAL, record.origin)
     }
 
+    @Test fun expiresExactlyWhenItStopsAuthorizing() {
+        val record = approved()
+        assertEquals(now + validity, record.expiresAtEpochMillis)
+        assertFalse(record.isExpired(now + validity))
+        assertTrue(record.isExpired(now + validity + 1))
+    }
+
     @Test fun onlyARecentApprovalOfTheSamePayloadAuthorizes() {
         val record = approved()
         assertTrue(record.authorizes("proposal-1", digest, now))

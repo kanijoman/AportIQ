@@ -28,13 +28,18 @@ data class PreTradeDecisionRecord(
         require(evaluatedAtEpochMillis >= 0L) { "Evaluation time cannot be negative" }
     }
 
+    /** The last instant at which this decision can still authorize an approval. */
+    val expiresAtEpochMillis: Long get() = evaluatedAtEpochMillis + AportIqRiskPolicy.DECISION_VALIDITY_MILLIS
+
+    fun isExpired(nowEpochMillis: Long): Boolean = nowEpochMillis > expiresAtEpochMillis
+
     /** Whether this decision lets [proposalId] with payload [payloadDigest] be approved at [nowEpochMillis]. */
     fun authorizes(proposalId: String, payloadDigest: String, nowEpochMillis: Long): Boolean =
         status == PreTradeDecisionStatus.APPROVED &&
             this.proposalId == proposalId &&
             proposalPayloadDigest == payloadDigest &&
             nowEpochMillis >= evaluatedAtEpochMillis &&
-            nowEpochMillis - evaluatedAtEpochMillis <= AportIqRiskPolicy.DECISION_VALIDITY_MILLIS
+            !isExpired(nowEpochMillis)
 
     companion object {
         fun of(decision: PreTradeDecision, origin: ProposalOrigin, payloadDigest: String) = PreTradeDecisionRecord(
