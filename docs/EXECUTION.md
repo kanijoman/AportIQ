@@ -47,7 +47,7 @@ Código en `app/src/main/java/com/aportiq/app/PortfolioViewModel.kt`, `app/src/m
 - Liquidez por snapshot de cotización compartida entre todas las órdenes y consumida una sola vez.
 - Comisión fija + proporcional por fill. Las compras incorporan la comisión al coste medio, igual que el ledger.
 - Fills parciales; MARKET e IOC cancelan el remanente; FOK se rechaza si no se llena completo; DAY expira con el cierre de sesión de la última cotización (incluye cierres anticipados); GTC permanece abierta.
-- Reservas: BUY LIMIT abiertas reservan efectivo y SELL abiertas reservan cantidad; se liberan al cancelar o expirar.
+- Reservas: BUY LIMIT abiertas reservan efectivo y SELL abiertas reservan cantidad; se liberan al cancelar o expirar. El cálculo vive en `PaperOrderReservations` (dominio) y lo comparten el simulador y la guarda preoperación.
 - `clientOrderId` idempotente por cuenta; el mismo ID con otro payload es `IDEMPOTENCY_CONFLICT`.
 - Liquidación inmediata; sin latencia, cola, impacto de mercado, impuestos, custodia, FX ni settlement diferido.
 

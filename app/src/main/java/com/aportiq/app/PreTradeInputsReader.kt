@@ -9,6 +9,7 @@ import com.aportiq.core.data.PortfolioRepository
 import com.aportiq.core.data.PortfolioValuationSnapshotDao
 import com.aportiq.core.data.toDomain
 import com.aportiq.core.domain.AverageDailyTradedValue
+import com.aportiq.core.domain.BrokerOrder
 import com.aportiq.core.domain.BrokerOrderRequest
 import com.aportiq.core.domain.BrokerOrderSide
 import com.aportiq.core.domain.BrokerOrderStatus
@@ -17,6 +18,7 @@ import com.aportiq.core.domain.FxObservation
 import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.PaperExecutionPolicy
+import com.aportiq.core.domain.PaperOrderReservations
 import com.aportiq.core.domain.PaperMarketQuote
 import com.aportiq.core.domain.PortfolioPerformanceCalculator
 import com.aportiq.core.domain.PortfolioPerformanceSnapshot
@@ -87,7 +89,7 @@ class PreTradeInputsReader(
             order = orderInput(proposal, request, quote, fxRate),
             costs = costs,
             valuation = valuation,
-            holdings = holdings(paperEvents, proposal, request.currency),
+            holdings = holdings(paperEvents, proposal, request.currency, openOrders(proposal)),
             assetClasses = classifications.associate { it.instrumentId to it.assetClass },
             history = snapshots.getHistory(proposal.portfolioId).map { it.toDomain() },
             quote = PreTradeQuote(quote.bidPrice, quote.askPrice, quote.observedAtEpochMillis, MARKET_SOURCE),
@@ -156,16 +158,33 @@ class PreTradeInputsReader(
     private fun eventsAsOf(rows: List<LedgerEventEntity>, atEpochMillis: Long) =
         rows.map { it.toDomain() }.filter { it.occurredAtEpochMillis <= atEpochMillis }
 
-    /** Cash and units of the proposal's own paper account, from its ledger. */
-    private fun holdings(events: List<LedgerEvent>, proposal: PaperOrderProposalEntity, currency: String) =
-        LedgerProjector.projectDetailed(events).accounts[proposal.brokerAccountId].let { account ->
-            PreTradeAccountHoldings(
-                cashInOrderCurrency = account?.cashByCurrency?.get(currency) ?: BigDecimal.ZERO,
-                instrumentQuantity = account?.positions?.values
-                    ?.filter { it.instrumentId == proposal.instrumentId }
-                    ?.fold(BigDecimal.ZERO) { sum, position -> sum.add(position.quantity) } ?: BigDecimal.ZERO
-            )
-        }
+    /**
+     * Cash and units of the proposal's own paper account, from its ledger, net of what its open orders hold back
+     * (#319): the simulator refuses an order that needs reserved balance, so the gate must not count it as free.
+     */
+    private fun holdings(
+        events: List<LedgerEvent>,
+        proposal: PaperOrderProposalEntity,
+        currency: String,
+        openOrders: List<BrokerOrder>
+    ) = LedgerProjector.projectDetailed(events).accounts[proposal.brokerAccountId].let { account ->
+        val cash = account?.cashByCurrency?.get(currency) ?: BigDecimal.ZERO
+        val held = account?.positions?.values
+            ?.filter { it.instrumentId == proposal.instrumentId }
+            ?.fold(BigDecimal.ZERO) { sum, position -> sum.add(position.quantity) } ?: BigDecimal.ZERO
+        PreTradeAccountHoldings(
+            cashInOrderCurrency = cash.subtract(PaperOrderReservations.buyCash(openOrders, costs, currency))
+                .max(BigDecimal.ZERO),
+            instrumentQuantity = held.subtract(PaperOrderReservations.sellQuantity(openOrders, proposal.instrumentId))
+                .max(BigDecimal.ZERO)
+        )
+    }
+
+    /** Open orders of the proposal's paper account, whatever their listing. */
+    private suspend fun openOrders(proposal: PaperOrderProposalEntity): List<BrokerOrder> =
+        paperTrading.ordersForPortfolio(proposal.portfolioId)
+            .filter { it.brokerAccountId == proposal.brokerAccountId && it.status !in closedStatuses }
+            .map { PaperBrokerStateCodec.decodeOrderPayload(it.orderPayload) }
 
     /** Any order of the same listing still open (or of unknown status) counts as a duplicate. */
     private suspend fun openOrderExists(proposal: PaperOrderProposalEntity): Boolean {

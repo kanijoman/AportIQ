@@ -663,27 +663,19 @@ class PaperBroker(
     private fun availableLiquidity(side: BrokerOrderSide, liquidity: PaperLiquidity): BigDecimal =
         if (side == BrokerOrderSide.BUY) liquidity.askRemaining else liquidity.bidRemaining
 
-    private fun reservedBuyCash(accountId: String, excludingOrderId: String? = null): BigDecimal =
-        orders.values.asSequence()
-            .filter {
-                it.accountId == accountId && it.side == BrokerOrderSide.BUY &&
-                    it.status in openStatuses && it.brokerOrderId != excludingOrderId
-            }
-            .fold(BigDecimal.ZERO) { total, order ->
-                val price = buyReservationPrices[order.brokerOrderId] ?: return@fold total
-                val remainingNotional = order.quantity.subtract(order.filledQuantity).multiply(price)
-                total.add(remainingNotional).add(feeFor(remainingNotional))
-            }
+    private fun reservedBuyCash(accountId: String, excludingOrderId: String? = null): BigDecimal {
+        val accountOrders = orders.values.filter { it.accountId == accountId }
+        return accountOrders.map { it.currency }.distinct().fold(BigDecimal.ZERO) { total, currency ->
+            total.add(
+                PaperOrderReservations.buyCash(
+                    accountOrders, policy, currency, excludingOrderId
+                ) { buyReservationPrices[it.brokerOrderId] }
+            )
+        }
+    }
 
     private fun reservedSellQuantity(accountId: String, instrumentId: String): BigDecimal =
-        orders.values.asSequence()
-            .filter {
-                it.accountId == accountId && it.instrumentId == instrumentId &&
-                    it.side == BrokerOrderSide.SELL && it.status in openStatuses
-            }
-            .fold(BigDecimal.ZERO) { total, order ->
-                total.add(order.quantity.subtract(order.filledQuantity))
-            }
+        PaperOrderReservations.sellQuantity(orders.values.filter { it.accountId == accountId }, instrumentId)
 
     private fun snapshot(account: PaperAccountState): BrokerAccountSnapshot =
         BrokerAccountSnapshot(
