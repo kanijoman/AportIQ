@@ -3,6 +3,8 @@ package com.aportiq.app
 import com.aportiq.core.domain.AportIqRiskPolicy
 import com.aportiq.core.domain.RiskProfile
 import com.aportiq.core.domain.RiskProfileStatus
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import java.math.BigDecimal
 
 /** The editable fields of a portfolio risk profile (#286) as the user types them: percentages, days and counts. */
@@ -17,7 +19,26 @@ data class RiskProfileFormInput(
     val maxPriceDeviationBps: String,
     val maxOrdersPerDay: String,
     val active: Boolean
-)
+) {
+    companion object {
+        /** Keeps an unsaved draft across rotation and process death (#300). */
+        val Saver: Saver<RiskProfileFormInput, Any> = listSaver(
+            save = {
+                listOf(
+                    it.maxRiskPerTradePct, it.maxOrderExposurePct, it.maxInstrumentExposurePct,
+                    it.maxPortfolioExposurePct, it.maxDailyLossPct, it.maxDrawdownPct, it.maxDataAgeDays,
+                    it.maxPriceDeviationBps, it.maxOrdersPerDay, it.active
+                )
+            },
+            restore = {
+                RiskProfileFormInput(
+                    it[0] as String, it[1] as String, it[2] as String, it[3] as String, it[4] as String,
+                    it[5] as String, it[6] as String, it[7] as String, it[8] as String, it[9] as Boolean
+                )
+            }
+        )
+    }
+}
 
 /**
  * Converts the form into the portfolio-wide [RiskProfile] and back. Each field is checked against its shipped ceiling

@@ -78,4 +78,13 @@ class RiskProfileFormTest {
         val active = RiskProfileForm.toProfile("p1", "EUR", input()).copy(version = 3)
         assertTrue(RiskProfileForm.summary(active).contains("versión 3"))
     }
+
+    /** #300: the draft survives rotation and process death, so its saver must round-trip every field. */
+    @Test fun theDraftRoundTripsThroughItsSaver() {
+        val draft = input(riskPerTrade = "0,5", dailyLoss = "2", active = false)
+        val saved = with(RiskProfileFormInput.Saver) {
+            androidx.compose.runtime.saveable.SaverScope { true }.save(draft)
+        }
+        assertEquals(draft, RiskProfileFormInput.Saver.restore(requireNotNull(saved)))
+    }
 }

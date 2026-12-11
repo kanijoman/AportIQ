@@ -53,7 +53,8 @@ class PreTradeDecisionTextTest {
 
     @Test fun anExpiredApprovalSaysItMustBeEvaluatedAgain() {
         assertEquals(
-            "Controles de riesgo: aprobada · evaluada 08/12/2026 04:00 · caducada a las 04:05; se evaluará de nuevo al aprobar.",
+            "Controles de riesgo: aprobada · evaluada 08/12/2026 04:00 · caducada a las 04:05; " +
+                "se evaluará de nuevo al aprobar.",
             PreTradeDecisionText.queueStatus(approved(evaluatedAt), evaluatedAt + validity + 1, utc)
         )
     }

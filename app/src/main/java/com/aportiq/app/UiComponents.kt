@@ -12,6 +12,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -24,6 +26,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.aportiq.core.data.BrokerAccountMode
 import java.math.BigDecimal
+import kotlinx.coroutines.delay
 
 /** Tabular figures so amounts line up in columns (docs/UI.md). */
 private val TabularFigures = TextStyle(fontFeatureSettings = "tnum")
@@ -155,3 +158,14 @@ fun ConfirmDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
     )
 }
+
+/** Wall clock for display only (decision expiry); it ticks every 15 s so a lapsed approval is flagged on screen. */
+@Composable
+fun rememberNowMillis(): State<Long> = produceState(System.currentTimeMillis()) {
+    while (true) {
+        delay(NOW_TICK_MILLIS)
+        value = System.currentTimeMillis()
+    }
+}
+
+private const val NOW_TICK_MILLIS = 15_000L
