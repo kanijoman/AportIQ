@@ -127,9 +127,14 @@ class PaperProposalRiskGateTest {
                 FxObservation("EUR", "USD", BigDecimal("1.25"), observedAt, "ECB", receivedAtEpochMillis = observedAt)
             }
         )
-        // 25 sessions trading 100 × 100 000 = 10 M USD a day: 8 M EUR of average daily traded value.
+        // Weekday sessions of the last five weeks, each trading 100 × 100 000 = 10 M USD: 8 M EUR of average daily
+        // traded value. Weekends have no session (#322).
         MarketPriceObservationRepository(marketDb.marketPriceObservationDao()).save(
-            (1..25).map { k ->
+            (1..34).filter { k ->
+                val weekday = java.time.Instant.ofEpochMilli(at - k * day - 2 * 3_600_000L)
+                    .atZone(java.time.ZoneId.of("America/New_York")).dayOfWeek
+                weekday != java.time.DayOfWeek.SATURDAY && weekday != java.time.DayOfWeek.SUNDAY
+            }.map { k ->
                 val observedAt = at - k * day - 2 * 3_600_000L
                 MarketPriceObservation(
                     instrumentId = "ABC", currency = "USD", price = BigDecimal("100"),
