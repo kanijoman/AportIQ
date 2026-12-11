@@ -31,6 +31,8 @@ import com.aportiq.core.domain.PreTradeStateInputs
 import com.aportiq.core.domain.ProposedOrderSide
 import com.aportiq.core.domain.VerifiedAssetClassification
 import java.math.BigDecimal
+import java.time.DateTimeException
+import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 
 /** What the gate needs besides the risk profile: the builder inputs and the proposed instrument's verified class. */
@@ -93,13 +95,7 @@ class PreTradeInputsReader(
             assetClasses = classifications.associate { it.instrumentId to it.assetClass },
             history = snapshots.getHistory(proposal.portfolioId).map { it.toDomain() },
             quote = PreTradeQuote(quote.bidPrice, quote.askPrice, quote.observedAtEpochMillis, MARKET_SOURCE),
-            averageDailyTradedValue = AverageDailyTradedValue.calculate(
-                marketPrices.historyAsOf(
-                    MARKET_SOURCE, proposal.instrumentId, proposal.listingId, request.currency,
-                    atEpochMillis - TRADED_VALUE_LOOKBACK_MILLIS, atEpochMillis
-                ),
-                proposal.instrumentId, proposal.listingId, request.currency, atEpochMillis, fxRate
-            ),
+            averageDailyTradedValue = tradedValue(proposal, request, fxRate, atEpochMillis),
             duplicateOpenOrderExists = openOrderExists(proposal),
             ordersInWindow = paperTrading.ordersForPortfolio(proposal.portfolioId)
                 .count { it.createdAtEpochMillis in (atEpochMillis - orderWindowMillis + 1)..atEpochMillis },
@@ -179,6 +175,32 @@ class PreTradeInputsReader(
                 .max(BigDecimal.ZERO)
         )
     }
+
+    private suspend fun tradedValue(
+        proposal: PaperOrderProposalEntity,
+        request: BrokerOrderRequest,
+        fxRate: BigDecimal,
+        atEpochMillis: Long
+    ) = listingZone(proposal)?.let { zone ->
+        AverageDailyTradedValue.calculate(
+            marketPrices.historyAsOf(
+                MARKET_SOURCE, proposal.instrumentId, proposal.listingId, request.currency,
+                atEpochMillis - TRADED_VALUE_LOOKBACK_MILLIS, atEpochMillis
+            ),
+            proposal.instrumentId, proposal.listingId, request.currency, atEpochMillis, fxRate, zone
+        )
+    }
+
+    /** Zone of the listing, which dates its sessions; unknown or invalid leaves no traded value (the gate rejects). */
+    private suspend fun listingZone(proposal: PaperOrderProposalEntity): ZoneId? =
+        portfolios.listingsForInstrument(proposal.instrumentId).singleOrNull { it.id == proposal.listingId }
+            ?.let {
+                try {
+                    ZoneId.of(it.timezone)
+                } catch (_: DateTimeException) {
+                    null
+                }
+            }
 
     /** Open orders of the proposal's paper account, whatever their listing. */
     private suspend fun openOrders(proposal: PaperOrderProposalEntity): List<BrokerOrder> =
