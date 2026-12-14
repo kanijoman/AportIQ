@@ -22,6 +22,9 @@ android {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         }
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
+    // The exported Room schemas feed MigrationTestHelper in unit tests (#229).
+    sourceSets { getByName("test").assets.srcDir("$projectDir/schemas") }
     lint {
         baseline = file("lint-baseline.xml")
         abortOnError = true
@@ -43,6 +46,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.androidx.room.testing)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.ext.junit)
