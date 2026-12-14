@@ -17,5 +17,6 @@ Una línea por cada cambio que el usuario nota, en español llano y sin números
 
 ## Sin publicar
 
+- [Mejora] Todas las pantallas muestran arriba la cartera y la cuenta activas, con su tipo en palabras (real o paper), y permiten cambiar de una a otra; en la pestaña Paper avisa si la cuenta activa no admite órdenes paper.
 - [Novedad] La app avisa cuando hay una versión nueva en Google Play y puedes actualizarla sin salir de ella (descarga en segundo plano y reinicio solo cuando tú quieras).
 - [Novedad] El informe periódico muestra la rentabilidad MWR (anualizada) junto al TWR, o explica por qué no puede calcularla.
