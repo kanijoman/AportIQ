@@ -52,7 +52,7 @@ class PreTradeInputsReader(
     private val marketPrices: MarketPriceObservationRepository,
     private val fxObservations: FxObservationRepository,
     private val costs: PaperExecutionPolicy
-) {
+) : PortfolioValuationSource {
     private companion object {
         const val MARKET_SOURCE = "EODHD"
         const val DAY_MILLIS = 86_400_000L
@@ -104,6 +104,18 @@ class PreTradeInputsReader(
             evaluatedAtEpochMillis = atEpochMillis
         )
         return PreTradeReading(inputs, classifications.firstOrNull { it.instrumentId == proposal.instrumentId })
+    }
+
+    /** The valuation the gate would use at [atEpochMillis]; null (never a guess) when it cannot be established. */
+    override suspend fun valuationOrNull(
+        portfolioId: String,
+        baseCurrency: String,
+        fx: List<FxObservation>,
+        atEpochMillis: Long
+    ): PortfolioPerformanceSnapshot? = try {
+        valuation(eventsAsOf(portfolios.ledgerEvents(portfolioId), atEpochMillis), baseCurrency, fx, atEpochMillis)
+    } catch (_: PreTradeInputsUnavailable) {
+        null
     }
 
     private suspend fun valuation(

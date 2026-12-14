@@ -41,7 +41,7 @@ private fun MarketDataSection(portfolioViewModel: PortfolioViewModel, screenStat
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    ChipRow {
         Button(
             onClick = {
                 portfolioViewModel.saveEodhdToken(eodhdToken)
@@ -60,7 +60,7 @@ private fun MarketDataSection(portfolioViewModel: PortfolioViewModel, screenStat
 @Composable
 private fun PeriodicReportsSection(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScreenState) {
     SectionTitle("Informes periódicos")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    ChipRow {
         Button(onClick = portfolioViewModel::generatePeriodicReport) { Text("Informe de cartera") }
         Button(
             onClick = portfolioViewModel::generateGlobalPeriodicReport,
