@@ -1005,11 +1005,17 @@ abstract class PortfolioDatabase : RoomDatabase() {
     companion object {
         @Volatile private var INSTANCE: PortfolioDatabase? = null
 
+        private const val FILE_NAME = "aportiq.db"
+
         fun get(context: Context): PortfolioDatabase = INSTANCE ?: synchronized(this) {
-            INSTANCE ?: Room.databaseBuilder(context.applicationContext, PortfolioDatabase::class.java, "aportiq.db")
-                .addMigrations(*PORTFOLIO_DATABASE_MIGRATIONS)
-                .build()
-                .also { INSTANCE = it }
+            INSTANCE ?: run {
+                // A restore staged by the previous run replaces the file before Room opens it (#256).
+                PortfolioBackup.applyPendingRestore(context.applicationContext.getDatabasePath(FILE_NAME))
+                Room.databaseBuilder(context.applicationContext, PortfolioDatabase::class.java, FILE_NAME)
+                    .addMigrations(*PORTFOLIO_DATABASE_MIGRATIONS)
+                    .build()
+                    .also { INSTANCE = it }
+            }
         }
     }
 }
