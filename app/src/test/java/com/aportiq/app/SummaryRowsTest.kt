@@ -44,4 +44,10 @@ class SummaryRowsTest {
     fun emptyTextHasNoRows() {
         assertEquals(emptyList<SummaryRow>(), SummaryRows.parse(""))
     }
+
+    @Test
+    fun aLabelledRowIsSpokenAsOneSentenceAndAPlainRowAsItsText() {
+        assertEquals("Efectivo: 10 EUR", SummaryRow("Efectivo", "10 EUR").spoken())
+        assertEquals("Sin posiciones", SummaryRow(null, "Sin posiciones").spoken())
+    }
 }

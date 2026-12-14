@@ -1,6 +1,7 @@
 package com.aportiq.app
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -30,7 +31,11 @@ internal fun PortfolioListSection(
     ) {
         items(portfolios, key = { it.id }) { portfolio ->
             ListItem(
-                modifier = Modifier.clickable { onSelect(portfolio) },
+                modifier = Modifier.selectable(
+                    selected = selectedPortfolio?.id == portfolio.id,
+                    role = Role.RadioButton,
+                    onClick = { onSelect(portfolio) }
+                ),
                 headlineContent = { Text(portfolio.name) },
                 supportingContent = { Text("Moneda: ${portfolio.baseCurrency}") },
                 trailingContent = {
@@ -47,7 +52,7 @@ internal fun AccountSelectionChips(
     selectedAccountId: String?,
     onSelect: (String) -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    ChipRow {
         accounts.forEach { account ->
             FilterChip(
                 selected = selectedAccountId == account.id,
@@ -68,7 +73,7 @@ internal fun PortfolioLedgerSummarySection(
 ) {
     DataCard("Estado contable") { SummaryBlock(ledgerSummary) }
     SectionTitle("Movimientos por cuenta", style = MaterialTheme.typography.titleSmall)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    ChipRow {
         FilterChip(
             selected = selectedAccountId == null,
             onClick = { onSelectAccount(null) },

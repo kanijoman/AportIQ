@@ -71,7 +71,7 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
 private fun PortfolioHeader(screenState: PortfolioScreenState) {
     SectionTitle("AportIQ", style = MaterialTheme.typography.headlineMedium)
     val selected = screenState.selectedPortfolio
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    ChipRow {
         Text(
             selected?.let { "${it.name} · ${it.baseCurrency}" } ?: "Sin cartera seleccionada",
             style = MaterialTheme.typography.bodyMedium

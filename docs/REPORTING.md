@@ -25,6 +25,7 @@ Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/PortfolioReturns.k
 - En la app, el flujo de cada subperiodo es la diferencia entre los `externalFlowsBase` acumulados de dos snapshots consecutivos (depósitos y retiradas convertidos al FX de su fecha).
 - **MWR** (`calculateMwr`): XIRR anualizado desde la perspectiva del propietario (depósitos negativos; retiradas y valor terminal positivos), días reales / 365. Exige exactamente un cambio de signo; los flujos del mismo instante se agregan; resolución por bisección en `Double` sobre ln(1 + tasa) tras normalizar importes: el intervalo se acota para que el exponente nunca desborde, así que resuelve horizontes de décadas y ventanas cortas con rentabilidad anualizada enorme (sin umbral mínimo de ventana; pendiente de decisión si se quiere declarar «no anualizable»). Solo existe en dominio: ninguna pantalla ni informe lo muestra.
 - Rentabilidades como fracción decimal (`0.05` = 5 %).
+- **Cobertura** (`ReturnsCoverage`, #300): nº de valoraciones, tramo y hueco máximo entre ellas; el informe periódico la lleva junto al TWR (`returnsCoverage`) y el resumen de la app la muestra («Base del TWR: …»). El MWR no entra en el informe: sus flujos necesitan fecha exacta y el informe solo recibe valoraciones.
 
 ## Benchmarks
 Código: `core/domain/src/main/kotlin/com/aportiq/core/domain/BenchmarkSelectionPolicy.kt`, `BenchmarkReporting.kt`.
