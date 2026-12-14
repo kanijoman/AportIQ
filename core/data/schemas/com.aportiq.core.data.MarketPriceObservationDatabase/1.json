@@ -1,0 +1,94 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "d52ddaada33637e070f5a9e1c03769a7",
+    "entities": [
+      {
+        "tableName": "market_price_observations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`instrumentId` TEXT NOT NULL, `currency` TEXT NOT NULL, `price` TEXT NOT NULL, `observedAtEpochMillis` INTEGER NOT NULL, `source` TEXT NOT NULL, `basis` TEXT NOT NULL, `receivedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`instrumentId`, `currency`, `observedAtEpochMillis`, `receivedAtEpochMillis`, `source`, `basis`))",
+        "fields": [
+          {
+            "fieldPath": "instrumentId",
+            "columnName": "instrumentId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currency",
+            "columnName": "currency",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "price",
+            "columnName": "price",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "observedAtEpochMillis",
+            "columnName": "observedAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "source",
+            "columnName": "source",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "basis",
+            "columnName": "basis",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "receivedAtEpochMillis",
+            "columnName": "receivedAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "instrumentId",
+            "currency",
+            "observedAtEpochMillis",
+            "receivedAtEpochMillis",
+            "source",
+            "basis"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_market_price_observations_source_instrumentId_observedAtEpochMillis",
+            "unique": false,
+            "columnNames": [
+              "source",
+              "instrumentId",
+              "observedAtEpochMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_market_price_observations_source_instrumentId_observedAtEpochMillis` ON `${TABLE_NAME}` (`source`, `instrumentId`, `observedAtEpochMillis`)"
+          },
+          {
+            "name": "index_market_price_observations_receivedAtEpochMillis",
+            "unique": false,
+            "columnNames": [
+              "receivedAtEpochMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_market_price_observations_receivedAtEpochMillis` ON `${TABLE_NAME}` (`receivedAtEpochMillis`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd52ddaada33637e070f5a9e1c03769a7')"
+    ]
+  }
+}

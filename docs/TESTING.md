@@ -87,7 +87,7 @@ Tipo: bug | ux   Gravedad: bloquea | molesta | cosmético
 | Módulo | Ficheros | Tests | Notas |
 |---|---|---|---|
 | `core/domain` | 45 | 416 | JUnit puro: ledger, rentabilidades, FX, riesgo, paper broker, backtesting, contratos |
-| `core/data` | 48 | 271 | 34 con Robolectric: Room (transacciones, FK, migraciones), repositorios, proveedores EODHD/BCE/Frankfurter, transporte HTTP |
+| `core/data` | 49 | 273 | 36 con Robolectric: Room (transacciones, FK, migraciones; `RoomSchemaMigrationTest` recorre todos los esquemas exportados con `MigrationTestHelper`), repositorios, proveedores EODHD/BCE/Frankfurter, transporte HTTP |
 | `app` | 23 | 104 | 11 con Robolectric: workers, codecs, runtime paper, gate preoperación, capturas de riesgo; textos de resumen (JUnit puro); `MainActivityUiFlowTest` en cuarentena con `@Ignore` (#230) |
 | `core/data/src/androidTest` | 2 | 2 | reapertura de BD y migración v1 en dispositivo; no se ejecutan en CI |
 
@@ -104,7 +104,6 @@ Contratos compartidos: `BrokerPortContractTest` (fake de broker reutilizable por
 ## Cobertura y huecos
 Kover agrega la cobertura de líneas de los tests unitarios (debug en Android, JVM en dominio; excluye `@Composable`). Medida el 09/12/2026: **84,8 %** global (domain 89,0 %, data 87,6 %, app 35,6 %). El CI exige **≥ 82 %** en `main` (`koverVerifyUnit`); el umbral solo sube. Local: `.\gradlew.bat koverLogUnit` (o `koverHtmlReportUnit`). Huecos conocidos, cada uno con issue:
 - `PortfolioViewModel` (1447 líneas) sin tests (#234); UI Compose en cuarentena (#230).
-- Esquemas Room v4–v8 de `PortfolioDatabase` sin exportar; `MigrationTestHelper` no usable para esas versiones (#229).
 - Sin builders compartidos (#231); sin tests de propiedades (#253).
 - Validación manual en dispositivo pendiente (#232); journeys E2E (#154) e integración entre capas (#153).
 - Auditoría retrospectiva de cobertura (#80): `docs/evaluaciones/2026-12-06_test-coverage-audit-80.md`.
