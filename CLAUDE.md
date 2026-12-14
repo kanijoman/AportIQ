@@ -86,6 +86,8 @@ Los docs no se leen enteros: `grep -n '^#' docs/X.md` da el índice (cada uno em
 6. **Commit, push y PR sin preguntar si no hay ningún PR abierto** (`gh pr list`); con uno abierto, esperar a que se integre o a que se pida. Pie: `Co-Authored-By: Claude …`. PR de complejidad media/alta (lógica nueva, varias capas, contratos): **un** `@coderabbitai review` al completarlo (auto-review desactivado), vigilado con `Monitor`; aplica lo pertinente sin más rondas (OPERATIONS «CodeRabbit»). Nunca en docs, tests, config o arreglos pequeños.
 7. Fallo de CI ajeno al código (red, runner): `gh run rerun --failed` y una línea al usuario. Un fallo real se arregla en el mismo PR.
 
+- **CHANGELOG para el usuario**: un PR que cambia lo que el usuario nota añade una línea a `CHANGELOG.md` bajo «Sin publicar» (`- [Novedad|Mejora|Corrección] …`, español llano, sin issues ni jerga); es lo que lee la release (OPERATIONS «Release y firma»).
+
 ## Tras integrar un PR: limpieza obligatoria (antes de seguir)
 1. **Git**: `git fetch --prune`, ff de `main`, borrar ramas locales integradas; comprobar `git branch -r` y `gh pr list`.
 2. **Issues**: cerrar resueltos, comentar parciales (`Refs #N`), actualizar épicas y ROADMAP si cambió el estado, crear issues para hallazgos o trabajo diferido, revisar duplicados y los nuevos del usuario.

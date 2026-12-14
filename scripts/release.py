@@ -4,7 +4,8 @@
 goes to Google Play by hand (internal testing). This script keeps the decisions in plain Python so they are tested::
 
     python scripts/release.py decide [--version X.Y.Z] [--force]      # writes release/version/previous_tag outputs
-    python scripts/release.py app-notes --since vX.Y.Z                # the pull requests that touched the app, as bullets
+    python scripts/release.py app-notes --since vX.Y.Z                # the user-facing bullets (CHANGELOG, else PR titles)
+    python scripts/release.py changelog --since vX.Y.Z                # the release notes, grouped, from CHANGELOG.md
     python scripts/release.py play-summary --version X --code N --repo R --tag T [--previous-code M] < notes.md
 
 Standard library only: it runs in CI without installing anything.
@@ -37,6 +38,10 @@ _PREFIX = re.compile(r"^[a-z]+(\([^)]*\))?!?:\s*", re.I)
 _PR_REF = re.compile(r"\s*\(#\d+\)\s*$")
 _AUTHOR_SUFFIX = re.compile(r"\s+by\s+@\S+\s+in\s+\S+\s*$")
 _VERSION_CODE = re.compile(r"versionCode\s+(\d+)")
+_ENTRY = re.compile(r"^[+]?- \[([^\]]+)\]\s+(.+?)\s*$")
+CHANGELOG = "CHANGELOG.md"
+_HEADINGS = (("Novedad", "Novedades"), ("Mejora", "Mejoras"), ("Corrección", "Correcciones"))
+_OTHER_HEADING = "Otros cambios"
 
 Version = Tuple[int, int, int]
 
@@ -124,6 +129,38 @@ def app_pull_requests(run_git: Callable[..., str], since: Optional[str], until: 
     return titles
 
 
+def changelog_entries(run_git: Callable[..., str], since: Optional[str], until: str = "HEAD") -> List[Tuple[str, str]]:
+    """``(category, text)`` of the CHANGELOG lines added in ``since..until`` (the whole file for the first release).
+    Each pull request that changes what the user sees adds one line, so the notes are written when the change is."""
+    if since:
+        text = run_git("diff", "--unified=0", f"{since}..{until}", "--", CHANGELOG)
+        lines = [line for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+    else:
+        lines = run_git("show", f"{until}:{CHANGELOG}").splitlines()
+    entries: List[Tuple[str, str]] = []
+    for line in lines:
+        found = _ENTRY.match(line.strip())
+        if found:
+            entries.append((found.group(1).strip(), found.group(2).strip()))
+    return entries
+
+
+def render_release_notes(entries: Sequence[Tuple[str, str]]) -> str:
+    """The entries grouped by category (new things, improvements, fixes), each group only when it has lines."""
+    known = {category for category, _ in _HEADINGS}
+    groups = [(heading, [t for c, t in entries if c == category]) for category, heading in _HEADINGS]
+    groups.append((_OTHER_HEADING, [t for c, t in entries if c not in known]))
+    return "\n".join(f"## {heading}\n" + "".join(f"- {t}\n" for t in texts)
+                     for heading, texts in groups if texts)
+
+
+def release_body(user_notes: str, generated: str) -> str:
+    """What the GitHub release says: the notes for the user first, the pull request list folded below."""
+    if not generated.strip():
+        return user_notes
+    return f"{user_notes}\n<details><summary>Cambios técnicos</summary>\n\n{generated.strip()}\n\n</details>\n"
+
+
 def play_notes(notes: str, limit: int = PLAY_NOTES_LIMIT) -> str:
     """The notes as Play Console takes them: what the user notices (no CI, docs or tests), without the commit prefix
     or the PR number, within ``limit`` characters and without cutting a bullet (the rest is counted in a last line)."""
@@ -198,6 +235,10 @@ def _parser() -> argparse.ArgumentParser:
     notes_parser = sub.add_parser("app-notes", help="titles of the pull requests that touched the app since a tag")
     notes_parser.add_argument("--since", default=None, help="the tag of the previous release (empty: all history)")
     notes_parser.add_argument("--until", default="HEAD")
+    log_parser = sub.add_parser("changelog", help="release notes grouped by category, from CHANGELOG.md since a tag")
+    log_parser.add_argument("--since", default=None, help="the tag of the previous release (empty: the whole file)")
+    log_parser.add_argument("--until", default="HEAD")
+    log_parser.add_argument("--generated", default=None, help="file with the technical list to fold below the notes")
     play_parser = sub.add_parser("play-summary", help="link, versionCode and notes for the manual upload (notes on stdin)")
     play_parser.add_argument("--version", required=True)
     play_parser.add_argument("--code", type=int, required=True, help="the versionCode of the bundle")
@@ -210,9 +251,16 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None, run_git: Callable[..., str] = _git,
          env: Mapping[str, str] = os.environ, emit: Optional[Callable[[Mapping[str, str]], None]] = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command == "changelog":
+        notes = render_release_notes(changelog_entries(run_git, args.since or None, args.until))
+        generated = open(args.generated, encoding="utf-8").read() if args.generated else ""
+        print(release_body(notes, generated) if notes else generated, end="")
+        return 0
     if args.command == "app-notes":
-        for title in app_pull_requests(run_git, args.since or None, args.until):
-            print(f"* {title}")
+        entries = changelog_entries(run_git, args.since or None, args.until)
+        # Without CHANGELOG lines (a release made of dependency bumps, say) the PR titles keep it from being empty.
+        for text in [t for _, t in entries] or app_pull_requests(run_git, args.since or None, args.until):
+            print(f"* {text}")
         return 0
     if args.command == "play-summary":
         print(play_summary(args.version, args.code, args.repo, args.tag, sys.stdin.read(), args.previous_code))
