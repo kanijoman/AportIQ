@@ -5,6 +5,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import com.aportiq.core.domain.PaperOrderEstimate
+import com.aportiq.core.domain.PaperOrderExposureImpact
 import com.aportiq.core.domain.PreTradeDecisionRecord
 import com.aportiq.core.domain.PreTradeDecisionStatus
 import java.time.ZoneId
@@ -24,7 +25,7 @@ fun DecisionStatusLine(decision: PreTradeDecisionRecord?) {
 
 /** Expected cost of a pending proposal; without a quote or limit price the user is told how to get one. */
 @Composable
-fun EstimateLines(estimate: PaperOrderEstimate?) {
+fun EstimateLines(estimate: PaperOrderEstimate?, impact: PaperOrderExposureImpact? = null) {
     if (estimate == null) {
         Text(
             "Costes estimados: consulta el bid/ask de este listing para calcularlos.",
@@ -33,4 +34,7 @@ fun EstimateLines(estimate: PaperOrderEstimate?) {
         return
     }
     PaperEstimateText.lines(estimate).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+    if (impact != null) {
+        PaperEstimateText.exposureLines(impact).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+    }
 }

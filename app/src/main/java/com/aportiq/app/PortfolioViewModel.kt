@@ -65,6 +65,7 @@ import com.aportiq.core.domain.ProviderMappingStatus
 import com.aportiq.core.domain.Listing
 import com.aportiq.core.domain.ListingStatus
 import com.aportiq.core.domain.PaperOrderEstimate
+import com.aportiq.core.domain.PaperOrderExposureImpact
 import com.aportiq.core.domain.PreTradeDecisionRecord
 import com.aportiq.core.domain.PreTradeDecisionStatus
 import java.math.BigDecimal
@@ -110,6 +111,7 @@ data class PortfolioScreenState(
     val paperProposals: List<PaperOrderProposalEntity> = emptyList(),
     val paperDecisions: Map<String, PreTradeDecisionRecord> = emptyMap(),
     val paperEstimates: Map<String, PaperOrderEstimate> = emptyMap(),
+    val paperExposureImpacts: Map<String, PaperOrderExposureImpact> = emptyMap(),
     val paperOrders: List<PaperOrderRecordEntity> = emptyList(),
     val paperExecutions: List<PaperExecutionRecordEntity> = emptyList(),
     val paperQuoteSummary: String = "Cotización paper todavía no consultada.",
@@ -137,6 +139,7 @@ data class PortfolioScreenState(
         paperProposals = emptyList(),
         paperDecisions = emptyMap(),
         paperEstimates = emptyMap(),
+        paperExposureImpacts = emptyMap(),
         paperOrders = emptyList(),
         paperExecutions = emptyList(),
         paperQuoteSummary = "Cotización paper todavía no consultada.",
@@ -205,22 +208,24 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         }
     )
 
+    private val preTradeInputsReader = PreTradeInputsReader(
+        portfolios = repository,
+        paperTrading = paperTradingRepository,
+        snapshots = snapshotDao,
+        marketPrices = marketPriceRepository,
+        fxObservations = FxObservationRepository(FxObservationDatabase.get(application).fxObservationDao()),
+        costs = paperExecutionPolicy
+    )
     private val paperProposalEstimates = PaperProposalEstimates(
         fxObservations = FxObservationRepository(FxObservationDatabase.get(application).fxObservationDao()),
         policy = paperExecutionPolicy,
         quoteFor = paperMarketDataSource::quoteForListing,
+        valuationFor = preTradeInputsReader,
         nowEpochMillis = System::currentTimeMillis
     )
     private val preTradeDecisions = PreTradeDecisionRepository(portfolioDatabase.preTradeDecisionDao())
     private val riskGate = PaperProposalRiskGate(
-        reader = PreTradeInputsReader(
-            portfolios = repository,
-            paperTrading = paperTradingRepository,
-            snapshots = snapshotDao,
-            marketPrices = marketPriceRepository,
-            fxObservations = FxObservationRepository(FxObservationDatabase.get(application).fxObservationDao()),
-            costs = paperExecutionPolicy
-        ),
+        reader = preTradeInputsReader,
         riskProfiles = riskProfileRepository,
         killSwitch = killSwitchRepository,
         decisions = preTradeDecisions
@@ -508,10 +513,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             preTradeDecisions.latestFor(p.id)?.let { p.id to it }
         }.toMap()
         val baseCurrency = mutableScreenState.value.selectedPortfolio?.baseCurrency
-        val estimates = baseCurrency?.let { paperProposalEstimates.forPending(it, proposals) }.orEmpty()
+        val previews = baseCurrency?.let { paperProposalEstimates.previews(it, proposals) }
         if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) {
             mutableScreenState.value = mutableScreenState.value.copy(
-                paperEstimates = estimates,
+                paperEstimates = previews?.estimates.orEmpty(),
+                paperExposureImpacts = previews?.impacts.orEmpty(),
                 paperProposals = proposals,
                 paperDecisions = latestDecisions,
                 paperOrders = orders,
@@ -1169,6 +1175,20 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 riskReportSummary = riskReportSummary,
                 correctableTransfers = correctable
             )
+            refreshPaperPreviews(portfolioId)
+        }
+    }
+
+    /** Estimates and exposure shares depend on the ledger and the prices: recomputed after each ledger refresh. */
+    private suspend fun refreshPaperPreviews(portfolioId: String) {
+        val state = mutableScreenState.value
+        val baseCurrency = state.selectedPortfolio?.baseCurrency ?: return
+        val previews = paperProposalEstimates.previews(baseCurrency, state.paperProposals)
+        val current = mutableScreenState.value
+        if (current.selectedPortfolio?.id == portfolioId) {
+            mutableScreenState.value = current.copy(
+                paperEstimates = previews.estimates, paperExposureImpacts = previews.impacts
+            )
         }
     }
 
@@ -1383,6 +1403,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             append("Periodo UTC: ${Instant.ofEpochMilli(report.periodStartEpochMillis)} – ${Instant.ofEpochMilli(report.periodEndEpochMillis)}\n")
             append("Patrimonio inicial/final: ${report.openingEquity.toPlainString()} / ${report.closingEquity.toPlainString()} ${report.baseCurrency}\n")
             append("Rentabilidad TWR: ${percent(report.twr)}\n")
+            append(ReturnsCoverageText.line(report.returnsCoverage) + "\n")
             append("Flujos netos por divisa original: $flows\n")
             append("Comisiones por divisa original: $fees\n")
             append("Operaciones: $operations\n")

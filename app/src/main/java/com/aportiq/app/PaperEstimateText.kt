@@ -1,6 +1,7 @@
 package com.aportiq.app
 
 import com.aportiq.core.domain.PaperOrderEstimate
+import com.aportiq.core.domain.PaperOrderExposureImpact
 
 /** Spanish text of the expected cost of a paper proposal (#300); the amounts come from the domain estimator. */
 object PaperEstimateText {
@@ -25,4 +26,17 @@ object PaperEstimateText {
         }
         return listOf(quoted, converted)
     }
+
+    /** Exposure before → after the proposal, informational: the risk gate decides against the profile limits. */
+    fun exposureLines(impact: PaperOrderExposureImpact): List<String> = listOf(
+        "Exposición al instrumento: ${step(impact.instrumentBefore, impact.instrumentAfter, impact.baseCurrency)} " +
+            "(${UiFormat.percent(impact.instrumentFractionBefore, 1)} → " +
+            "${UiFormat.percent(impact.instrumentFractionAfter, 1)} del patrimonio)",
+        "Exposición invertida: ${step(impact.portfolioBefore, impact.portfolioAfter, impact.baseCurrency)} " +
+            "(${UiFormat.percent(impact.portfolioFractionBefore, 1)} → " +
+            "${UiFormat.percent(impact.portfolioFractionAfter, 1)} del patrimonio)"
+    )
+
+    private fun step(before: java.math.BigDecimal, after: java.math.BigDecimal, currency: String) =
+        "${UiFormat.money(before, currency)} → ${UiFormat.money(after, currency)}"
 }

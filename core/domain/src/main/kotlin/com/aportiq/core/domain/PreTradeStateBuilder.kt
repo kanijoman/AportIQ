@@ -181,9 +181,7 @@ object PreTradeStateBuilder {
 /** Exposure after the proposal; a sell never projects a negative exposure. */
 internal object PreTradeExposureProjection {
     fun instrument(inputs: PreTradeStateInputs, delta: BigDecimal): BigDecimal =
-        inputs.valuation.positionExposuresBase.filter { it.instrumentId == inputs.order.instrumentId }
-            .fold(BigDecimal.ZERO) { sum, position -> sum.add(position.marketValueBase) }
-            .add(delta).max(BigDecimal.ZERO)
+        inputs.valuation.instrumentExposureBase(inputs.order.instrumentId).add(delta).max(BigDecimal.ZERO)
 
     fun byQuoteCurrency(inputs: PreTradeStateInputs, delta: BigDecimal): Map<String, BigDecimal> {
         val totals = inputs.valuation.positionExposuresBase.groupBy { it.quoteCurrency }
