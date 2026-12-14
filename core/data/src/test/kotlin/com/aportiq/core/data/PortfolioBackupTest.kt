@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.aportiq.core.domain.BackupCodec
 import com.aportiq.core.domain.BackupDecryptionException
 import com.aportiq.core.domain.BackupFormatException
+import com.aportiq.core.domain.BackupVersionException
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.flow.first
@@ -130,7 +131,7 @@ class PortfolioBackupTest {
     @Test fun aBackupFromANewerVersionOfTheAppIsRefused() = runBlocking {
         seed(source)
         val target = File(dir, "target.db")
-        val failure = assertThrows(BackupFormatException::class.java) {
+        val failure = assertThrows(BackupVersionException::class.java) {
             PortfolioBackup.stageRestore(backup(), passphrase, target, version - 1)
         }
         assertTrue(failure.message, failure.message!!.contains("newer"))

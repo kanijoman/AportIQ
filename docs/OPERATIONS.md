@@ -75,9 +75,12 @@ Cómo se prepara el entorno, se compila, se publica y se protege AportIQ (app An
 
 ## Copias de seguridad
 
-- Hoy **no hay copia de seguridad**: `android:allowBackup="false"` en `app/src/main/AndroidManifest.xml` excluye la app de Auto Backup, y no existe exportación del ledger. Desinstalar, borrar datos o perder el dispositivo pierde las carteras.
+- **Copia cifrada manual** (#256, pestaña Informes → «Copia de seguridad cifrada»). Contiene toda `aportiq.db` (libro contable, paper, perfiles de riesgo, decisiones y auditoría): volcado consistente con `VACUUM INTO` (incluye lo que aún está en el WAL), cifrado con AES-256-GCM y una clave derivada de tu contraseña (PBKDF2-HMAC-SHA256, 600 000 iteraciones, sal y nonce nuevos cada vez; la cabecera va autenticada). **No incluye** precios ni tipos de cambio: se vuelven a descargar. Extensión `.aiqbak`.
+- **La contraseña no se guarda ni se puede recuperar**: sin ella la copia no se abre. Mínimo 12 caracteres; solo vive en memoria de la pantalla (nunca en estado guardado) y se borra tras usarla.
+- **Procedimiento**: *exportar* → elegir dónde guardar el archivo (almacenamiento del sistema, nube o ordenador) → anotar la contraseña aparte. *Restaurar* → escribir la contraseña → «Restaurar desde una copia…» → elegir el archivo. La app descifra y **verifica** (autenticación, SHA-256 del manifiesto, integridad de SQLite, tablas esperadas, versión de esquema no superior a la de la app) y deja la copia preparada; al **reiniciar la app** (cerrarla del todo) sustituye la base antes de que Room la abra. Si la copia es de un esquema anterior, las migraciones normales la actualizan al abrir.
+- **Red de seguridad**: la base sustituida queda como `aportiq.db.before-restore` en el almacenamiento privado de la app (una sola; la siguiente restauración la pisa). Lo registrado entre verificar y reiniciar se pierde. Solo se recupera con `adb`/exploración del dispositivo: no hay pantalla para ello.
+- Una copia nueva sobre el mismo archivo la sobrescribe; conviene exportar tras sesiones largas de registro y antes de actualizar o desinstalar. No hay copia automática (`android:allowBackup="false"` sigue excluyendo la app de Auto Backup, a propósito: los datos no deben salir sin cifrar).
 - El CSV de informes periódicos no es una copia: no permite reconstruir el ledger.
-- Plan: copia cifrada exportable e importable del ledger que reconstruya estado y auditoría sin duplicar eventos (#256).
 
 ## Observabilidad
 

@@ -27,6 +27,9 @@ open class BackupException(message: String, cause: Throwable? = null) : RuntimeE
 /** The file is not a backup of this format (or a version this app does not know). */
 class BackupFormatException(message: String) : BackupException(message)
 
+/** The backup is valid but was made by a newer schema than this app understands. */
+class BackupVersionException : BackupException("The backup was made by a newer version of the app")
+
 /** Wrong passphrase or altered file: authenticated encryption cannot tell them apart, and must not. */
 class BackupDecryptionException : BackupException("Wrong passphrase or damaged backup")
 

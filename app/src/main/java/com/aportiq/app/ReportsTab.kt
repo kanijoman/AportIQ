@@ -22,11 +22,13 @@ import androidx.compose.ui.unit.dp
 fun ReportsTab(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScreenState) {
     if (screenState.selectedPortfolio == null) {
         NoPortfolioSelected()
-        return
+    } else {
+        MarketDataSection(portfolioViewModel, screenState)
+        HorizontalDivider()
+        PeriodicReportsSection(portfolioViewModel, screenState)
     }
-    MarketDataSection(portfolioViewModel, screenState)
     HorizontalDivider()
-    PeriodicReportsSection(portfolioViewModel, screenState)
+    BackupSection(portfolioViewModel.backupController)
 }
 
 @Composable

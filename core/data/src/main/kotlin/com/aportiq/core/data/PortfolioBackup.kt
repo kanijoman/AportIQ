@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteException
 import com.aportiq.core.domain.BackupCodec
 import com.aportiq.core.domain.BackupFormatException
 import com.aportiq.core.domain.BackupManifest
+import com.aportiq.core.domain.BackupVersionException
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -55,7 +56,7 @@ object PortfolioBackup {
     ): BackupManifest {
         val opened = BackupCodec.open(sealed, passphrase)
         if (opened.manifest.schemaVersion > currentSchemaVersion) {
-            throw BackupFormatException("The backup was made by a newer version of the app")
+            throw BackupVersionException()
         }
         val check = sibling(databaseFile, CHECK_SUFFIX)
         try {

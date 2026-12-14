@@ -1005,7 +1005,8 @@ abstract class PortfolioDatabase : RoomDatabase() {
     companion object {
         @Volatile private var INSTANCE: PortfolioDatabase? = null
 
-        private const val FILE_NAME = "aportiq.db"
+        /** The database file name; a staged restore replaces this file (#256). */
+        const val FILE_NAME = "aportiq.db"
 
         fun get(context: Context): PortfolioDatabase = INSTANCE ?: synchronized(this) {
             INSTANCE ?: run {
