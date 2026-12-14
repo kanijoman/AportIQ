@@ -12,6 +12,19 @@ def payload(command):
     return json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
 
 
+class ChangelogEntryTest(unittest.TestCase):
+    """#338: a pull request that changes the app says so for the user in CHANGELOG.md."""
+
+    def test_app_changes_without_a_changelog_line_are_flagged_as_a_warning(self):
+        result = pre_pr.changelog_result(["app/src/main/java/A.kt", "docs/UI.md"])
+        self.assertFalse(result.ok)
+        self.assertFalse(result.blocking)
+
+    def test_a_changelog_line_or_an_internal_only_change_is_fine(self):
+        self.assertTrue(pre_pr.changelog_result(["core/domain/src/main/kotlin/A.kt", "CHANGELOG.md"]).ok)
+        self.assertTrue(pre_pr.changelog_result(["docs/UI.md", "core/data/src/test/kotlin/ATest.kt", "scripts/x.py"]).ok)
+
+
 class HookTargetTest(unittest.TestCase):
     def test_pr_create_is_targeted(self):
         self.assertTrue(pre_pr.targets_pr_create(payload("gh pr create --base main --title x")))
@@ -64,8 +77,8 @@ class VerdictTest(unittest.TestCase):
 
 class ChecksTest(unittest.TestCase):
     def test_gradle_checks_are_skipped_on_request(self):
-        self.assertEqual(5, len(pre_pr.checks(Path("."), "origin/main", gradle=False)))
-        self.assertEqual(7, len(pre_pr.checks(Path("."), "origin/main", gradle=True)))
+        self.assertEqual(6, len(pre_pr.checks(Path("."), "origin/main", gradle=False)))
+        self.assertEqual(8, len(pre_pr.checks(Path("."), "origin/main", gradle=True)))
 
     def test_wrapper_matches_the_platform(self):
         self.assertTrue(pre_pr.gradle_command(Path("repo"))[0].endswith(("gradlew", "gradlew.bat")))

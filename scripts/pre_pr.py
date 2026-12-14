@@ -5,7 +5,7 @@ calls it: it reads the JSON of the tool call on stdin, does nothing unless the c
 (what the harness reads as a stop, with stderr shown to the agent).
 
 Blocking: not on main, rebased on the base, no other open pull request (one PR at a time), detekt clean, docs consistent. Warnings (they
-inform, never stop): uncommitted changes (the red proof compares COMMITS) and the red proof itself. Standard library only; tests in
+inform, never stop): a change to the app without a CHANGELOG.md line, uncommitted changes (the red proof compares COMMITS) and the red proof itself. Standard library only; tests in
 ``scripts/tests/test_pre_pr.py``.
 """
 from __future__ import annotations
@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release  # noqa: E402
 _QUOTED = re.compile(r"""'[^']*'|"[^"]*\"""")
 _PR_CREATE = re.compile(r"\bgh\s+pr\s+create\b")
 
@@ -105,6 +107,18 @@ def _command_check(repo: Path, name: str, blocking: bool, *cmd: str) -> Result:
     return Result(name, blocking, done.returncode == 0, tail[-1] if tail else "")
 
 
+def changelog_result(changed_files: Sequence[str]) -> Result:
+    """A change that reaches the app (not docs or tests) should add a line to CHANGELOG.md for the release notes (#338)."""
+    needs = bool(release.changed_app_files(changed_files)) and release.CHANGELOG not in changed_files
+    return Result("línea en CHANGELOG.md", False, not needs,
+                  "el PR toca la app sin entrada en CHANGELOG.md: añade una línea para el usuario (o ignora el aviso si no se nota)")
+
+
+def _changelog(repo: Path, base: str) -> Result:
+    files = _run(repo, "git", "diff", "--name-only", f"{base}...HEAD").stdout.splitlines()
+    return changelog_result(files)
+
+
 def _clean_tree(repo: Path) -> Result:
     dirty = _run(repo, "git", "status", "--porcelain").stdout.strip()
     return Result("todo commiteado", False, not dirty, "hay cambios sin commit: la prueba de rojo compara commits, no el árbol de trabajo")
@@ -123,6 +137,7 @@ def checks(repo: Path, base: str, gradle: bool) -> List[Callable[[], Result]]:
         lambda: _single_pr(repo),
         lambda: _command_check(repo, "docs coherentes", True, sys.executable, "scripts/docs_consistency.py"),
         lambda: _clean_tree(repo),
+        lambda: _changelog(repo, base),
     ]
     if gradle:
         selected.insert(3, lambda: _command_check(repo, "detekt", True, *gradle_command(repo), "-q", "detekt"))

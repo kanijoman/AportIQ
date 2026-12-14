@@ -73,6 +73,8 @@ jobs:
           if [ -n "$PREVIOUS" ]; then args+=(-f "previous_tag_name=$PREVIOUS"); fi
           # The first release has the whole history; a workflow input holds at most 65535 characters.
           gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body | head -c 20000 > generated-notes.md
+          # What the user reads: the CHANGELOG lines since the last release, with the PR list folded below (#338).
+          python3 scripts/release.py changelog --since "$PREVIOUS" --generated generated-notes.md > release-body.md
           {
             echo "short<<EOF_SHORT_NOTES"
             python3 scripts/release.py app-notes --since "$PREVIOUS"
@@ -90,6 +92,10 @@ jobs:
             echo "**Ensayo: no se ha publicado nada.** Se publicaría la versión $VERSION con estas notas:"
             echo ""
             echo "$SHORT_NOTES"
+            echo ""
+            echo "Cuerpo de la release:"
+            echo ""
+            cat release-body.md
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish
@@ -101,7 +107,7 @@ jobs:
           SHORT_NOTES: ${{ steps.notes.outputs.short }}
         run: |
           gh workflow run android-release.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
-            -f "version=$VERSION" -f "previous_tag=$PREVIOUS" -f "release_body=$(cat generated-notes.md)"
+            -f "version=$VERSION" -f "previous_tag=$PREVIOUS" -f "release_body=$(cat release-body.md)"
           sleep 10
           url="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android-release.yml --event workflow_dispatch --limit 1 --json url --jq '.[0].url')"
           {

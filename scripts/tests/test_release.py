@@ -1,3 +1,4 @@
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -133,6 +134,75 @@ class PlaySummaryTest(unittest.TestCase):
         self.assertIn("• Algo", text)
 
 
+class ChangelogTest(unittest.TestCase):
+    """#338: the notes a user reads are the CHANGELOG lines that are new since the previous release."""
+
+    FILE = "\n".join([
+        "# Novedades", "texto suelto que no es una entrada",
+        "## 0.2.0", "- [Novedad] Copia de seguridad cifrada de tus datos.",
+        "## 0.3.0", "- [Corrección] El informe ya no muestra un importe sin signo.",
+        "## Sin publicar",
+        "- [Mejora] Las pantallas se leen mejor con TalkBack.",
+        "- [Novedad] Aviso de actualización dentro de la app.",
+    ])
+
+    def git(self, files):
+        """``files`` maps a ref to the text of CHANGELOG.md there; a missing ref fails like git does."""
+        def run(*args):
+            self.last = args
+            ref = args[1].split(":")[0]
+            if ref not in files:
+                raise subprocess.CalledProcessError(128, args)
+            return files[ref]
+        return run
+
+    def test_only_sections_newer_than_the_tag_and_unreleased_ones_count_in_file_order(self):
+        entries = rl.changelog_entries(self.git({"HEAD": self.FILE}), "v0.2.0")
+        self.assertEqual(
+            [("Corrección", "El informe ya no muestra un importe sin signo."),
+             ("Mejora", "Las pantallas se leen mejor con TalkBack."),
+             ("Novedad", "Aviso de actualización dentro de la app.")],
+            entries,
+        )
+
+    def test_an_unreleased_line_already_at_the_tag_is_not_repeated_if_the_heading_was_never_renamed(self):
+        at_tag = "## Sin publicar\n- [Mejora] Las pantallas se leen mejor con TalkBack.\n"
+        entries = rl.changelog_entries(self.git({"HEAD": self.FILE, "v0.3.0": at_tag}), "v0.3.0")
+        self.assertEqual([("Novedad", "Aviso de actualización dentro de la app.")], entries)
+
+    def test_the_first_release_reads_the_whole_file(self):
+        text = "# Novedades\n\n- [Novedad] Primera versión.\n- [Mejora] Texto largo.\n"
+        entries = rl.changelog_entries(self.git({"HEAD": text}), None)
+        self.assertEqual([("Novedad", "Primera versión."), ("Mejora", "Texto largo.")], entries)
+
+    def test_the_notes_group_by_category_in_a_fixed_order_and_skip_empty_ones(self):
+        entries = [("Novedad", "Copia de seguridad cifrada de tus datos."),
+                   ("Corrección", "El informe ya no muestra un importe sin signo."),
+                   ("Mejora", "Las pantallas se leen mejor con TalkBack."),
+                   ("Novedad", "Aviso de actualización dentro de la app.")]
+        self.assertEqual(
+            "## Novedades\n- Copia de seguridad cifrada de tus datos.\n- Aviso de actualización dentro de la app.\n\n"
+            "## Mejoras\n- Las pantallas se leen mejor con TalkBack.\n\n"
+            "## Correcciones\n- El informe ya no muestra un importe sin signo.\n",
+            rl.render_release_notes(entries),
+        )
+        self.assertEqual("## Mejoras\n- Solo esto.\n", rl.render_release_notes([("Mejora", "Solo esto.")]))
+
+    def test_an_unknown_category_is_not_dropped_silently(self):
+        entries = [("Seguridad", "Cifrado.")]
+        self.assertEqual("## Otros cambios\n- Cifrado.\n", rl.render_release_notes(entries))
+
+    def test_release_body_puts_user_notes_first_and_folds_the_technical_list(self):
+        body = rl.release_body("## Novedades\n- A.\n", "## What's Changed\n* feat: a (#1)\n")
+        self.assertTrue(body.startswith("## Novedades\n- A.\n"))
+        self.assertIn("<details><summary>Cambios técnicos</summary>", body)
+        self.assertIn("* feat: a (#1)", body)
+        self.assertEqual("## Novedades\n- A.\n", rl.release_body("## Novedades\n- A.\n", ""))
+
+    def test_without_entries_there_is_nothing_to_render(self):
+        self.assertEqual("", rl.render_release_notes([]))
+
+
 class MainTest(unittest.TestCase):
     def run_main(self, argv, tags, diff):
         def git(*args):
@@ -148,6 +218,19 @@ class MainTest(unittest.TestCase):
             {"release": "true", "version": "0.3.0", "previous_tag": "v0.2.0"},
             {k: out[k] for k in ("release", "version", "previous_tag")},
         )
+
+    def test_app_notes_prefer_the_changelog_and_changelog_prints_the_grouped_body(self):
+        import contextlib
+        import io
+
+        def git(*args):
+            return "## Sin publicar\n- [Novedad] Copia cifrada.\n" if args[1] == "HEAD:CHANGELOG.md" else ""
+        for argv, expected in ((["app-notes", "--since", "v0.2.0"], "* Copia cifrada.\n"),
+                               (["changelog", "--since", "v0.2.0"], "## Novedades\n- Copia cifrada.\n")):
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                self.assertEqual(0, rl.main(argv, run_git=git, env={}))
+            self.assertEqual(expected, buffer.getvalue())
 
     def test_decide_with_nothing_new_says_so_and_a_bad_version_exits_with_an_error(self):
         _, out = self.run_main(["decide"], ["v0.2.0"], ["docs/A.md"])
