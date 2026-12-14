@@ -20,5 +20,6 @@ Una línea por cada cambio que el usuario nota, en español llano y sin números
 - [Mejora] Todas las pantallas muestran arriba la cartera y la cuenta activas, con su tipo en palabras (real o paper), y permiten cambiar de una a otra; en la pestaña Paper avisa si la cuenta activa no admite órdenes paper.
 - [Mejora] Registrar operaciones es más simple: accesos «Depositar», «Retirar», «Comprar», «Vender» y «Transferir» en español, un formulario mínimo para cada uno, el aviso de qué falta cuando el botón está desactivado, y el alta de instrumentos y mercados recogida aparte.
 - [Mejora] La pestaña Cartera empieza con una guía de primer uso (crear cartera y hacer el primer depósito) y un resumen arriba; los formularios de nueva cartera y de cuentas quedan plegados.
+- [Corrección] La pantalla de arranque con el símbolo de AportIQ ya se ve un instante (menos de un segundo) en lugar de pasar sin notarse.
 - [Novedad] La app avisa cuando hay una versión nueva en Google Play y puedes actualizarla sin salir de ella (descarga en segundo plano y reinicio solo cuando tú quieras).
 - [Novedad] El informe periódico muestra la rentabilidad MWR (anualizada) junto al TWR, o explica por qué no puede calcularla.
