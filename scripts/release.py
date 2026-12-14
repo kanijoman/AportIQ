@@ -168,20 +168,58 @@ def changelog_entries(run_git: Callable[..., str], since: Optional[str], until: 
     return fresh
 
 
-def render_release_notes(entries: Sequence[Tuple[str, str]]) -> str:
-    """The entries grouped by category (new things, improvements, fixes), each group only when it has lines."""
+MAX_ENTRY_LENGTH = 90  # characters of one CHANGELOG entry: about five fit in the Play limit
+
+
+def long_entries(changelog: str, size: int = MAX_ENTRY_LENGTH) -> List[str]:
+    """Texts of the CHANGELOG entries longer than ``size``, which would leave the Play notes cut short."""
+    found = (_ENTRY.match(line.strip()) for line in changelog.splitlines())
+    return [m.group(2).strip() for m in found if m and len(m.group(2).strip()) > size]
+
+
+def _render_groups(groups: Sequence[Tuple[str, Sequence[str]]]) -> str:
+    return "\n".join(f"## {heading}\n" + "".join(f"- {t}\n" for t in texts) for heading, texts in groups if texts)
+
+
+def render_release_notes(entries: Sequence[Tuple[str, str]], limit: Optional[int] = PLAY_NOTES_LIMIT) -> str:
+    """The entries grouped by category (new things, improvements, fixes), each group only when it has lines. Within
+    ``limit`` characters (what Play Console takes; ``None`` for no limit) it keeps whole bullets in that order of
+    importance and counts the rest in a last line."""
     known = {category for category, _ in _HEADINGS}
     groups = [(heading, [t for c, t in entries if c == category]) for category, heading in _HEADINGS]
     groups.append((_OTHER_HEADING, [t for c, t in entries if c not in known]))
-    return "\n".join(f"## {heading}\n" + "".join(f"- {t}\n" for t in texts)
-                     for heading, texts in groups if texts)
+    full = _render_groups(groups)
+    if limit is None or len(full) <= limit:
+        return full
+    reserve = len("\n… y 999 cambios más\n")
+    kept: List[Tuple[str, List[str]]] = []
+    total = sum(len(texts) for _, texts in groups)
+    count = 0
+    for heading, texts in groups:
+        picked: List[str] = []
+        kept.append((heading, picked))
+        for text in texts:
+            picked.append(text)
+            if len(_render_groups(kept)) + reserve > limit:
+                picked.pop()
+                break
+            count += 1
+        else:
+            continue
+        break
+    rest = total - count
+    return _render_groups(kept) + f"\n… y {rest} cambios más\n"
 
 
-def release_body(user_notes: str, generated: str) -> str:
-    """What the GitHub release says: the notes for the user first, the pull request list folded below."""
-    if not generated.strip():
-        return user_notes
-    return f"{user_notes}\n<details><summary>Cambios técnicos</summary>\n\n{generated.strip()}\n\n</details>\n"
+def release_body(user_notes: str, generated: str, full_notes: str = "") -> str:
+    """What the GitHub release says: the notes for the user first (within the Play limit), then folded the full notes
+    when they were cut and the pull request list."""
+    parts = [user_notes]
+    if full_notes and full_notes != user_notes:
+        parts.append(f"\n<details><summary>Todos los cambios</summary>\n\n{full_notes.strip()}\n\n</details>\n")
+    if generated.strip():
+        parts.append(f"\n<details><summary>Cambios técnicos</summary>\n\n{generated.strip()}\n\n</details>\n")
+    return "".join(parts)
 
 
 def play_notes(notes: str, limit: int = PLAY_NOTES_LIMIT) -> str:
@@ -275,9 +313,11 @@ def main(argv: Optional[Sequence[str]] = None, run_git: Callable[..., str] = _gi
          env: Mapping[str, str] = os.environ, emit: Optional[Callable[[Mapping[str, str]], None]] = None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "changelog":
-        notes = render_release_notes(changelog_entries(run_git, args.since or None, args.until))
+        entries = changelog_entries(run_git, args.since or None, args.until)
+        notes = render_release_notes(entries)
         generated = open(args.generated, encoding="utf-8").read() if args.generated else ""
-        print(release_body(notes, generated) if notes else generated, end="")
+        full = render_release_notes(entries, limit=None)
+        print(release_body(notes, generated, full) if notes else generated, end="")
         return 0
     if args.command == "app-notes":
         entries = changelog_entries(run_git, args.since or None, args.until)
