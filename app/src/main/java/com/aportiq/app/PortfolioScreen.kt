@@ -2,12 +2,10 @@ package com.aportiq.app
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -18,11 +16,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import com.aportiq.core.data.BrokerAccountMode
 
 /**
  * App shell: header, one tab per flow and the status messages. Each tab owns its own form state, kept
@@ -53,10 +49,12 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel, updates: AppUpdateCo
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(padding).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            PortfolioHeader(screenState)
+            ContextHeader(portfolioViewModel, screenState)
             updates?.let { UpdateBanner(it) }
             when (tab) {
-                AppTab.PORTFOLIO -> PortfolioTab(portfolioViewModel, screenState)
+                AppTab.PORTFOLIO -> PortfolioTab(portfolioViewModel, screenState) {
+                    tabIndex = AppTab.OPERATIONS.ordinal
+                }
                 AppTab.OPERATIONS -> OperationsTab(portfolioViewModel, screenState, commandState)
                 AppTab.PAPER -> PaperTab(portfolioViewModel, screenState)
                 AppTab.RISK -> RiskTab(portfolioViewModel, screenState)
@@ -65,27 +63,5 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel, updates: AppUpdateCo
             screenState.message?.let { StatusMessage(it) }
             commandState.message?.let { StatusMessage(it) }
         }
-    }
-}
-
-@Composable
-private fun PortfolioHeader(screenState: PortfolioScreenState) {
-    SectionTitle("AportIQ", style = MaterialTheme.typography.headlineMedium)
-    val selected = screenState.selectedPortfolio
-    ChipRow {
-        Text(
-            selected?.let { "${it.name} · ${it.baseCurrency}" } ?: "Sin cartera seleccionada",
-            style = MaterialTheme.typography.bodyMedium
-        )
-        if (selected != null) {
-            val paperAccounts = screenState.brokerAccounts.count { it.mode == BrokerAccountMode.PAPER }
-            Text(
-                if (paperAccounts > 0) "libro REAL · $paperAccounts cuenta(s) paper aparte" else "libro REAL",
-                style = MaterialTheme.typography.labelMedium
-            )
-        }
-    }
-    if (screenState.killSwitchActive) {
-        StaleDataNotice("Interruptor de emergencia ACTIVO: se rechaza toda propuesta paper (pestaña Riesgo).")
     }
 }

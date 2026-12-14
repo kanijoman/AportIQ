@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.aportiq.core.data.BrokerAccountMode
 import com.aportiq.core.data.PaperOrderProposalEntity
 import java.time.ZoneId
 import com.aportiq.core.domain.BrokerOrderSide
@@ -38,6 +39,10 @@ fun PaperTab(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScree
         return
     }
     StaleDataNotice("Paper: simulación local sin dinero real. Solo las cuentas paper aceptan propuestas paper.")
+    ContextText.paperTabHint(
+        active = screenState.brokerAccounts.firstOrNull { it.id == screenState.operationAccountId },
+        hasPaperAccount = screenState.brokerAccounts.any { it.mode == BrokerAccountMode.PAPER }
+    )?.let { StaleDataNotice(it) }
     SectionTitle("Paper trading · propuestas supervisadas")
     Text(
         "Simulación local sin conexión a broker real. " +

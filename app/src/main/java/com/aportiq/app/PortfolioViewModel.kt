@@ -100,6 +100,7 @@ data class PortfolioScreenState(
     val listings: List<ListingEntity> = emptyList(),
     val selectedListingId: String? = null,
     val ledgerSummary: String = "Selecciona una cartera para consultar su libro.",
+    val hasLedgerEvents: Boolean = false,
     val accountLedgerSummary: String = "Selecciona una cuenta para consultar sus movimientos.",
     val correctableTransfers: List<Pair<LedgerEventEntity, LedgerEventEntity>> = emptyList(),
     val marketValuationSummary: String = "Sin valoración de mercado disponible.",
@@ -134,6 +135,7 @@ data class PortfolioScreenState(
         transferTargetAccountId = null,
         ledgerSummary = if (portfolio == null) "Selecciona una cartera para consultar su libro." else "Cargando libro contable…",
         accountLedgerSummary = "Selecciona una cuenta para consultar sus movimientos.",
+        hasLedgerEvents = false,
         correctableTransfers = emptyList(),
         marketValuationSummary = "Sin valoración de mercado disponible para esta cartera.",
         riskReportSummary = "Cargando histórico de riesgo…",
@@ -1181,6 +1183,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         ) {
             mutableScreenState.value = current.copy(
                 ledgerSummary = ledgerSummary,
+                hasLedgerEvents = allRows.isNotEmpty(),
                 accountLedgerSummary = accountSummary,
                 marketValuationSummary = marketValuationSummary,
                 riskReportSummary = riskReportSummary,

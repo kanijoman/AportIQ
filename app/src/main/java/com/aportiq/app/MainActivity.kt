@@ -1,6 +1,7 @@
 package com.aportiq.app
 
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -13,7 +14,8 @@ class MainActivity : ComponentActivity() {
     private val updates by lazy { AppUpdateController(updateGateway) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val hold = SplashHold(SplashHold.DEFAULT_MINIMUM_MILLIS, SystemClock.elapsedRealtime())
+        installSplashScreen().setKeepOnScreenCondition { hold.shouldKeep(SystemClock.elapsedRealtime()) }
         super.onCreate(savedInstanceState)
         updateGateway.listen { lifecycleScope.launch { updates.refresh() } }
         val portfolioViewModel = ViewModelProvider(this)[PortfolioViewModel::class.java]

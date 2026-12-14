@@ -19,6 +19,7 @@ class OperationForm(cashFlowCurrency: String = "EUR") {
     var cashFlowAttribution by mutableStateOf("ACCOUNT")
     var transferAmount by mutableStateOf("")
 
+    val kind: OperationKind get() = OperationKind.fromCode(eventType)
     val isTransfer: Boolean get() = eventType == "TRANSFER"
     val needsListing: Boolean get() = eventType == "BUY" || eventType == "SELL"
 

@@ -15,7 +15,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.aportiq.core.data.BrokerAccountEntity
-import com.aportiq.core.data.BrokerAccountMode
 import com.aportiq.core.data.PortfolioEntity
 
 @Composable
@@ -65,14 +64,12 @@ internal fun AccountSelectionChips(
 
 @Composable
 internal fun PortfolioLedgerSummarySection(
-    ledgerSummary: String,
     accountLedgerSummary: String,
     accounts: List<BrokerAccountEntity>,
     selectedAccountId: String?,
     onSelectAccount: (String?) -> Unit
 ) {
-    DataCard("Estado contable") { SummaryBlock(ledgerSummary) }
-    SectionTitle("Movimientos por cuenta", style = MaterialTheme.typography.titleSmall)
+    SectionTitle("Ver movimientos de (filtro; no cambia la cuenta activa)", style = MaterialTheme.typography.titleSmall)
     ChipRow {
         FilterChip(
             selected = selectedAccountId == null,
@@ -91,8 +88,7 @@ internal fun PortfolioLedgerSummarySection(
 }
 
 /** Account name with its mode: a paper account is never shown without its tag. */
-internal fun accountLabel(account: BrokerAccountEntity): String =
-    if (account.mode == BrokerAccountMode.PAPER) account.displayName + " · paper" else account.displayName
+internal fun accountLabel(account: BrokerAccountEntity): String = ContextText.accountLabel(account)
 
 @Composable
 internal fun NoPortfolioSelected() {

@@ -42,7 +42,7 @@ fun InstrumentsSection(portfolioViewModel: PortfolioViewModel, screenState: Port
 }
 
 @Composable
-private fun InstrumentPicker(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScreenState) {
+internal fun InstrumentPicker(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScreenState) {
     val selectedInstrumentId = screenState.selectedInstrumentId
     FilterChip(
         selected = selectedInstrumentId == null,
