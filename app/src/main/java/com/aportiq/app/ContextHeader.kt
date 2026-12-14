@@ -3,7 +3,12 @@ package com.aportiq.app
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 
 /**
  * What every tab starts with (#342): the active portfolio and the active account with its kind in words, and the
@@ -11,7 +16,12 @@ import androidx.compose.runtime.Composable
  */
 @Composable
 fun ContextHeader(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScreenState) {
-    SectionTitle("AportIQ", style = MaterialTheme.typography.headlineMedium)
+    var showAbout by rememberSaveable { mutableStateOf(false) }
+    ChipRow {
+        SectionTitle("AportIQ", style = MaterialTheme.typography.headlineMedium)
+        TextButton(onClick = { showAbout = true }) { Text("Acerca de") }
+    }
+    if (showAbout) AboutDialog { showAbout = false }
     val selected = screenState.selectedPortfolio
     if (selected == null) {
         Text("Sin cartera seleccionada", style = MaterialTheme.typography.bodyMedium)

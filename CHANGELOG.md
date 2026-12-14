@@ -26,3 +26,5 @@ Una línea por cada cambio que el usuario nota, en español llano y sin números
 
 ## Sin publicar
 
+- [Corrección] Al registrar una operación se ve el resultado y el efectivo cambia a la vista.
+- [Novedad] «Acerca de» muestra la versión instalada.

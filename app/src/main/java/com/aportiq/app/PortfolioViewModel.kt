@@ -82,10 +82,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/**
+ * Result of the last user command. [messageSeq] counts messages, so repeating the same text is still an event the
+ * screen announces (#348); [ledgerRevision] only grows when the ledger changed.
+ */
 data class PortfolioCommandState(
     val message: String? = null,
-    val ledgerRevision: Int = 0
-)
+    val ledgerRevision: Int = 0,
+    val messageSeq: Int = 0
+) {
+    fun withMessage(text: String, ledgerChanged: Boolean = false): PortfolioCommandState = copy(
+        message = text,
+        ledgerRevision = if (ledgerChanged) ledgerRevision + 1 else ledgerRevision,
+        messageSeq = messageSeq + 1
+    )
+}
 
 data class PortfolioScreenState(
     val portfolios: List<PortfolioEntity> = emptyList(),
@@ -1040,9 +1051,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 } else emptyList()
                 ensureNoPaperStateForManualMutation(request.portfolio.id, affectedPaperAccounts)
                 operationUseCase.execute(request)
-                mutableCommandState.value = mutableCommandState.value.copy(
-                    message = if (request.eventType == "TRANSFER") "Transferencia registrada" else "Operación registrada",
-                    ledgerRevision = mutableCommandState.value.ledgerRevision + 1
+                mutableCommandState.value = mutableCommandState.value.withMessage(
+                    OperationOutcomeText.of(request), ledgerChanged = true
                 )
                 if (mutableScreenState.value.selectedPortfolio?.id == request.portfolio.id) {
                     try {
@@ -1056,8 +1066,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                mutableCommandState.value = mutableCommandState.value.copy(
-                    message = failure.message ?: "No se pudo registrar la operación"
+                mutableCommandState.value = mutableCommandState.value.withMessage(
+                    failure.message ?: "No se pudo registrar la operación"
                 )
             }
         }
@@ -1079,9 +1089,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                     "No se puede corregir manualmente una transferencia de una cartera con estado paper persistido."
                 }
                 repository.correctTransfer(portfolioId, transferId)
-                mutableCommandState.value = mutableCommandState.value.copy(
-                    message = "Corrección de transferencia registrada",
-                    ledgerRevision = mutableCommandState.value.ledgerRevision + 1
+                mutableCommandState.value = mutableCommandState.value.withMessage(
+                    "Corrección de transferencia registrada", ledgerChanged = true
                 )
                 if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) {
                     try {
@@ -1095,8 +1104,8 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                mutableCommandState.value = mutableCommandState.value.copy(
-                    message = failure.message ?: "No se pudo corregir la transferencia"
+                mutableCommandState.value = mutableCommandState.value.withMessage(
+                    failure.message ?: "No se pudo corregir la transferencia"
                 )
             }
         }

@@ -9,8 +9,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,7 +36,15 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel, updates: AppUpdateCo
     var tabIndex by rememberSaveable { mutableIntStateOf(AppTab.PORTFOLIO.ordinal) }
     val tab = AppTab.fromIndex(tabIndex)
 
+    val snackbar = remember { SnackbarHostState() }
+    // Results of a command are announced where they are seen, not at the end of a scrolled column (#348).
+    LaunchedEffect(commandState.messageSeq) {
+        commandState.message?.takeIf { commandState.messageSeq > 0 }?.let {
+            snackbar.showSnackbar(it, duration = SnackbarDuration.Long)
+        }
+    }
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             NavigationBar {
                 AppTab.entries.forEach { entry ->
@@ -61,7 +74,6 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel, updates: AppUpdateCo
                 AppTab.REPORTS -> ReportsTab(portfolioViewModel, screenState)
             }
             screenState.message?.let { StatusMessage(it) }
-            commandState.message?.let { StatusMessage(it) }
         }
     }
 }
