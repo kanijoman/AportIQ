@@ -15,7 +15,7 @@ Una línea por cada cambio que el usuario nota, en español llano y sin números
 - [Corrección] Una única convención de tipos de cambio y mejor redondeo en las operaciones simuladas.
 - [Corrección] El valor medio negociado ya no se calcula con sesiones ausentes: en ese caso la orden se rechaza.
 
-## Sin publicar
+## 0.2.1
 
 - [Mejora] Todas las pantallas muestran arriba la cartera y la cuenta activas, con su tipo en palabras (real o paper), y permiten cambiar de una a otra; en la pestaña Paper avisa si la cuenta activa no admite órdenes paper.
 - [Mejora] Registrar operaciones es más simple: accesos «Depositar», «Retirar», «Comprar», «Vender» y «Transferir» en español, un formulario mínimo para cada uno, el aviso de qué falta cuando el botón está desactivado, y el alta de instrumentos y mercados recogida aparte.
@@ -23,3 +23,6 @@ Una línea por cada cambio que el usuario nota, en español llano y sin números
 - [Corrección] La pantalla de arranque con el símbolo de AportIQ ya se ve un instante (menos de un segundo) en lugar de pasar sin notarse.
 - [Novedad] La app avisa cuando hay una versión nueva en Google Play y puedes actualizarla sin salir de ella (descarga en segundo plano y reinicio solo cuando tú quieras).
 - [Novedad] El informe periódico muestra la rentabilidad MWR (anualizada) junto al TWR, o explica por qué no puede calcularla.
+
+## Sin publicar
+
