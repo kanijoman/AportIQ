@@ -64,13 +64,11 @@ internal fun AccountSelectionChips(
 
 @Composable
 internal fun PortfolioLedgerSummarySection(
-    ledgerSummary: String,
     accountLedgerSummary: String,
     accounts: List<BrokerAccountEntity>,
     selectedAccountId: String?,
     onSelectAccount: (String?) -> Unit
 ) {
-    DataCard("Estado contable") { SummaryBlock(ledgerSummary) }
     SectionTitle("Ver movimientos de (filtro; no cambia la cuenta activa)", style = MaterialTheme.typography.titleSmall)
     ChipRow {
         FilterChip(

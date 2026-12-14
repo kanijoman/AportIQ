@@ -52,7 +52,9 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel, updates: AppUpdateCo
             ContextHeader(portfolioViewModel, screenState)
             updates?.let { UpdateBanner(it) }
             when (tab) {
-                AppTab.PORTFOLIO -> PortfolioTab(portfolioViewModel, screenState)
+                AppTab.PORTFOLIO -> PortfolioTab(portfolioViewModel, screenState) {
+                    tabIndex = AppTab.OPERATIONS.ordinal
+                }
                 AppTab.OPERATIONS -> OperationsTab(portfolioViewModel, screenState, commandState)
                 AppTab.PAPER -> PaperTab(portfolioViewModel, screenState)
                 AppTab.RISK -> RiskTab(portfolioViewModel, screenState)
