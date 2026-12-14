@@ -18,7 +18,12 @@ data class PortfolioPeriodicReportInput(
     val valuations: List<PortfolioValuation>,
     val ledgerEvents: List<LedgerEvent>,
     val benchmarkComparison: BenchmarkComparisonResult? = null,
-    val riskReport: PortfolioRiskReport? = null
+    val riskReport: PortfolioRiskReport? = null,
+    /**
+     * Owner flows in base currency with their exact instant and event FX (see [ExternalCashFlowsBase]);
+     * null means the MWR is not provided, never approximated from the valuations.
+     */
+    val externalFlows: List<PortfolioCashFlow>? = null
 )
 
 data class PortfolioReportOperation(
@@ -48,6 +53,8 @@ data class PortfolioPeriodicReport(
     val twr: BigDecimal,
     /** The valuations [twr] was linked from. */
     val returnsCoverage: ReturnsCoverage,
+    /** Money-weighted return over the same period, or the reason it is unavailable. */
+    val mwr: MwrOutcome,
     val benchmarkComparison: BenchmarkComparisonResult?,
     val riskReport: PortfolioRiskReport?
 )
@@ -157,6 +164,10 @@ object PortfolioPeriodicReportCalculator {
                 },
             twr = twr,
             returnsCoverage = ReturnsCoverage.of(input.valuations),
+            mwr = PeriodicReportMwr.of(
+                input.valuations.first().totalEquity, input.valuations.last().totalEquity,
+                input.periodStartEpochMillis, input.periodEndEpochMillis, input.externalFlows
+            ),
             benchmarkComparison = input.benchmarkComparison,
             riskReport = input.riskReport
         )
@@ -215,6 +226,9 @@ object PortfolioPeriodicReportCsvExporter {
             row("equity", "opening", value = report.openingEquity.toPlainString())
             row("equity", "closing", value = report.closingEquity.toPlainString())
             row("return", "twr", value = report.twr.toPlainString())
+            (report.mwr as? MwrOutcome.Available)?.let {
+                row("return", "mwr", value = it.annualizedRate.toPlainString())
+            }
             report.netExternalFlowsByCurrency.forEach { (currency, amount) ->
                 row("cash_flow", "net_external_flow", currency = currency, value = amount.toPlainString())
             }

@@ -164,7 +164,7 @@ object PortfolioPerformanceCalculator {
     private val roundingMode = RoundingMode.HALF_EVEN
     private const val FX_SCALE = 16
 
-    private data class FxConversion(
+    internal data class FxConversion(
         val value: BigDecimal,
         val observation: FxObservation?
     )
@@ -397,7 +397,7 @@ object PortfolioPerformanceCalculator {
      * [fallbackKnownAtEpochMillis] (the valuation time), so a rate received after the operation
      * but before the valuation still prices it instead of blocking every snapshot.
      */
-    private fun convertCurrency(
+    internal fun convertCurrency(
         amount: BigDecimal,
         fromCurrency: String,
         toCurrency: String,
