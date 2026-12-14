@@ -217,6 +217,14 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
         fxObservations = FxObservationRepository(FxObservationDatabase.get(application).fxObservationDao()),
         costs = paperExecutionPolicy
     )
+    /** Encrypted backup and restore of the portfolio database (#256). */
+    val backupController = BackupController(
+        database = portfolioDatabase,
+        workDir = application.cacheDir,
+        databaseFile = application.getDatabasePath(PortfolioDatabase.FILE_NAME),
+        now = System::currentTimeMillis
+    )
+
     private val paperProposalEstimates = PaperProposalEstimates(
         fxObservations = FxObservationRepository(FxObservationDatabase.get(application).fxObservationDao()),
         policy = paperExecutionPolicy,
