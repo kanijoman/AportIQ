@@ -9,6 +9,7 @@ Regla de trabajo (TDD, regresión por bug, prueba de rojo): [CLAUDE.md](../CLAUD
 - Antes del PR -> `scripts/pre_pr.py`, prueba de rojo y hook opcional.
 - Mapa de tests -> qué cubre cada módulo y recuentos.
 - CI -> workflows, qué corre en cada PR y en `main`.
+- Pruebas en dispositivo -> guion por flujo, plantilla de hallazgo y registro de rondas.
 - Cobertura y huecos -> estado actual y lo que falta (con issue).
 
 ## Cómo diseñamos los tests
@@ -55,6 +56,32 @@ Entorno (JDK 21 para Gradle, SDK 36, `local.properties`): [OPERATIONS.md](OPERAT
 - `python scripts/release.py decide|app-notes|play-summary`: decisiones de la release (OPERATIONS «Release y firma»), con tests en `scripts/tests/test_release.py`.
 - Los scripts tienen tests: `python -m unittest discover -s scripts/tests`.
 - Hook opcional (lo activa el usuario; un agente no se concede permisos ni hooks): en `.claude/settings.local.json`, `PreToolUse` con matcher `Bash|PowerShell` y comando `python "$CLAUDE_PROJECT_DIR/scripts/pre_pr.py" --hook`, que bloquea `gh pr create` si falla algo bloqueante.
+
+## Pruebas en dispositivo
+Complementan los tests unitarios con la experiencia de uso en un móvil real (#303; la validación de paper trading e informe de riesgo es #232). Se usa el AAB/APK del último release de prueba (OPERATIONS «Release y firma»); la versión del build se anota en cada hallazgo. Una ronda = recorrer el guion con un build y dejar un informe `AAAA-MM-DD_ronda-dispositivo-N` en la carpeta de evaluaciones (dispositivo, build, flujos recorridos con OK/fallo, enlaces a los issues). Cada hallazgo es un issue (`bug` o `ux`) enlazado a #304.
+
+Guion (datos de prueba, nunca reales; pestañas de la barra inferior):
+1. **Cartera**: crear cartera, cuenta de broker y divisa base; cambiar de cartera y comprobar que el contexto se conserva al girar la pantalla.
+2. **Operaciones**: depósito, compra y venta con instrumento y listing; un evento erróneo corregido con compensación (no editado).
+3. **Paper**: crear propuesta, ver estimación de coste y exposición antes/después, aprobarla (texto de aprobación con precios y costes) y comprobar su caducidad.
+4. **Rechazo por riesgo**: propuesta que supera un límite; el motivo se muestra en español y no hay orden.
+5. **Kill switch** (pestaña Riesgo): activarlo, comprobar que toda propuesta nueva se rechaza, desactivarlo.
+6. **Informe** (pestaña Informes): informe periódico (TWR, cobertura) e informe de riesgo.
+7. **Copia de seguridad** (Informes): exportar con frase de 12+ caracteres, restaurar en el siguiente arranque; con frase errónea el fichero se rechaza y la base no cambia.
+8. **Accesibilidad y adaptación**: TalkBack en cada pestaña (etiquetas, orden, filas de resumen leídas como una frase); fuente al 200 %; apaisado; tema claro/oscuro; splash en Android 12+ y en una versión anterior.
+
+Plantilla de hallazgo (cuerpo del issue):
+```
+Pantalla / flujo:
+Pasos:
+Esperado:
+Obtenido:
+Captura:
+Dispositivo (modelo, Android, fuente, TalkBack):
+Build (versión / tag):
+Tipo: bug | ux   Gravedad: bloquea | molesta | cosmético
+Épica: #304
+```
 
 ## Mapa de tests
 | Módulo | Ficheros | Tests | Notas |
