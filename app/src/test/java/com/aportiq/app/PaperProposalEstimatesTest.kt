@@ -13,6 +13,7 @@ import com.aportiq.core.domain.BrokerOrderType
 import com.aportiq.core.domain.BrokerTimeInForce
 import com.aportiq.core.domain.FxObservation
 import com.aportiq.core.domain.PaperExecutionPolicy
+import com.aportiq.core.domain.MarketPriceObservation
 import com.aportiq.core.domain.PaperMarketQuote
 import com.aportiq.core.domain.PortfolioPerformanceSnapshot
 import com.aportiq.core.domain.PositionExposureValue
@@ -49,12 +50,17 @@ class PaperProposalEstimatesTest {
 
     @After fun tearDown() = fxDb.close()
 
-    private fun proposal(id: String, status: String = "PENDING", listing: String = "listing-xnas") =
+    private fun proposal(
+        id: String,
+        status: String = "PENDING",
+        listing: String = "listing-xnas",
+        side: BrokerOrderSide = BrokerOrderSide.BUY
+    ) =
         PaperOrderProposalEntity(
             id, "p1", "acc", "ABC", listing,
             PaperBrokerStateCodec.encodeRequestPayload(
                 BrokerOrderRequest(
-                    "c-$id", "acc", "ABC", BrokerOrderSide.BUY, BrokerOrderType.MARKET, BigDecimal("10"),
+                    "c-$id", "acc", "ABC", side, BrokerOrderType.MARKET, BigDecimal("10"),
                     null, null, "USD", BrokerTimeInForce.GOOD_TIL_CANCELLED
                 )
             ),
@@ -88,9 +94,9 @@ class PaperProposalEstimatesTest {
 
     @Test fun estimatesOnlyPendingProposalsWithTheQuoteOfTheirListingAndTheValuationFx() = runBlocking {
         saveRate("1.25")
-        val result = estimates().forPending(
+        val result = estimates().previews(
             "EUR", listOf(proposal("a"), proposal("b", status = "APPROVED"), proposal("c", listing = "listing-xnys"))
-        )
+        ).estimates
 
         assertEquals(setOf("a"), result.keys)
         val estimate = requireNotNull(result["a"])
@@ -100,7 +106,7 @@ class PaperProposalEstimatesTest {
     }
 
     @Test fun withoutAnFxRateTheQuoteCurrencyEstimateStillAppears() = runBlocking {
-        val estimate = requireNotNull(estimates().forPending("EUR", listOf(proposal("a")))["a"])
+        val estimate = requireNotNull(estimates().previews("EUR", listOf(proposal("a"))).estimates["a"])
         assertNull(estimate.fxRateToBase)
         assertNull(estimate.notionalBase)
         assertEquals(0, BigDecimal("1000").compareTo(estimate.notional))
@@ -108,12 +114,10 @@ class PaperProposalEstimatesTest {
 
     @Test fun exposureImpactUsesThePendingEstimateAndTheValuationOfTheProposalsPortfolio() = runBlocking {
         saveRate("1.25")
-        val service = estimates()
-        val proposals = listOf(proposal("a"), proposal("b", status = "APPROVED"))
-        val impacts = service.impactsForPending("EUR", proposals, service.forPending("EUR", proposals))
+        val previews = estimates().previews("EUR", listOf(proposal("a"), proposal("b", status = "APPROVED")))
 
-        assertEquals(setOf("a"), impacts.keys)
-        val impact = requireNotNull(impacts["a"])
+        assertEquals(setOf("a"), previews.impacts.keys)
+        val impact = requireNotNull(previews.impacts["a"])
         assertEquals(0, BigDecimal("1000").compareTo(impact.instrumentBefore))
         // 10 units at the 100 ask, 0.8 EUR per USD: +800.00.
         assertEquals(0, BigDecimal("1800.00").compareTo(impact.instrumentAfter))
@@ -121,12 +125,38 @@ class PaperProposalEstimatesTest {
 
     @Test fun withoutAValuationOrWithoutFxThereIsNoExposureImpact() = runBlocking {
         saveRate("1.25")
-        val unvalued = estimates { _, _, _, _ -> null }
         val proposals = listOf(proposal("a"))
-        val unvaluedEstimates = unvalued.forPending("EUR", proposals)
-        assertEquals(emptyMap<String, Any>(), unvalued.impactsForPending("EUR", proposals, unvaluedEstimates))
-        val noFx = estimates()
-        val estimatesWithoutFx = noFx.forPending("GBP", proposals)
-        assertEquals(emptyMap<String, Any>(), noFx.impactsForPending("GBP", proposals, estimatesWithoutFx))
+        assertEquals(emptyMap<String, Any>(), estimates { _, _, _, _ -> null }.previews("EUR", proposals).impacts)
+        assertEquals(emptyMap<String, Any>(), estimates().previews("GBP", proposals).impacts)
+    }
+
+    /** CodeRabbit #328: estimate and valuation must read one FX snapshot, or a sale removes a different value. */
+    @Test fun aSaleIsValuedWithTheSameFxSnapshotAsTheValuationRegression() = runBlocking {
+        saveRate("1.25")
+        val seenFx = mutableListOf<List<FxObservation>>()
+        val withPrice = valuation.copy(
+            marketDataUsed = listOf(
+                MarketPriceObservation("ABC", "USD", BigDecimal("100"), now, "EODHD", listingId = "listing-xnas")
+            )
+        )
+        val service = estimates { _, _, fx, _ -> seenFx += fx; withPrice }
+        val previews = service.previews("EUR", listOf(proposal("s", side = BrokerOrderSide.SELL)))
+
+        assertEquals(1, seenFx.size)
+        // 10 units × 100 USD × 0.8 = 800 EUR leave the 1000 held.
+        assertEquals(0, BigDecimal("200.00").compareTo(requireNotNull(previews.impacts["s"]).instrumentAfter))
+    }
+
+    /** CodeRabbit #328: the share of equity follows the valuation of every refresh, e.g. after a deposit. */
+    @Test fun eachRefreshUsesTheCurrentValuationRegression() = runBlocking {
+        saveRate("1.25")
+        var current = valuation
+        val service = estimates { _, _, _, _ -> current }
+        val proposals = listOf(proposal("a"))
+        suspend fun shareBefore() = service.previews("EUR", proposals).impacts.getValue("a").instrumentFractionBefore
+        assertEquals(0, BigDecimal("0.1000").compareTo(shareBefore()))
+
+        current = valuation.copy(totalEquityBase = BigDecimal("20000"))
+        assertEquals(0, BigDecimal("0.0500").compareTo(shareBefore()))
     }
 }

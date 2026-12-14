@@ -513,12 +513,11 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             preTradeDecisions.latestFor(p.id)?.let { p.id to it }
         }.toMap()
         val baseCurrency = mutableScreenState.value.selectedPortfolio?.baseCurrency
-        val estimates = baseCurrency?.let { paperProposalEstimates.forPending(it, proposals) }.orEmpty()
-        val impacts = baseCurrency?.let { paperProposalEstimates.impactsForPending(it, proposals, estimates) }.orEmpty()
+        val previews = baseCurrency?.let { paperProposalEstimates.previews(it, proposals) }
         if (mutableScreenState.value.selectedPortfolio?.id == portfolioId) {
             mutableScreenState.value = mutableScreenState.value.copy(
-                paperEstimates = estimates,
-                paperExposureImpacts = impacts,
+                paperEstimates = previews?.estimates.orEmpty(),
+                paperExposureImpacts = previews?.impacts.orEmpty(),
                 paperProposals = proposals,
                 paperDecisions = latestDecisions,
                 paperOrders = orders,
@@ -1175,6 +1174,20 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
                 marketValuationSummary = marketValuationSummary,
                 riskReportSummary = riskReportSummary,
                 correctableTransfers = correctable
+            )
+            refreshPaperPreviews(portfolioId)
+        }
+    }
+
+    /** Estimates and exposure shares depend on the ledger and the prices: recomputed after each ledger refresh. */
+    private suspend fun refreshPaperPreviews(portfolioId: String) {
+        val state = mutableScreenState.value
+        val baseCurrency = state.selectedPortfolio?.baseCurrency ?: return
+        val previews = paperProposalEstimates.previews(baseCurrency, state.paperProposals)
+        val current = mutableScreenState.value
+        if (current.selectedPortfolio?.id == portfolioId) {
+            mutableScreenState.value = current.copy(
+                paperEstimates = previews.estimates, paperExposureImpacts = previews.impacts
             )
         }
     }

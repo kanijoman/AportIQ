@@ -64,7 +64,7 @@ fun SummaryBlock(text: String, modifier: Modifier = Modifier) {
                     // Both texts may wrap at large font scales; neither pushes the other off screen.
                     Text(row.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        row.value, Modifier.weight(1f, fill = false),
+                        row.value, Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyMedium.merge(TabularFigures),
                         textAlign = TextAlign.End
                     )

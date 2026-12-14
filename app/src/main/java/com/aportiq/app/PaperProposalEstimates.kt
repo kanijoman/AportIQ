@@ -23,6 +23,12 @@ fun interface PortfolioValuationSource {
     ): PortfolioPerformanceSnapshot?
 }
 
+/** What the proposal queue shows for each pending proposal, by proposal id. */
+data class PaperProposalPreviews(
+    val estimates: Map<String, PaperOrderEstimate>,
+    val impacts: Map<String, PaperOrderExposureImpact>
+)
+
 /**
  * Expected cost of the pending paper proposals (#300), for display only: it reads the cached quote of each proposal's
  * listing and the FX rate a valuation would use, and leaves the arithmetic to [PaperOrderEstimator]. A proposal without
@@ -35,54 +41,43 @@ class PaperProposalEstimates(
     private val valuationFor: PortfolioValuationSource,
     private val nowEpochMillis: () -> Long
 ) {
-    suspend fun forPending(
-        baseCurrency: String,
-        proposals: List<PaperOrderProposalEntity>
-    ): Map<String, PaperOrderEstimate> {
-        val pending = proposals.filter { it.status == PENDING }
-        if (pending.isEmpty()) return emptyMap()
-        val now = nowEpochMillis()
-        val fx = fxObservations.observationsReceivedBy(now)
-        return pending.mapNotNull { proposal ->
-            val request = try {
-                PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
-            } catch (_: IllegalArgumentException) {
-                return@mapNotNull null
-            }
-            val quote = quoteFor(proposal.instrumentId, proposal.listingId)
-            val fxRate = rate(request.currency, baseCurrency, now, fx)
-            PaperOrderEstimator.estimate(request, quote, policy, baseCurrency, fxRate)?.let { proposal.id to it }
-        }.toMap()
-    }
-
     /**
-     * Exposure each pending proposal would leave, from the [estimates] already computed (no new price or FX is read)
-     * and one valuation per portfolio. A proposal without estimate base value, valuation or priced sale has none.
+     * Estimates and exposure impacts of the pending [proposals]. Clock and FX are read once, so the estimate, the sale
+     * valuation and the portfolio valuation share one snapshot; call it again whenever the ledger or the prices change.
+     * A proposal without estimate, base value, valuation or priced sale has no impact.
      */
-    suspend fun impactsForPending(
-        baseCurrency: String,
-        proposals: List<PaperOrderProposalEntity>,
-        estimates: Map<String, PaperOrderEstimate>
-    ): Map<String, PaperOrderExposureImpact> {
-        val pending = proposals.filter { it.status == PENDING && it.id in estimates }
-        if (pending.isEmpty()) return emptyMap()
+    suspend fun previews(baseCurrency: String, proposals: List<PaperOrderProposalEntity>): PaperProposalPreviews {
+        val pending = proposals.filter { it.status == PENDING }
+        if (pending.isEmpty()) return PaperProposalPreviews(emptyMap(), emptyMap())
         val now = nowEpochMillis()
         val fx = fxObservations.observationsReceivedBy(now)
         val valuations = HashMap<String, PortfolioPerformanceSnapshot?>()
-        return pending.mapNotNull { proposal ->
-            val estimate = estimates.getValue(proposal.id)
-            val valuation = valuations.getOrPut(proposal.portfolioId) {
-                valuationFor.valuationOrNull(proposal.portfolioId, baseCurrency, fx, now)
-            } ?: return@mapNotNull null
-            val request = try {
-                PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
-            } catch (_: IllegalArgumentException) {
-                return@mapNotNull null
+        val estimates = HashMap<String, PaperOrderEstimate>()
+        val impacts = HashMap<String, PaperOrderExposureImpact>()
+        for (proposal in pending) {
+            val request = decodeOrNull(proposal) ?: continue
+            val quote = quoteFor(proposal.instrumentId, proposal.listingId)
+            val fxRate = rate(request.currency, baseCurrency, now, fx)
+            val estimate = PaperOrderEstimator.estimate(request, quote, policy, baseCurrency, fxRate)
+            if (estimate != null) estimates[proposal.id] = estimate
+            val valuation = estimate?.let {
+                valuations.getOrPut(proposal.portfolioId) {
+                    valuationFor.valuationOrNull(proposal.portfolioId, baseCurrency, fx, now)
+                }
             }
-            PaperOrderExposureEstimator.estimate(
-                request, proposal.listingId, estimate.notionalBase, estimate.fxRateToBase, valuation
-            )?.let { proposal.id to it }
-        }.toMap()
+            if (estimate != null && valuation != null) {
+                PaperOrderExposureEstimator.estimate(
+                    request, proposal.listingId, estimate.notionalBase, estimate.fxRateToBase, valuation
+                )?.let { impacts[proposal.id] = it }
+            }
+        }
+        return PaperProposalPreviews(estimates, impacts)
+    }
+
+    private fun decodeOrNull(proposal: PaperOrderProposalEntity) = try {
+        PaperBrokerStateCodec.decodeRequestPayload(proposal.requestPayload)
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
     private fun rate(
