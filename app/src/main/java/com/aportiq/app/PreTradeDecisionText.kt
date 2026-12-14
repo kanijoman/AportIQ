@@ -115,10 +115,15 @@ object PreTradeDecisionText {
 
     /** The quote an approval rests on (#246), or null for a decision without one (rejected or from before #246). */
     fun basisLine(decision: PreTradeDecisionRecord, zone: ZoneId): String? = decision.basis?.let { basis ->
-        "Cotización evaluada: bid ${UiFormat.quantity(basis.bidPrice)} · ask ${UiFormat.quantity(basis.askPrice)} " +
-            "(${basis.quoteSourceId}, ${UiFormat.dateTime(basis.quoteObservedAtEpochMillis, zone)}) · la aprobación " +
-            "caduca si el precio medio se mueve más de ${UiFormat.quantity(basis.maxPriceDeviationBps)} pb o " +
-            "cambian los costes de simulación."
+        val quote = "Cotización evaluada: bid ${UiFormat.quantity(basis.bidPrice)} · " +
+            "ask ${UiFormat.quantity(basis.askPrice)} " +
+            "(${basis.quoteSourceId}, ${UiFormat.dateTime(basis.quoteObservedAtEpochMillis, zone)})"
+        if (decision.status == PreTradeDecisionStatus.APPROVED) {
+            quote + " · la aprobación caduca si el precio medio se mueve más de " +
+                "${UiFormat.quantity(basis.maxPriceDeviationBps)} pb o cambian los costes de simulación."
+        } else {
+            "$quote."
+        }
     }
 
     private fun PreTradeDecisionRecord.statusWord() =

@@ -91,6 +91,25 @@ class PreTradeDecisionTextTest {
         assertEquals(null, PreTradeDecisionText.basisLine(approved(evaluatedAt), utc))
     }
 
+    /** CodeRabbit #331: a rejection keeps its basis (kill switch, limits) but must not talk about an approval. */
+    @Test fun aRejectedDecisionShowsTheQuoteWithoutTalkingAboutAnApprovalRegression() {
+        val basis = DecisionBasis(
+            bidPrice = java.math.BigDecimal("99.95"), askPrice = java.math.BigDecimal("100.05"),
+            quoteObservedAtEpochMillis = evaluatedAt - 120_000L, quoteSourceId = "EODHD",
+            maxPriceDeviationBps = java.math.BigDecimal("25"),
+            costs = PaperExecutionPolicy(
+                60_000L, java.math.BigDecimal("10"), java.math.BigDecimal.ZERO, java.math.BigDecimal("0.001")
+            )
+        )
+        val rejected = rejected(PreTradeRejectionReason.KILL_SWITCH_ACTIVE).copy(
+            evaluatedAtEpochMillis = evaluatedAt, basis = basis
+        )
+        assertEquals(
+            "Cotización evaluada: bid 99,95 · ask 100,05 (EODHD, 08/12/2026 03:58).",
+            PreTradeDecisionText.basisLine(rejected, utc)
+        )
+    }
+
     /** Regression (CodeRabbit on #295): rejections such as DUPLICATE_ORDER showed only the enum code. */
     @Test fun everyReasonHasItsOwnSpanishTextRegression() {
         val texts = PreTradeRejectionReason.entries.associateWith { PreTradeDecisionText.reason(it) }

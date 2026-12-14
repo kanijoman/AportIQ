@@ -37,7 +37,7 @@ class PaperTradingSession(
             request = request,
             encodeRequest = PaperBrokerStateCodec::encodeRequestPayload,
             nowEpochMillis = nowEpochMillis(),
-            market = currentMarket(request.instrumentId)
+            market = { currentMarket(request.instrumentId) }
         )
         if (submission is BrokerOrderSubmission.Accepted) {
             // Snapshot first. If the process stops before Room order/ledger

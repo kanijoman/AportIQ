@@ -17,7 +17,9 @@ import com.aportiq.core.domain.BrokerOrderSide
 import com.aportiq.core.domain.BrokerOrderSubmission
 import com.aportiq.core.domain.BrokerOrderType
 import com.aportiq.core.domain.BrokerTimeInForce
+import com.aportiq.core.data.DecisionDeniedException
 import com.aportiq.core.domain.DecisionBasis
+import com.aportiq.core.domain.MarketDenial
 import com.aportiq.core.domain.PaperBroker
 import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.domain.PaperMarketQuote
@@ -30,6 +32,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -186,7 +189,7 @@ class PaperTradingRuntimeIntegrationTest {
     )
 
     private fun assertRefused(
-        reason: String,
+        denial: MarketDenial,
         proposalId: String,
         request: BrokerOrderRequest,
         runtime: PaperTradingRuntime = runtime()
@@ -195,7 +198,8 @@ class PaperTradingRuntimeIntegrationTest {
         val failure = assertThrows(IllegalArgumentException::class.java) {
             runBlocking { session.submitApprovedProposal(proposalId, listingId, request) }
         }
-        assertTrue(failure.message, failure.message!!.contains(reason))
+        assertEquals(denial, (failure as DecisionDeniedException).marketDenial)
+        assertTrue(failure.message, failure.message!!.contains(denial.name))
         assertTrue(paperRepository.ordersForPortfolio(portfolioId).isEmpty())
     }
 
@@ -204,7 +208,7 @@ class PaperTradingRuntimeIntegrationTest {
     fun anApprovedProposalWhoseQuoteMovedBeyondTheGuardIsNotSubmitted() = runBlocking {
         val (proposalId, request) = approvedMarketProposal()
         moveQuote("10.02", "10.03") // mid 10.025 against 9.995: +30 bps, over the 25 bps guard.
-        assertRefused("PRICE_MOVED", proposalId, request)
+        assertRefused(MarketDenial.PRICE_MOVED, proposalId, request)
     }
 
     @Test
@@ -224,14 +228,14 @@ class PaperTradingRuntimeIntegrationTest {
             persistence = persistence, marketDataSource = marketData,
             policy = policy.copy(slippageBps = policy.slippageBps.add(BigDecimal.ONE)), nowEpochMillis = { now }
         )
-        assertRefused("COSTS_CHANGED", proposalId, request, costlier)
+        assertRefused(MarketDenial.COSTS_CHANGED, proposalId, request, costlier)
     }
 
     /** A decision from before #246 has no quote to compare with: it cannot send an order, it is evaluated again. */
     @Test
     fun anApprovalWithoutAQuoteBasisIsNotSubmittedRegression() = runBlocking {
         val (proposalId, request) = approvedMarketProposal(basis = null)
-        assertRefused("NO_BASIS", proposalId, request)
+        assertRefused(MarketDenial.NO_BASIS, proposalId, request)
     }
 
     /**
@@ -249,6 +253,7 @@ class PaperTradingRuntimeIntegrationTest {
         }
 
         assertEquals("The latest pre-trade decision does not approve this exact proposal payload", failure.message)
+        assertNull((failure as DecisionDeniedException).marketDenial)
         assertTrue(paperRepository.ordersForPortfolio(portfolioId).isEmpty())
     }
 

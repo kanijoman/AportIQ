@@ -15,6 +15,7 @@ import com.aportiq.core.data.ListingEntity
 import com.aportiq.core.data.PortfolioDatabase
 import com.aportiq.core.data.PortfolioEntity
 import com.aportiq.core.data.PortfolioRepository
+import com.aportiq.core.data.DecisionDeniedException
 import com.aportiq.core.data.FxObservationDatabase
 import com.aportiq.core.data.FxObservationRepository
 import com.aportiq.core.data.KillSwitchRepository
@@ -1498,6 +1499,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     private fun publishScreenError(failure: Throwable, fallback: String) {
-        mutableScreenState.value = mutableScreenState.value.copy(message = failure.message ?: fallback)
+        val text = (failure as? DecisionDeniedException)?.let(ApprovalDenialText::describe)
+        mutableScreenState.value = mutableScreenState.value.copy(message = text ?: failure.message ?: fallback)
     }
 }
