@@ -29,7 +29,7 @@ import com.aportiq.core.data.BrokerAccountMode
  * across rotation and process death with `rememberSaveable`; the selected tab is saved the same way.
  */
 @Composable
-fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
+fun PortfolioScreen(portfolioViewModel: PortfolioViewModel, updates: AppUpdateController? = null) {
     val commandState by portfolioViewModel.commandState.collectAsState()
     val screenState by portfolioViewModel.screenState.collectAsState()
     var tabIndex by rememberSaveable { mutableIntStateOf(AppTab.PORTFOLIO.ordinal) }
@@ -54,6 +54,7 @@ fun PortfolioScreen(portfolioViewModel: PortfolioViewModel) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             PortfolioHeader(screenState)
+            updates?.let { UpdateBanner(it) }
             when (tab) {
                 AppTab.PORTFOLIO -> PortfolioTab(portfolioViewModel, screenState)
                 AppTab.OPERATIONS -> OperationsTab(portfolioViewModel, screenState, commandState)

@@ -68,7 +68,8 @@ Guion (datos de prueba, nunca reales; pestañas de la barra inferior):
 5. **Kill switch** (pestaña Riesgo): activarlo, comprobar que toda propuesta nueva se rechaza, desactivarlo.
 6. **Informe** (pestaña Informes): informe periódico (TWR, cobertura) e informe de riesgo.
 7. **Copia de seguridad** (Informes): exportar con frase de 12+ caracteres, restaurar en el siguiente arranque; con frase errónea el fichero se rechaza y la base no cambia.
-8. **Accesibilidad y adaptación**: TalkBack en cada pestaña (etiquetas, orden, filas de resumen leídas como una frase); fuente al 200 %; apaisado; tema claro/oscuro; splash en Android 12+ y en una versión anterior.
+8. **Actualización** (#336): con la versión N instalada desde la pista interna de Play y la N+1 subida, el banner «Hay una versión nueva» aparece al abrir; «Actualizar» descarga sin cortar el uso; «Reiniciar» instala; «Ahora no» lo silencia hasta cerrar la app.
+9. **Accesibilidad y adaptación**: TalkBack en cada pestaña (etiquetas, orden, filas de resumen leídas como una frase); fuente al 200 %; apaisado; tema claro/oscuro; splash en Android 12+ y en una versión anterior.
 
 Plantilla de hallazgo (cuerpo del issue):
 ```
