@@ -19,8 +19,6 @@ import androidx.compose.ui.Modifier
 import com.aportiq.core.data.PortfolioEntity
 import java.math.BigDecimal
 
-private val EVENT_TYPES = listOf("DEPOSIT", "WITHDRAWAL", "BUY", "SELL", "TRANSFER")
-
 @Composable
 fun OperationsTab(
     portfolioViewModel: PortfolioViewModel,
@@ -31,10 +29,10 @@ fun OperationsTab(
         NoPortfolioSelected()
         return
     }
-    InstrumentsSection(portfolioViewModel, screenState)
-    HorizontalDivider()
     RegisterOperationSection(portfolioViewModel, screenState, commandState)
     TransferCorrectionsSection(portfolioViewModel, screenState)
+    HorizontalDivider()
+    ManageInstrumentsSection(portfolioViewModel, screenState)
 }
 
 @Composable
@@ -47,22 +45,35 @@ private fun RegisterOperationSection(
     val form = rememberSaveable(selected.id, saver = OperationForm.Saver) {
         OperationForm(cashFlowCurrency = selected.baseCurrency)
     }
-    SectionTitle("Registrar operación · ${selected.name}")
+    SectionTitle("¿Qué quieres hacer?")
     ChipRow {
-        EVENT_TYPES.forEach { type ->
-            FilterChip(selected = form.eventType == type, onClick = { form.eventType = type }, label = { Text(type) })
+        OperationKind.entries.forEach { kind ->
+            FilterChip(
+                selected = form.kind == kind,
+                onClick = { form.eventType = kind.code },
+                label = { Text(kind.shortcut, style = MaterialTheme.typography.titleSmall) }
+            )
         }
     }
     when {
         form.isTransfer -> TransferFields(portfolioViewModel, screenState, form)
         form.needsListing -> TradeFields(portfolioViewModel, screenState, form)
-        else -> CashFlowFields(portfolioViewModel, screenState, form)
+        else -> CashFlowFields(screenState, form)
     }
+    val missing = OperationReadiness.missing(
+        kind = form.kind,
+        amount = if (form.isTransfer) form.transferAmount else form.cashFlow,
+        quantity = form.quantity,
+        unitPrice = form.price,
+        hasListing = screenState.selectedListingId != null,
+        hasActiveAccount = screenState.operationAccountId != null,
+        accountCount = screenState.brokerAccounts.size
+    )
+    missing?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
     Button(
         onClick = { portfolioViewModel.recordOperation(operationRequest(selected, screenState, form)) },
-        enabled = (!form.isTransfer || screenState.brokerAccounts.size >= 2) &&
-            (!form.needsListing || screenState.selectedListingId != null)
-    ) { Text(if (form.isTransfer) "Transferir entre cuentas" else "Registrar operación") }
+        enabled = missing == null
+    ) { Text(form.kind.submit) }
 
     LaunchedEffect(commandState.ledgerRevision) {
         if (commandState.message == "Operación registrada" || commandState.message == "Transferencia registrada") {
@@ -132,16 +143,12 @@ private fun TradeFields(
     screenState: PortfolioScreenState,
     form: OperationForm
 ) {
-    Text("Cuenta de ejecución")
-    AccountSelectionChips(
-        accounts = screenState.brokerAccounts,
-        selectedAccountId = screenState.operationAccountId,
-        onSelect = portfolioViewModel::selectOperationAccount
-    )
+    ActiveAccountLine(screenState)
+    InstrumentPicker(portfolioViewModel, screenState)
     val chosenListing = screenState.listings.firstOrNull { it.id == screenState.selectedListingId }
     Text(
         chosenListing?.let { "${it.localSymbol} · ${it.mic} · ${it.tradingCurrency}" }
-            ?: "Selecciona un listing para registrar la operación"
+            ?: "Elige un instrumento y su listing (si aún no existe, añádelo abajo en «Instrumentos y mercados»)."
     )
     FieldRow {
         Field("Cantidad", form.quantity, { form.quantity = it }, Modifier.weight(1f))
@@ -152,35 +159,50 @@ private fun TradeFields(
 
 @Composable
 private fun CashFlowFields(
-    portfolioViewModel: PortfolioViewModel,
     screenState: PortfolioScreenState,
     form: OperationForm
 ) {
-    Text("Atribución del movimiento")
-    ChipRow {
-        FilterChip(
-            selected = form.cashFlowAttribution == "ACCOUNT",
-            onClick = { form.cashFlowAttribution = "ACCOUNT" },
-            label = { Text("Cuenta") }
-        )
-        FilterChip(
-            selected = form.cashFlowAttribution == "PORTFOLIO",
-            onClick = { form.cashFlowAttribution = "PORTFOLIO" },
-            label = { Text("Cartera") }
-        )
-    }
-    if (form.cashFlowAttribution == "ACCOUNT") {
-        AccountSelectionChips(
-            accounts = screenState.brokerAccounts,
-            selectedAccountId = screenState.operationAccountId,
-            onSelect = portfolioViewModel::selectOperationAccount
-        )
-    }
-    Field(
-        "Divisa del efectivo (ISO 4217)", form.cashFlowCurrency,
-        { form.cashFlowCurrency = it.uppercase().take(ISO_CURRENCY_LENGTH) }
-    )
+    if (form.cashFlowAttribution == "ACCOUNT") ActiveAccountLine(screenState)
     Field("Importe en ${form.cashFlowCurrency}", form.cashFlow, { form.cashFlow = it })
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    TextButton(onClick = { advanced = !advanced }) {
+        Text(if (advanced) "Ocultar opciones avanzadas" else "Opciones avanzadas (divisa, atribución)")
+    }
+    if (advanced) {
+        Field(
+            "Divisa del efectivo (ISO 4217)", form.cashFlowCurrency,
+            { form.cashFlowCurrency = it.uppercase().take(ISO_CURRENCY_LENGTH) }
+        )
+        Text("Atribución del movimiento")
+        ChipRow {
+            FilterChip(
+                selected = form.cashFlowAttribution == "ACCOUNT",
+                onClick = { form.cashFlowAttribution = "ACCOUNT" },
+                label = { Text("A la cuenta activa") }
+            )
+            FilterChip(
+                selected = form.cashFlowAttribution == "PORTFOLIO",
+                onClick = { form.cashFlowAttribution = "PORTFOLIO" },
+                label = { Text("A la cartera (sin cuenta)") }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveAccountLine(screenState: PortfolioScreenState) {
+    val active = screenState.brokerAccounts.firstOrNull { it.id == screenState.operationAccountId }
+    Text(ContextText.activeAccountLine(active), style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun ManageInstrumentsSection(portfolioViewModel: PortfolioViewModel, screenState: PortfolioScreenState) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    SectionTitle("Instrumentos y mercados")
+    TextButton(onClick = { open = !open }) {
+        Text(if (open) "Ocultar" else "Añadir o gestionar instrumentos, listings y clasificación")
+    }
+    if (open) InstrumentsSection(portfolioViewModel, screenState)
 }
 
 @Composable
