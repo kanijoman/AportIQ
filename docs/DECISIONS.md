@@ -36,6 +36,7 @@ Lo decidido y no re-debatible, con su razón, fecha y excepciones; [CLAUDE.md](.
 - **Ledger como fuente de verdad** con eventos compensatorios; BigDecimal en todo importe; el efectivo y las comisiones de los fills del paper broker se redondean HALF_EVEN a la unidad mínima ISO 4217 de su divisa (`CurrencyScale`); sin más redondeo implícito: ledger, valoraciones y backtest conservan precisión plena (decisión del 10/12/2026, #210).
 
 ## Datos
+- **MWR del informe sin umbral de ventana (14/12/2026, #327).** Se calcula con flujos de fecha exacta y FX de evento; no se declara «no anualizable» por duración (un umbral sería una decisión financiera sin base): el resumen indica «anualizada» y los días de la ventana. Sin flujos fiables, no hay MWR, nunca una aproximación.
 - **EOD por mercado como frecuencia inicial (05/12/2026).** Intradía solo si una estrategia validada lo exige y conserva ventaja tras costes y latencia. Evaluación: [2026-12-05_data-providers-universe-design.md](evaluaciones/2026-12-05_data-providers-universe-design.md).
 - **EODHD como proveedor de precios EOD y de cotizaciones retrasadas para paper (12/2026).** Integrado en `core/data` (barras EOD, bid/ask retrasado, calendario de bolsa). La PoC comparativa con Twelve Data sigue abierta (#5); hasta entonces no se contrata plan anual. Cotizaciones paper limitadas a XNAS/XNYS en USD.
 - **BCE como FX de referencia con Frankfurter como respaldo (12/2026).** Solo informativo/contable; nunca sustituye el cambio y coste efectivos del broker.

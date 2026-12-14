@@ -57,6 +57,8 @@ import com.aportiq.core.domain.PortfolioMarketValuationCalculator
 import com.aportiq.core.domain.PortfolioRiskReportBuilder
 import com.aportiq.core.domain.PortfolioRiskReport
 import com.aportiq.core.domain.PortfolioValuation
+import com.aportiq.core.domain.ExternalCashFlowsBase
+import com.aportiq.core.domain.LedgerException
 import com.aportiq.core.domain.PortfolioPeriodicReportInput
 import com.aportiq.core.domain.PortfolioPeriodicReportCalculator
 import com.aportiq.core.domain.PortfolioPeriodicReportCollectionCalculator
@@ -1357,8 +1359,23 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             valuations = valuations,
             ledgerEvents = events,
             benchmarkComparison = null,
-            riskReport = risk
+            riskReport = risk,
+            externalFlows = externalFlowsOrNull(events, portfolio.baseCurrency, complete.last())
         )
+    }
+
+    /** Fail closed (#327): a flow without its event-date FX leaves the MWR unavailable instead of approximated. */
+    private fun externalFlowsOrNull(
+        events: List<LedgerEvent>,
+        baseCurrency: String,
+        latest: com.aportiq.core.domain.CompletePortfolioValuationSnapshot
+    ) = try {
+        ExternalCashFlowsBase.of(
+            events, baseCurrency, latest.metadata.valuationAtEpochMillis,
+            latest.metadata.maxDataAgeMillis, latest.performance.fxDataUsed
+        )
+    } catch (_: LedgerException) {
+        null
     }
 
     private suspend fun calculateRiskReport(
@@ -1413,6 +1430,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             append("Patrimonio inicial/final: ${report.openingEquity.toPlainString()} / ${report.closingEquity.toPlainString()} ${report.baseCurrency}\n")
             append("Rentabilidad TWR: ${percent(report.twr)}\n")
             append(ReturnsCoverageText.line(report.returnsCoverage) + "\n")
+            append(MwrText.line(report.mwr, report.returnsCoverage.spanDays) + "\n")
             append("Flujos netos por divisa original: $flows\n")
             append("Comisiones por divisa original: $fees\n")
             append("Operaciones: $operations\n")
