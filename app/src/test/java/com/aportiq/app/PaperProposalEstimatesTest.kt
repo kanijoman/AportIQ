@@ -14,6 +14,8 @@ import com.aportiq.core.domain.BrokerTimeInForce
 import com.aportiq.core.domain.FxObservation
 import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.domain.PaperMarketQuote
+import com.aportiq.core.domain.PortfolioPerformanceSnapshot
+import com.aportiq.core.domain.PositionExposureValue
 import java.math.BigDecimal
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -59,11 +61,22 @@ class PaperProposalEstimatesTest {
             status, now
         )
 
-    private fun estimates() = PaperProposalEstimates(
-        FxObservationRepository(fxDb.fxObservationDao()), policy,
-        quoteFor = { instrument, listing -> quote.takeIf { instrument == "ABC" && listing == "listing-xnas" } },
-        nowEpochMillis = { now }
+    private val valuation = PortfolioPerformanceSnapshot(
+        baseCurrency = "EUR", valuationAtEpochMillis = now, fxSelectionPolicyVersion = "fx-1",
+        cashValueBase = BigDecimal("9000"), marketValueBase = BigDecimal("1000"),
+        totalEquityBase = BigDecimal("10000"), openCostBasisBase = BigDecimal("900"),
+        realizedPnlBase = BigDecimal.ZERO, unrealizedPnlBase = BigDecimal("100"), feesBase = BigDecimal.ZERO,
+        externalFlowsBase = BigDecimal("10000"), marketDataUsed = emptyList(), fxDataUsed = emptyList(),
+        positionExposuresBase = listOf(PositionExposureValue("ABC", "listing-xnas", "USD", BigDecimal("1000")))
     )
+
+    private fun estimates(valuationFor: PortfolioValuationSource = PortfolioValuationSource { _, _, _, _ -> valuation }) =
+        PaperProposalEstimates(
+            FxObservationRepository(fxDb.fxObservationDao()), policy,
+            quoteFor = { instrument, listing -> quote.takeIf { instrument == "ABC" && listing == "listing-xnas" } },
+            valuationFor = valuationFor,
+            nowEpochMillis = { now }
+        )
 
     private suspend fun saveRate(rate: String) = FxObservationRepository(fxDb.fxObservationDao()).save(
         listOf(FxObservation(
@@ -89,5 +102,28 @@ class PaperProposalEstimatesTest {
         assertNull(estimate.fxRateToBase)
         assertNull(estimate.notionalBase)
         assertEquals(0, BigDecimal("1000").compareTo(estimate.notional))
+    }
+
+    @Test fun exposureImpactUsesThePendingEstimateAndTheValuationOfTheProposalsPortfolio() = runBlocking {
+        saveRate("1.25")
+        val service = estimates()
+        val proposals = listOf(proposal("a"), proposal("b", status = "APPROVED"))
+        val impacts = service.impactsForPending("EUR", proposals, service.forPending("EUR", proposals))
+
+        assertEquals(setOf("a"), impacts.keys)
+        val impact = requireNotNull(impacts["a"])
+        assertEquals(0, BigDecimal("1000").compareTo(impact.instrumentBefore))
+        // 10 units at the 100 ask, 0.8 EUR per USD: +800.00.
+        assertEquals(0, BigDecimal("1800.00").compareTo(impact.instrumentAfter))
+    }
+
+    @Test fun withoutAValuationOrWithoutFxThereIsNoExposureImpact() = runBlocking {
+        saveRate("1.25")
+        val unvalued = estimates { _, _, _, _ -> null }
+        val proposals = listOf(proposal("a"))
+        assertEquals(emptyMap<String, Any>(), unvalued.impactsForPending("EUR", proposals, unvalued.forPending("EUR", proposals)))
+        val noFx = estimates()
+        val estimatesWithoutFx = noFx.forPending("GBP", proposals)
+        assertEquals(emptyMap<String, Any>(), noFx.impactsForPending("GBP", proposals, estimatesWithoutFx))
     }
 }

@@ -145,7 +145,9 @@ private fun PaperQueueSection(portfolioViewModel: PortfolioViewModel, screenStat
                 StatusChip(proposal.status, MaterialTheme.colorScheme.onSurface)
                 Text("Cuenta: ${proposal.brokerAccountId}")
                 Text("Creada: ${formatMillis(proposal.createdAtEpochMillis)}")
-                if (proposal.status == "PENDING") EstimateLines(screenState.paperEstimates[proposal.id])
+                if (proposal.status == "PENDING") {
+                    EstimateLines(screenState.paperEstimates[proposal.id], screenState.paperExposureImpacts[proposal.id])
+                }
                 DecisionStatusLine(screenState.paperDecisions[proposal.id])
                 if (proposal.status == "PENDING") {
                     PendingProposalActions(portfolioViewModel, screenState, proposal)
