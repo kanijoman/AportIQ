@@ -1390,6 +1390,7 @@ class PortfolioViewModel(application: Application) : AndroidViewModel(applicatio
             append("Periodo UTC: ${Instant.ofEpochMilli(report.periodStartEpochMillis)} – ${Instant.ofEpochMilli(report.periodEndEpochMillis)}\n")
             append("Patrimonio inicial/final: ${report.openingEquity.toPlainString()} / ${report.closingEquity.toPlainString()} ${report.baseCurrency}\n")
             append("Rentabilidad TWR: ${percent(report.twr)}\n")
+            append(ReturnsCoverageText.line(report.returnsCoverage) + "\n")
             append("Flujos netos por divisa original: $flows\n")
             append("Comisiones por divisa original: $fees\n")
             append("Operaciones: $operations\n")

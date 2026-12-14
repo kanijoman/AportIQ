@@ -46,6 +46,8 @@ data class PortfolioPeriodicReport(
     val operationCounts: Map<LedgerType, Int>,
     val operations: List<PortfolioReportOperation>,
     val twr: BigDecimal,
+    /** The valuations [twr] was linked from. */
+    val returnsCoverage: ReturnsCoverage,
     val benchmarkComparison: BenchmarkComparisonResult?,
     val riskReport: PortfolioRiskReport?
 )
@@ -154,6 +156,7 @@ object PortfolioPeriodicReportCalculator {
                     )
                 },
             twr = twr,
+            returnsCoverage = ReturnsCoverage.of(input.valuations),
             benchmarkComparison = input.benchmarkComparison,
             riskReport = input.riskReport
         )
