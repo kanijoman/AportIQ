@@ -1,5 +1,7 @@
 package com.aportiq.core.domain
 
+import java.math.BigDecimal
+import java.math.MathContext
 import java.security.MessageDigest
 
 /**
@@ -16,7 +18,9 @@ data class PreTradeDecisionRecord(
     val profileId: String?,
     val profileVersion: Int?,
     val policyVersion: String,
-    val evaluatedAtEpochMillis: Long
+    val evaluatedAtEpochMillis: Long,
+    /** The quote and costs the decision rested on (#246); null when no evaluation took place or it predates #246. */
+    val basis: DecisionBasis? = null
 ) {
     init {
         require(proposalId.isNotBlank() && proposalPayloadDigest.isNotBlank() && policyVersion.isNotBlank()) {
@@ -41,8 +45,38 @@ data class PreTradeDecisionRecord(
             nowEpochMillis >= evaluatedAtEpochMillis &&
             !isExpired(nowEpochMillis)
 
+    /**
+     * Whether the market an order would meet is still the one this decision judged: null when it is, else why not.
+     * Fails closed: a decision without basis (or no current market) never lets an order through.
+     */
+    fun marketDenial(market: ApprovalMarket?): MarketDenial? {
+        val judged = basis ?: return MarketDenial.NO_BASIS
+        return when {
+            market == null -> MarketDenial.NO_CURRENT_MARKET
+            !sameCosts(judged.costs, market.costs) -> MarketDenial.COSTS_CHANGED
+            deviationBps(judged.midPrice, market.midPrice) > judged.maxPriceDeviationBps -> MarketDenial.PRICE_MOVED
+            else -> null
+        }
+    }
+
+    private fun deviationBps(judged: BigDecimal, current: BigDecimal): BigDecimal =
+        current.subtract(judged).abs().multiply(BASIS_POINTS).divide(judged, MathContext.DECIMAL128)
+
+    private fun sameCosts(a: PaperExecutionPolicy, b: PaperExecutionPolicy) =
+        a.maxQuoteAgeMillis == b.maxQuoteAgeMillis &&
+            a.slippageBps.compareTo(b.slippageBps) == 0 &&
+            a.fixedFee.compareTo(b.fixedFee) == 0 &&
+            a.proportionalFeeRate.compareTo(b.proportionalFeeRate) == 0
+
     companion object {
-        fun of(decision: PreTradeDecision, origin: ProposalOrigin, payloadDigest: String) = PreTradeDecisionRecord(
+        private val BASIS_POINTS = BigDecimal("10000")
+
+        fun of(
+            decision: PreTradeDecision,
+            origin: ProposalOrigin,
+            payloadDigest: String,
+            basis: DecisionBasis? = null
+        ) = PreTradeDecisionRecord(
             proposalId = decision.proposalId,
             proposalPayloadDigest = payloadDigest,
             origin = origin,
@@ -51,7 +85,8 @@ data class PreTradeDecisionRecord(
             profileId = decision.riskSnapshot.profile.profileId,
             profileVersion = decision.riskSnapshot.profile.version,
             policyVersion = AportIqRiskPolicy.VERSION,
-            evaluatedAtEpochMillis = decision.evaluatedAtEpochMillis
+            evaluatedAtEpochMillis = decision.evaluatedAtEpochMillis,
+            basis = basis
         )
 
         fun rejectedWithoutEvaluation(

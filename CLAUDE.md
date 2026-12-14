@@ -3,7 +3,7 @@ Doc solo para Claude: terso, sin duplicar el código. Humanos: [README.md](READM
 
 ## Identidad
 Herramienta privada de análisis y gestión asistida de inversiones (acciones y exposición a metales). **Monousuario por instancia**: un propietario, varias carteras y cuentas de broker; sin usuarios, invitaciones ni roles. App Android local-first.
-**Stack:** Kotlin 2.5.0 · AGP 8.13.2 · Gradle 8.14.3 · KSP 2.3.15 · Jetpack Compose (BOM 2025.10.01) · Room 2.8.5 · WorkManager 2.12 · JUnit4 + Robolectric 4.18 · SDK 36 (min 26) · bytecode JDK 17, Gradle/tests con **JDK 21** (Robolectric + SDK 36 lo exige).
+**Stack:** Kotlin 2.5.0 · AGP 8.13.2 · Gradle 8.14.9 · KSP 2.3.15 · Jetpack Compose (BOM 2025.10.01) · Room 2.8.5 · WorkManager 2.12 · JUnit4 + Robolectric 4.18 · SDK 36 (min 26) · bytecode JDK 17, Gradle/tests con **JDK 21** (Robolectric + SDK 36 lo exige).
 Módulos: `:core:domain` (Kotlin puro, sin Android) ← `:core:data` (Room, proveedores, workers) ← `:app` (Compose, ViewModel). DI manual.
 **Estado (09/12/2026):** ledger multicartera, FX, valoración EOD, riesgo, paper trading supervisado, backtesting walk-forward e informes implementados; **ninguna estrategia validada**, sin broker real. Fase actual: toma de control (épicas en GitHub, ver Backlog).
 

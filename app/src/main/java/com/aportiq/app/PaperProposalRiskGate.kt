@@ -4,6 +4,7 @@ import com.aportiq.core.data.KillSwitchRepository
 import com.aportiq.core.data.PaperOrderProposalEntity
 import com.aportiq.core.data.PreTradeDecisionRepository
 import com.aportiq.core.data.RiskProfileRepository
+import com.aportiq.core.domain.DecisionBasis
 import com.aportiq.core.domain.PaperMarketQuote
 import com.aportiq.core.domain.PreTradeDecisionRecord
 import com.aportiq.core.domain.PreTradeDecisionStatus
@@ -91,7 +92,13 @@ class PaperProposalRiskGate(
                 instrumentClassification = reading.classification
             )
         )
-        return PreTradeDecisionRecord.of(decision, ProposalOrigin.MANUAL, digest)
+        val inputs = reading.stateInputs
+        val basis = DecisionBasis(
+            bidPrice = inputs.quote.bid, askPrice = inputs.quote.ask,
+            quoteObservedAtEpochMillis = inputs.quote.observedAtEpochMillis, quoteSourceId = inputs.quote.sourceId,
+            maxPriceDeviationBps = snapshot.profile.maxPriceDeviationBps, costs = inputs.costs
+        )
+        return PreTradeDecisionRecord.of(decision, ProposalOrigin.MANUAL, digest, basis)
     }
 
     private fun decodedRequest(proposal: PaperOrderProposalEntity) = try {

@@ -10,10 +10,13 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.aportiq.core.domain.DecisionBasis
+import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.domain.PreTradeDecisionRecord
 import com.aportiq.core.domain.PreTradeDecisionStatus
 import com.aportiq.core.domain.PreTradeRejectionReason
 import com.aportiq.core.domain.ProposalOrigin
+import java.math.BigDecimal
 
 /** One stored pre-trade decision (#294), append-only; the sequence orders decisions with equal timestamps. */
 @Entity(
@@ -37,7 +40,17 @@ data class PreTradeDecisionEntity(
     val profileId: String?,
     val profileVersion: Int?,
     val policyVersion: String,
-    val evaluatedAtEpochMillis: Long
+    val evaluatedAtEpochMillis: Long,
+    /** The quote and costs the decision rested on (#246); all null for a decision without basis. */
+    val basisBidPrice: String? = null,
+    val basisAskPrice: String? = null,
+    val basisQuoteObservedAtEpochMillis: Long? = null,
+    val basisQuoteSource: String? = null,
+    val basisMaxDeviationBps: String? = null,
+    val basisCostsMaxQuoteAgeMillis: Long? = null,
+    val basisCostsSlippageBps: String? = null,
+    val basisCostsFixedFee: String? = null,
+    val basisCostsFeeRate: String? = null
 ) {
     fun toDomain() = PreTradeDecisionRecord(
         proposalId = proposalId,
@@ -48,8 +61,26 @@ data class PreTradeDecisionEntity(
         profileId = profileId,
         profileVersion = profileVersion,
         policyVersion = policyVersion,
-        evaluatedAtEpochMillis = evaluatedAtEpochMillis
+        evaluatedAtEpochMillis = evaluatedAtEpochMillis,
+        basis = basisOrNull()
     )
+
+    private fun basisOrNull(): DecisionBasis? {
+        if (basisBidPrice == null) return null
+        return DecisionBasis(
+            bidPrice = BigDecimal(basisBidPrice),
+            askPrice = BigDecimal(requireNotNull(basisAskPrice)),
+            quoteObservedAtEpochMillis = requireNotNull(basisQuoteObservedAtEpochMillis),
+            quoteSourceId = requireNotNull(basisQuoteSource),
+            maxPriceDeviationBps = BigDecimal(requireNotNull(basisMaxDeviationBps)),
+            costs = PaperExecutionPolicy(
+                maxQuoteAgeMillis = requireNotNull(basisCostsMaxQuoteAgeMillis),
+                slippageBps = BigDecimal(requireNotNull(basisCostsSlippageBps)),
+                fixedFee = BigDecimal(requireNotNull(basisCostsFixedFee)),
+                proportionalFeeRate = BigDecimal(requireNotNull(basisCostsFeeRate))
+            )
+        )
+    }
 
     companion object {
         fun fromDomain(record: PreTradeDecisionRecord) = PreTradeDecisionEntity(
@@ -61,7 +92,16 @@ data class PreTradeDecisionEntity(
             profileId = record.profileId,
             profileVersion = record.profileVersion,
             policyVersion = record.policyVersion,
-            evaluatedAtEpochMillis = record.evaluatedAtEpochMillis
+            evaluatedAtEpochMillis = record.evaluatedAtEpochMillis,
+            basisBidPrice = record.basis?.bidPrice?.toPlainString(),
+            basisAskPrice = record.basis?.askPrice?.toPlainString(),
+            basisQuoteObservedAtEpochMillis = record.basis?.quoteObservedAtEpochMillis,
+            basisQuoteSource = record.basis?.quoteSourceId,
+            basisMaxDeviationBps = record.basis?.maxPriceDeviationBps?.toPlainString(),
+            basisCostsMaxQuoteAgeMillis = record.basis?.costs?.maxQuoteAgeMillis,
+            basisCostsSlippageBps = record.basis?.costs?.slippageBps?.toPlainString(),
+            basisCostsFixedFee = record.basis?.costs?.fixedFee?.toPlainString(),
+            basisCostsFeeRate = record.basis?.costs?.proportionalFeeRate?.toPlainString()
         )
     }
 }
@@ -93,6 +133,17 @@ val MIGRATION_12_13 = object : Migration(12, 13) {
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS index_pre_trade_decisions_proposalId ON pre_trade_decisions(proposalId)")
+    }
+}
+
+/** #246: the quote and cost policy a decision rested on; earlier decisions keep none and cannot send orders. */
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        listOf(
+            "basisBidPrice TEXT", "basisAskPrice TEXT", "basisQuoteObservedAtEpochMillis INTEGER",
+            "basisQuoteSource TEXT", "basisMaxDeviationBps TEXT", "basisCostsMaxQuoteAgeMillis INTEGER",
+            "basisCostsSlippageBps TEXT", "basisCostsFixedFee TEXT", "basisCostsFeeRate TEXT"
+        ).forEach { db.execSQL("ALTER TABLE pre_trade_decisions ADD COLUMN $it") }
     }
 }
 
