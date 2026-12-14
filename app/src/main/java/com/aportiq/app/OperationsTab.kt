@@ -12,6 +12,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -29,6 +30,7 @@ fun OperationsTab(
         NoPortfolioSelected()
         return
     }
+    DataCard("Efectivo y posiciones") { SummaryBlock(screenState.ledgerSummary) }
     RegisterOperationSection(portfolioViewModel, screenState, commandState)
     TransferCorrectionsSection(portfolioViewModel, screenState)
     HorizontalDivider()
@@ -74,9 +76,17 @@ private fun RegisterOperationSection(
         onClick = { portfolioViewModel.recordOperation(operationRequest(selected, screenState, form)) },
         enabled = missing == null
     ) { Text(form.kind.submit) }
+    commandState.message?.let { StatusMessage(it) }
+    ClearAmountsWhenRecorded(commandState.ledgerRevision, form)
+}
 
-    LaunchedEffect(commandState.ledgerRevision) {
-        if (commandState.message == "Operación registrada" || commandState.message == "Transferencia registrada") {
+/** The ledger revision only grows when an operation was recorded, whatever the message says. */
+@Composable
+private fun ClearAmountsWhenRecorded(ledgerRevision: Int, form: OperationForm) {
+    var seenRevision by rememberSaveable { mutableIntStateOf(ledgerRevision) }
+    LaunchedEffect(ledgerRevision) {
+        if (ledgerRevision != seenRevision) {
+            seenRevision = ledgerRevision
             form.clearAmounts()
         }
     }
