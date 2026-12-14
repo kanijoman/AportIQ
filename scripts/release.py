@@ -129,20 +129,43 @@ def app_pull_requests(run_git: Callable[..., str], since: Optional[str], until: 
     return titles
 
 
-def changelog_entries(run_git: Callable[..., str], since: Optional[str], until: str = "HEAD") -> List[Tuple[str, str]]:
-    """``(category, text)`` of the CHANGELOG lines added in ``since..until`` (the whole file for the first release).
-    Each pull request that changes what the user sees adds one line, so the notes are written when the change is."""
-    if since:
-        text = run_git("diff", "--unified=0", f"{since}..{until}", "--", CHANGELOG)
-        lines = [line for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
-    else:
-        lines = run_git("show", f"{until}:{CHANGELOG}").splitlines()
-    entries: List[Tuple[str, str]] = []
-    for line in lines:
+def _changelog_at(run_git: Callable[..., str], ref: str) -> List[Tuple[str, str, str]]:
+    """``(section, category, text)`` of every entry of CHANGELOG.md at ``ref``; ``section`` is the ``## `` heading."""
+    entries: List[Tuple[str, str, str]] = []
+    section = ""
+    for line in run_git("show", f"{ref}:{CHANGELOG}").splitlines():
+        if line.startswith("## "):
+            section = line[3:].strip()
+            continue
         found = _ENTRY.match(line.strip())
         if found:
-            entries.append((found.group(1).strip(), found.group(2).strip()))
+            entries.append((section, found.group(1).strip(), found.group(2).strip()))
     return entries
+
+
+def _section_version(section: str) -> Optional[Version]:
+    found = _VERSION.match(section)
+    return (int(found.group(1)), int(found.group(2)), int(found.group(3))) if found else None
+
+
+def changelog_entries(run_git: Callable[..., str], since: Optional[str], until: str = "HEAD") -> List[Tuple[str, str]]:
+    """``(category, text)`` of what is new in CHANGELOG.md since the tag ``since`` (everything for the first release).
+    Each pull request that changes what the user sees adds one line, so the notes are written when the change is.
+    New means: in «Sin publicar» or in a version section newer than ``since``, and not already there at ``since``."""
+    entries = _changelog_at(run_git, until)
+    if not since:
+        return [(c, t) for _, c, t in entries]
+    last = _tag_version(since)
+    try:
+        before = {(c, t) for _, c, t in _changelog_at(run_git, since)}
+    except subprocess.CalledProcessError:  # the file did not exist yet at that tag
+        before = set()
+    fresh = []
+    for section, category, text in entries:
+        version = _section_version(section)
+        if (version is None or (last is not None and version > last)) and (category, text) not in before:
+            fresh.append((category, text))
+    return fresh
 
 
 def render_release_notes(entries: Sequence[Tuple[str, str]]) -> str:

@@ -1,6 +1,6 @@
 # Novedades de AportIQ
 
-Una línea por cada cambio que el usuario nota, en español llano y sin números de issue ni jerga de código. La escribe el PR que hace el cambio, al final de «Sin publicar», con el formato `- [Novedad] …`, `- [Mejora] …` o `- [Corrección] …`. La release toma las líneas añadidas desde la versión anterior y las agrupa (`scripts/release.py changelog`). Un cambio interno (tests, docs, CI, refactor) no lleva línea. Tras publicar, el título «Sin publicar» se renombra a la versión.
+Una línea por cada cambio que el usuario nota, en español llano y sin números de issue ni jerga de código. La escribe el PR que hace el cambio, al final de «Sin publicar», con el formato `- [Novedad] …`, `- [Mejora] …` o `- [Corrección] …`. La release toma las líneas nuevas desde la versión anterior y las agrupa (`scripts/release.py changelog`). Un cambio interno (tests, docs, CI, refactor) no lleva línea. Tras publicar, el título «Sin publicar» se renombra a la versión.
 
 ## 0.2.0
 
