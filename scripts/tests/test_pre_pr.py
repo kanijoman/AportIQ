@@ -25,6 +25,14 @@ class ChangelogEntryTest(unittest.TestCase):
         self.assertTrue(pre_pr.changelog_result(["docs/UI.md", "core/data/src/test/kotlin/ATest.kt", "scripts/x.py"]).ok)
 
 
+class ChangelogLengthTest(unittest.TestCase):
+    def test_an_overlong_entry_is_a_warning_and_short_ones_pass(self):
+        long = pre_pr.changelog_length_result("- [Mejora] " + "x" * 120)
+        self.assertFalse(long.ok)
+        self.assertFalse(long.blocking)
+        self.assertTrue(pre_pr.changelog_length_result("- [Mejora] corto").ok)
+
+
 class HookTargetTest(unittest.TestCase):
     def test_pr_create_is_targeted(self):
         self.assertTrue(pre_pr.targets_pr_create(payload("gh pr create --base main --title x")))
@@ -77,8 +85,8 @@ class VerdictTest(unittest.TestCase):
 
 class ChecksTest(unittest.TestCase):
     def test_gradle_checks_are_skipped_on_request(self):
-        self.assertEqual(6, len(pre_pr.checks(Path("."), "origin/main", gradle=False)))
-        self.assertEqual(8, len(pre_pr.checks(Path("."), "origin/main", gradle=True)))
+        self.assertEqual(7, len(pre_pr.checks(Path("."), "origin/main", gradle=False)))
+        self.assertEqual(9, len(pre_pr.checks(Path("."), "origin/main", gradle=True)))
 
     def test_wrapper_matches_the_platform(self):
         self.assertTrue(pre_pr.gradle_command(Path("repo"))[0].endswith(("gradlew", "gradlew.bat")))

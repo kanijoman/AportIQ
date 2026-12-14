@@ -114,6 +114,13 @@ def changelog_result(changed_files: Sequence[str]) -> Result:
                   "el PR toca la app sin entrada en CHANGELOG.md: añade una línea para el usuario (o ignora el aviso si no se nota)")
 
 
+def changelog_length_result(text: str) -> Result:
+    """Each CHANGELOG entry is short enough for the release notes to fit Play Console's 500 characters (#338)."""
+    long = release.long_entries(text)
+    return Result("entradas cortas en CHANGELOG.md", False, not long,
+                  f"{len(long)} entrada(s) pasan de {release.MAX_ENTRY_LENGTH} caracteres: acórtalas")
+
+
 def _changelog(repo: Path, base: str) -> Result:
     files = _run(repo, "git", "diff", "--name-only", f"{base}...HEAD").stdout.splitlines()
     return changelog_result(files)
@@ -138,6 +145,7 @@ def checks(repo: Path, base: str, gradle: bool) -> List[Callable[[], Result]]:
         lambda: _command_check(repo, "docs coherentes", True, sys.executable, "scripts/docs_consistency.py"),
         lambda: _clean_tree(repo),
         lambda: _changelog(repo, base),
+        lambda: changelog_length_result((repo / release.CHANGELOG).read_text(encoding="utf-8")),
     ]
     if gradle:
         selected.insert(3, lambda: _command_check(repo, "detekt", True, *gradle_command(repo), "-q", "detekt"))

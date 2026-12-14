@@ -203,6 +203,51 @@ class ChangelogTest(unittest.TestCase):
         self.assertEqual("", rl.render_release_notes([]))
 
 
+class NotesLimitTest(unittest.TestCase):
+    """#338: the notes of a release fit what Play Console takes (500 characters), without cutting a bullet."""
+
+    def entries(self, count, size=60):
+        return [("Mejora", f"Cambio {i} " + "x" * size) for i in range(count)]
+
+    def test_notes_within_the_limit_are_untouched(self):
+        notes = rl.render_release_notes([("Novedad", "A."), ("Corrección", "B.")])
+        self.assertEqual("## Novedades\n- A.\n\n## Correcciones\n- B.\n", notes)
+        self.assertLessEqual(len(notes), rl.PLAY_NOTES_LIMIT)
+
+    def test_notes_over_the_limit_keep_whole_bullets_and_count_the_rest(self):
+        entries = self.entries(12)
+        notes = rl.render_release_notes(entries)
+        self.assertLessEqual(len(notes), rl.PLAY_NOTES_LIMIT)
+        kept = notes.count("\n- ")
+        self.assertTrue(0 < kept < 12)
+        self.assertTrue(notes.rstrip().endswith(f"… y {12 - kept} cambios más"))
+        self.assertTrue(all(line.endswith("x" * 60) for line in notes.splitlines() if line.startswith("- ")))
+
+    def test_the_most_important_categories_are_kept_first(self):
+        entries = [("Corrección", "c" * 200), ("Mejora", "m" * 200), ("Novedad", "n" * 200)]
+        notes = rl.render_release_notes(entries)
+        self.assertIn("n" * 200, notes)
+        self.assertNotIn("c" * 200, notes)
+
+    def test_the_full_text_stays_in_the_folded_section(self):
+        entries = self.entries(12)
+        body = rl.release_body(rl.render_release_notes(entries), "## What's Changed\n* x\n",
+                               rl.render_release_notes(entries, limit=None))
+        self.assertIn("<details><summary>Todos los cambios</summary>", body)
+        visible, folded = body.split("<details>", 1)
+        self.assertEqual(12, folded.count("Cambio "))  # every entry is in the folded section
+        self.assertLess(visible.count("Cambio "), 12)
+        self.assertLessEqual(len(visible.strip()), rl.PLAY_NOTES_LIMIT)
+
+    def test_an_entry_longer_than_the_agreed_size_is_reported(self):
+        text = "## Sin publicar\n- [Mejora] corto\n- [Mejora] " + "y" * 100 + "\n"
+        self.assertEqual(["y" * 100], rl.long_entries(text))
+
+    def test_the_changelog_of_the_repository_keeps_every_entry_short(self):
+        text = (Path(__file__).resolve().parents[2] / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertEqual([], rl.long_entries(text))
+
+
 class MainTest(unittest.TestCase):
     def run_main(self, argv, tags, diff):
         def git(*args):
