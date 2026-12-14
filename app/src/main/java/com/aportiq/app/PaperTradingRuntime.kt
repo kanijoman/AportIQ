@@ -8,6 +8,7 @@ import com.aportiq.core.domain.AccountAttribution
 import com.aportiq.core.domain.LedgerEvent
 import com.aportiq.core.domain.LedgerProjector
 import com.aportiq.core.domain.LedgerType
+import com.aportiq.core.domain.ApprovalMarket
 import com.aportiq.core.domain.PaperBroker
 import com.aportiq.core.domain.PaperBrokerAccountConfig
 import com.aportiq.core.domain.PaperExecutionPolicy
@@ -157,7 +158,10 @@ class PaperTradingRuntime(
                 repository = paperTradingRepository,
                 persistence = persistence,
                 nowEpochMillis = nowEpochMillis,
-                listingIdForInstrument = marketDataSource::listingIdFor
+                listingIdForInstrument = marketDataSource::listingIdFor,
+                currentMarket = { instrumentId ->
+                    marketDataSource.quoteFor(instrumentId)?.let { ApprovalMarket(it.bidPrice, it.askPrice, policy) }
+                }
             )
             if (restored != null) session.recoverLedgerFromRestoredState()
 

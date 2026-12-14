@@ -2,6 +2,7 @@ package com.aportiq.core.data
 
 import com.aportiq.core.domain.BrokerExecution
 import com.aportiq.core.domain.BrokerPort
+import com.aportiq.core.domain.ApprovalMarket
 import com.aportiq.core.domain.BrokerOrderRequest
 import com.aportiq.core.domain.BrokerOrderSubmission
 import com.aportiq.core.domain.BrokerOrder
@@ -115,11 +116,21 @@ class PaperTradingRepository(
         }
     }
 
-    private suspend fun requireAuthorizingDecision(proposal: PaperOrderProposalEntity, nowEpochMillis: Long) {
+    private suspend fun requireAuthorizingDecision(
+        proposal: PaperOrderProposalEntity,
+        nowEpochMillis: Long,
+        market: ApprovalMarket? = null,
+        checkMarket: Boolean = false
+    ) {
         val digest = PreTradeDecisionRecord.payloadDigest(proposal.requestPayload)
         val latest = decisions.latestFor(proposal.id)?.toDomain()
         require(latest?.authorizes(proposal.id, digest, nowEpochMillis) == true) {
             "The latest pre-trade decision does not approve this exact proposal payload"
+        }
+        if (checkMarket) {
+            // #246: the approval also covers the quote and costs it was judged with.
+            val denial = requireNotNull(latest).marketDenial(market)
+            require(denial == null) { "The market changed since the pre-trade decision: $denial" }
         }
     }
 
@@ -216,7 +227,8 @@ class PaperTradingRepository(
         broker: BrokerPort,
         request: BrokerOrderRequest,
         encodeRequest: (BrokerOrderRequest) -> String,
-        nowEpochMillis: Long
+        nowEpochMillis: Long,
+        market: ApprovalMarket?
     ): BrokerOrderSubmission {
         val proposal = dao.getPaperProposal(proposalId)
             ?: throw IllegalArgumentException("Unknown proposal")
@@ -240,7 +252,7 @@ class PaperTradingRepository(
         } else {
             // A new order needs a decision that still authorizes it: a retry after it expired, or an approval from
             // before #294, is evaluated again first.
-            requireAuthorizingDecision(proposal, nowEpochMillis)
+            requireAuthorizingDecision(proposal, nowEpochMillis, market, checkMarket = true)
             broker.submitOrder(request)
         }
         when (submission) {
@@ -282,14 +294,16 @@ class PaperTradingRepository(
         request: BrokerOrderRequest,
         encodeRequest: (BrokerOrderRequest) -> String,
         encodeOrder: (BrokerOrder) -> String,
-        nowEpochMillis: Long
+        nowEpochMillis: Long,
+        market: ApprovalMarket?
     ): BrokerOrderSubmission {
         val submission = submitApprovedProposalToBroker(
             proposalId = proposalId,
             broker = broker,
             request = request,
             encodeRequest = encodeRequest,
-            nowEpochMillis = nowEpochMillis
+            nowEpochMillis = nowEpochMillis,
+            market = market
         )
         if (submission is BrokerOrderSubmission.Accepted) {
             persistApprovedOrder(proposalId, submission.order, encodeOrder(submission.order), nowEpochMillis)

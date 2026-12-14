@@ -1,6 +1,7 @@
 package com.aportiq.app
 
 import com.aportiq.core.data.PaperTradingRepository
+import com.aportiq.core.domain.ApprovalMarket
 import com.aportiq.core.domain.BrokerOrderRequest
 import com.aportiq.core.domain.BrokerOrderSubmission
 import com.aportiq.core.domain.BrokerCancellationResult
@@ -17,7 +18,9 @@ class PaperTradingSession(
     private val repository: PaperTradingRepository,
     private val persistence: PaperBrokerPersistence,
     private val nowEpochMillis: () -> Long,
-    private val listingIdForInstrument: (String) -> String?
+    private val listingIdForInstrument: (String) -> String?,
+    /** The book and costs an order would meet now; an approval only holds while they match what it was judged on. */
+    private val currentMarket: (instrumentId: String) -> ApprovalMarket?
 ) {
     suspend fun submitApprovedProposal(
         proposalId: String,
@@ -33,7 +36,8 @@ class PaperTradingSession(
             broker = broker,
             request = request,
             encodeRequest = PaperBrokerStateCodec::encodeRequestPayload,
-            nowEpochMillis = nowEpochMillis()
+            nowEpochMillis = nowEpochMillis(),
+            market = currentMarket(request.instrumentId)
         )
         if (submission is BrokerOrderSubmission.Accepted) {
             // Snapshot first. If the process stops before Room order/ledger

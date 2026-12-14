@@ -21,6 +21,11 @@ fun DecisionStatusLine(decision: PreTradeDecisionRecord?) {
     } else {
         StaleDataNotice(text)
     }
+    if (decision != null) {
+        PreTradeDecisionText.basisLine(decision, ZoneId.systemDefault())?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 /** Expected cost of a pending proposal; without a quote or limit price the user is told how to get one. */

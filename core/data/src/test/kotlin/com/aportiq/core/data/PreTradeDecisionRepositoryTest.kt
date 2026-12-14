@@ -5,9 +5,13 @@ import android.database.sqlite.SQLiteConstraintException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.aportiq.core.domain.AportIqRiskPolicy
+import com.aportiq.core.domain.DecisionBasis
+import com.aportiq.core.domain.PaperExecutionPolicy
+import com.aportiq.core.domain.PreTradeDecisionStatus
 import com.aportiq.core.domain.PreTradeDecisionRecord
 import com.aportiq.core.domain.PreTradeRejectionReason
 import com.aportiq.core.domain.ProposalOrigin
+import java.math.BigDecimal
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -64,5 +68,26 @@ class PreTradeDecisionRepositoryTest {
         assertThrows(SQLiteConstraintException::class.java) {
             runBlocking { decisions.record(rejected(PreTradeRejectionReason.KILL_SWITCH_ACTIVE, 10L, "missing")) }
         }
+    }
+
+    private val basis = DecisionBasis(
+        bidPrice = BigDecimal("99.90"), askPrice = BigDecimal("100.10"), quoteObservedAtEpochMillis = 7L,
+        quoteSourceId = "EODHD", maxPriceDeviationBps = BigDecimal("25"),
+        costs = PaperExecutionPolicy(60_000L, BigDecimal("10"), BigDecimal("1.50"), BigDecimal("0.001"))
+    )
+
+    /** #246: the quote and costs a decision rested on come back exactly, scale included. */
+    @Test fun theQuoteBasisOfADecisionIsStoredAndReadBackExactly() = runBlocking<Unit> {
+        val record = PreTradeDecisionRecord(
+            "proposal-1", PreTradeDecisionRecord.payloadDigest("request-v1"), ProposalOrigin.MANUAL,
+            PreTradeDecisionStatus.APPROVED, emptyList(), "profile", 1, AportIqRiskPolicy.VERSION, 10L, basis
+        )
+        decisions.record(record)
+        decisions.record(rejected(PreTradeRejectionReason.KILL_SWITCH_ACTIVE, at = 11L, proposalId = "proposal-1"))
+
+        val history = decisions.historyFor("proposal-1")
+        assertEquals(record, history[0])
+        assertEquals("1.50", history[0].basis?.costs?.fixedFee?.toPlainString())
+        assertNull(history[1].basis)
     }
 }

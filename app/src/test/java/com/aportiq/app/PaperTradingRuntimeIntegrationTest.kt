@@ -17,6 +17,7 @@ import com.aportiq.core.domain.BrokerOrderSide
 import com.aportiq.core.domain.BrokerOrderSubmission
 import com.aportiq.core.domain.BrokerOrderType
 import com.aportiq.core.domain.BrokerTimeInForce
+import com.aportiq.core.domain.DecisionBasis
 import com.aportiq.core.domain.PaperBroker
 import com.aportiq.core.domain.PaperExecutionPolicy
 import com.aportiq.core.domain.PaperMarketQuote
@@ -130,9 +131,16 @@ class PaperTradingRuntimeIntegrationTest {
         nowEpochMillis = clock
     )
 
+    /** What the gate recorded: the quote of [quote()] with a 25 bps price guard and the runtime's cost policy. */
+    private fun decisionBasis() = DecisionBasis(
+        bidPrice = BigDecimal("9.99"), askPrice = BigDecimal("10.00"), quoteObservedAtEpochMillis = 1_000L,
+        quoteSourceId = "EODHD", maxPriceDeviationBps = BigDecimal("25"), costs = policy
+    )
+
     private suspend fun approvedMarketProposal(
         clientOrderId: String = "client-order-1",
-        limitPrice: BigDecimal? = null
+        limitPrice: BigDecimal? = null,
+        basis: DecisionBasis? = decisionBasis()
     ): Pair<String, BrokerOrderRequest> {
         val request = BrokerOrderRequest(
             clientOrderId = clientOrderId,
@@ -161,7 +169,7 @@ class PaperTradingRuntimeIntegrationTest {
                 proposalPayloadDigest = PreTradeDecisionRecord.payloadDigest(proposal.requestPayload),
                 origin = ProposalOrigin.MANUAL, status = PreTradeDecisionStatus.APPROVED, reasons = emptyList(),
                 profileId = "portfolio-$portfolioId", profileVersion = 1, policyVersion = "test",
-                evaluatedAtEpochMillis = now
+                evaluatedAtEpochMillis = now, basis = basis
             )
         )
         paperRepository.approveProposal(
@@ -171,6 +179,59 @@ class PaperTradingRuntimeIntegrationTest {
             note = "integration test approval"
         )
         return proposal.id to request
+    }
+
+    private fun moveQuote(bid: String, ask: String) = marketData.update(
+        listingId, quote().copy(bidPrice = BigDecimal(bid), askPrice = BigDecimal(ask))
+    )
+
+    private fun assertRefused(
+        reason: String,
+        proposalId: String,
+        request: BrokerOrderRequest,
+        runtime: PaperTradingRuntime = runtime()
+    ) = runBlocking {
+        val session = runtime.sessionFor(portfolioId, accountId, "USD")
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { session.submitApprovedProposal(proposalId, listingId, request) }
+        }
+        assertTrue(failure.message, failure.message!!.contains(reason))
+        assertTrue(paperRepository.ordersForPortfolio(portfolioId).isEmpty())
+    }
+
+    /** #246: an approval lapses when the quote moves past the profile's price guard before the order is sent. */
+    @Test
+    fun anApprovedProposalWhoseQuoteMovedBeyondTheGuardIsNotSubmitted() = runBlocking {
+        val (proposalId, request) = approvedMarketProposal()
+        moveQuote("10.02", "10.03") // mid 10.025 against 9.995: +30 bps, over the 25 bps guard.
+        assertRefused("PRICE_MOVED", proposalId, request)
+    }
+
+    @Test
+    fun aSmallQuoteMoveWithinTheGuardStillSubmits() = runBlocking {
+        val (proposalId, request) = approvedMarketProposal()
+        moveQuote("10.00", "10.01") // mid 10.005 against 9.995: +10 bps.
+        val result = runtime().sessionFor(portfolioId, accountId, "USD")
+            .submitApprovedProposal(proposalId, listingId, request)
+        assertTrue(result is BrokerOrderSubmission.Accepted)
+    }
+
+    @Test
+    fun anApprovalIsNotSubmittedWhenTheExecutionCostsChanged() = runBlocking {
+        val (proposalId, request) = approvedMarketProposal()
+        val costlier = PaperTradingRuntime(
+            portfolioRepository = portfolioRepository, paperTradingRepository = paperRepository,
+            persistence = persistence, marketDataSource = marketData,
+            policy = policy.copy(slippageBps = policy.slippageBps.add(BigDecimal.ONE)), nowEpochMillis = { now }
+        )
+        assertRefused("COSTS_CHANGED", proposalId, request, costlier)
+    }
+
+    /** A decision from before #246 has no quote to compare with: it cannot send an order, it is evaluated again. */
+    @Test
+    fun anApprovalWithoutAQuoteBasisIsNotSubmittedRegression() = runBlocking {
+        val (proposalId, request) = approvedMarketProposal(basis = null)
+        assertRefused("NO_BASIS", proposalId, request)
     }
 
     /**

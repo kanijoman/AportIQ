@@ -214,6 +214,26 @@ class PaperProposalRiskGateTest {
         assertEquals("APPROVED", paper.approveProposal("proposal-1", "local-user", at + 1).status)
     }
 
+    /** #246: the decision keeps the quote it judged, the profile's price guard and the costs it assumed. */
+    @Test fun theApprovedDecisionRecordsTheQuoteTheGuardAndTheCostsItRestedOn() = runBlocking<Unit> {
+        captureYesterdaysSnapshot()
+        saveProfileAtTheCeilings()
+
+        val basis = requireNotNull(gate().evaluate(buyProposal(), quote).basis)
+
+        assertEquals(0, BigDecimal("99.95").compareTo(basis.bidPrice))
+        assertEquals(0, BigDecimal("100.05").compareTo(basis.askPrice))
+        assertEquals(quote.observedAtEpochMillis, basis.quoteObservedAtEpochMillis)
+        assertEquals("EODHD", basis.quoteSourceId)
+        assertEquals(
+            PaperExecutionPolicy(20 * 60_000L, BigDecimal("10"), BigDecimal.ZERO, BigDecimal("0.001")), basis.costs
+        )
+        assertEquals(
+            0, RiskProfileForm.toProfile("p1", "EUR", RiskProfileForm.initial(null)).maxPriceDeviationBps
+                .compareTo(basis.maxPriceDeviationBps)
+        )
+    }
+
     /**
      * #319: cash held by an open BUY order on another instrument is not free: the simulator would refuse the new order,
      * so the gate must not approve it.

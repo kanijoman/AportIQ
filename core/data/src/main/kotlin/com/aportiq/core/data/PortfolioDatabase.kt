@@ -976,7 +976,7 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
 val PORTFOLIO_DATABASE_MIGRATIONS: Array<Migration> = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6,
     MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11,
-    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14
+    MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15
 )
 
 @Database(
@@ -989,7 +989,7 @@ val PORTFOLIO_DATABASE_MIGRATIONS: Array<Migration> = arrayOf(
         BacktestDatasetEntity::class, BacktestWalkForwardEvaluationEntity::class, RiskProfileEntity::class,
         KillSwitchChangeEntity::class, PreTradeDecisionEntity::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = true
 )
 abstract class PortfolioDatabase : RoomDatabase() {
