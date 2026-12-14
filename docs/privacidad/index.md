@@ -35,6 +35,7 @@ AportIQ consulta servicios públicos de datos de mercado:
 | EODHD (eodhd.com) | Precios de cierre, cotizaciones retrasadas y calendarios de mercado | Los símbolos consultados y tu token de API |
 | Banco Central Europeo (data-api.ecb.europa.eu) | Tipos de cambio | La divisa consultada |
 | Frankfurter (api.frankfurter.dev) | Tipos de cambio de respaldo | La divisa consultada |
+| Google Play | Comprobar y descargar versiones nuevas de la app | Lo gestiona la tienda de Google con sus propias políticas; AportIQ no le envía datos tuyos |
 
 No se envían a estos servicios tus carteras, tus movimientos ni ningún dato personal. Como en cualquier conexión de red, esos servicios pueden ver la dirección IP desde la que consultas; su tratamiento se rige por sus propias políticas.
 
