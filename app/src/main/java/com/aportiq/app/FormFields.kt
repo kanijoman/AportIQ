@@ -1,6 +1,9 @@
 package com.aportiq.app
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,9 +30,15 @@ internal fun Field(
     OutlinedTextField(value, onValueChange, label = { Text(label) }, modifier = modifier.fillMaxWidth())
 }
 
+/** Chips or buttons side by side that wrap onto further lines when the screen or the font scale leaves no room. */
 @Composable
-internal fun ChipRow(content: @Composable RowScope.() -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(ChipSpacing), content = content)
+@OptIn(ExperimentalLayoutApi::class)
+internal fun ChipRow(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(ChipSpacing),
+        verticalArrangement = Arrangement.spacedBy(ChipSpacing),
+        content = content
+    )
 }
 
 @Composable

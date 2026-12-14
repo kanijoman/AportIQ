@@ -28,21 +28,21 @@ private object Brand {
  */
 data class SemanticColors(val gain: Color, val loss: Color, val warning: Color, val paper: Color)
 
-private val LightSemantic = SemanticColors(
+internal val LightSemantic = SemanticColors(
     gain = Color(0xFF1B6B43),
     loss = Color(0xFFB3261E),
     warning = Color(0xFF8A5A00),
     paper = Color(0xFF3F5D7A)
 )
 
-private val DarkSemantic = SemanticColors(
+internal val DarkSemantic = SemanticColors(
     gain = Color(0xFF6FCF97),
     loss = Color(0xFFFF8A80),
     warning = Brand.Amber,
     paper = Color(0xFF9DB8D4)
 )
 
-private val LightScheme: ColorScheme = lightColorScheme(
+internal val LightScheme: ColorScheme = lightColorScheme(
     primary = Brand.Graphite,
     onPrimary = Brand.Cream,
     secondary = Color(0xFF3F5D7A),
@@ -58,7 +58,7 @@ private val LightScheme: ColorScheme = lightColorScheme(
     onError = Color.White
 )
 
-private val DarkScheme: ColorScheme = darkColorScheme(
+internal val DarkScheme: ColorScheme = darkColorScheme(
     primary = Brand.Amber,
     onPrimary = Brand.Graphite,
     secondary = Color(0xFF9DB8D4),

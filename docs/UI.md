@@ -96,12 +96,14 @@ Origen y licencias: el símbolo es dibujo propio (geometría en `build_brand.py`
 | Iconos de la barra sin lectura de glifos; avisos con descripción «Aviso: …» | hecho |
 | Mensajes de resultado anunciados (`StatusMessage`, región viva educada) | hecho |
 | Estado nunca solo por color (signo, flecha, texto en chips y avisos) | hecho |
-| Zonas táctiles ≥ 48 dp | componentes Material 3 estándar; sin controles propios menores |
+| Zonas táctiles ≥ 48 dp | componentes Material 3 estándar; el interruptor con etiqueta es una sola fila `toggleable` (`Role.Switch`, `minimumInteractiveComponentSize`) y la lista de carteras `selectable` (`Role.RadioButton`) |
+| Filas etiqueta/valor y de acciones con fuente grande | `SummaryBlock`: etiqueta y valor con peso y saltos de línea, leídos como una frase (`SummaryRow.spoken`); `ChipRow` es un `FlowRow` (chips y botones pasan a otra línea); los textos largos junto a un botón llevan `weight(1f)` |
 | Rotación y muerte de proceso sin perder formularios | `rememberSaveable` en todos los formularios; el borrador del perfil de riesgo usa `RiskProfileFormInput.Saver` |
 | Estados vacío/error | mensajes de texto por pantalla; sin estado de carga visual (cadenas «Cargando…») |
-| Contraste AA, escala de fuente 200 %, apaisado y pantallas pequeñas | por verificar en dispositivo (#303) |
+| Contraste AA | verificado por `ThemeContrastTest` para cada par texto/fondo de los dos temas, los semánticos sobre sus tres superficies y los bordes (3:1) |
+| Escala de fuente 200 %, apaisado y pantallas pequeñas | maquetación adaptada (filas anteriores); por verificar en dispositivo (#303) |
 | Tests de UI de lo crítico | tras reactivar la suite (#230) |
 
 ## Pendiente
 - MWR sin pantalla ni informe: necesita las fechas exactas de los flujos del propietario, que el informe periódico no recibe (ver REPORTING).
-- Comprobaciones en dispositivo (#301, #303); tests de Compose reactivados (#230).
+- Comprobaciones en dispositivo con TalkBack, fuente al 200 % y apaisado (#303); tests de Compose reactivados (#230). `FieldRow` (campos en paralelo de Operaciones e Instrumentos) no envuelve: queda por revisar en pantallas estrechas con fuente grande.

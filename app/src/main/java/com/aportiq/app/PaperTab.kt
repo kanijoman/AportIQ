@@ -146,7 +146,9 @@ private fun PaperQueueSection(portfolioViewModel: PortfolioViewModel, screenStat
                 Text("Cuenta: ${proposal.brokerAccountId}")
                 Text("Creada: ${formatMillis(proposal.createdAtEpochMillis)}")
                 if (proposal.status == "PENDING") {
-                    EstimateLines(screenState.paperEstimates[proposal.id], screenState.paperExposureImpacts[proposal.id])
+                    EstimateLines(
+                        screenState.paperEstimates[proposal.id], screenState.paperExposureImpacts[proposal.id]
+                    )
                 }
                 DecisionStatusLine(screenState.paperDecisions[proposal.id])
                 if (proposal.status == "PENDING") {
@@ -165,7 +167,7 @@ private fun PendingProposalActions(
     screenState: PortfolioScreenState,
     proposal: PaperOrderProposalEntity
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    ChipRow {
         Button(
             onClick = { portfolioViewModel.approvePaperProposal(proposal.id) },
             enabled = screenState.selectedListingId == proposal.listingId && screenState.quoteReady()
@@ -199,7 +201,8 @@ private fun PaperOrdersSection(portfolioViewModel: PortfolioViewModel, screenSta
             val proposal = screenState.paperProposals.firstOrNull { it.id == order.proposalId }
             Text(
                 "Orden ${order.id.take(ID_PREVIEW_LENGTH)} · ${order.status} · " +
-                    "listing ${proposal?.listingId ?: "—"} · cuenta ${order.brokerAccountId}"
+                    "listing ${proposal?.listingId ?: "—"} · cuenta ${order.brokerAccountId}",
+                Modifier.weight(1f)
             )
             if (order.status !in CLOSED_ORDER_STATUSES) {
                 TextButton(onClick = { portfolioViewModel.cancelPaperOrder(order.id) }) { Text("Cancelar") }

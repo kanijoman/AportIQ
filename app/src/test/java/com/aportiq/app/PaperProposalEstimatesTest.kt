@@ -70,7 +70,9 @@ class PaperProposalEstimatesTest {
         positionExposuresBase = listOf(PositionExposureValue("ABC", "listing-xnas", "USD", BigDecimal("1000")))
     )
 
-    private fun estimates(valuationFor: PortfolioValuationSource = PortfolioValuationSource { _, _, _, _ -> valuation }) =
+    private fun estimates(
+        valuationFor: PortfolioValuationSource = PortfolioValuationSource { _, _, _, _ -> valuation }
+    ) =
         PaperProposalEstimates(
             FxObservationRepository(fxDb.fxObservationDao()), policy,
             quoteFor = { instrument, listing -> quote.takeIf { instrument == "ABC" && listing == "listing-xnas" } },
@@ -121,7 +123,8 @@ class PaperProposalEstimatesTest {
         saveRate("1.25")
         val unvalued = estimates { _, _, _, _ -> null }
         val proposals = listOf(proposal("a"))
-        assertEquals(emptyMap<String, Any>(), unvalued.impactsForPending("EUR", proposals, unvalued.forPending("EUR", proposals)))
+        val unvaluedEstimates = unvalued.forPending("EUR", proposals)
+        assertEquals(emptyMap<String, Any>(), unvalued.impactsForPending("EUR", proposals, unvaluedEstimates))
         val noFx = estimates()
         val estimatesWithoutFx = noFx.forPending("GBP", proposals)
         assertEquals(emptyMap<String, Any>(), noFx.impactsForPending("GBP", proposals, estimatesWithoutFx))

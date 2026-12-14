@@ -1,5 +1,8 @@
 package com.aportiq.app
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -80,8 +83,15 @@ private fun RiskProfileField(label: String, value: String, onChange: (String) ->
 
 @Composable
 private fun LabelledSwitch(checked: Boolean, onChange: (Boolean) -> Unit, onText: String, offText: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Switch(checked = checked, onCheckedChange = onChange)
+    // The whole row is the switch, so a screen reader announces "<text>, switch" and the label is tappable.
+    Row(
+        Modifier
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .minimumInteractiveComponentSize(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Switch(checked = checked, onCheckedChange = null)
         Text(if (checked) onText else offText)
     }
 }

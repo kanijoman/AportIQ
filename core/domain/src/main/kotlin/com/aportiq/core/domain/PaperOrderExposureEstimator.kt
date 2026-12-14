@@ -47,11 +47,11 @@ object PaperOrderExposureEstimator {
         fxRateToBase: BigDecimal?,
         valuation: PortfolioPerformanceSnapshot
     ): PaperOrderExposureImpact? {
-        if (valuation.totalEquityBase.signum() <= 0) return null
         val delta = when (request.side) {
             BrokerOrderSide.BUY -> notionalBase
             BrokerOrderSide.SELL -> valuedUnitsSold(request, listingId, fxRateToBase, valuation)?.negate()
-        } ?: return null
+        }
+        if (delta == null || valuation.totalEquityBase.signum() <= 0) return null
         val instrumentBefore = valuation.instrumentExposureBase(request.instrumentId)
         return PaperOrderExposureImpact(
             baseCurrency = valuation.baseCurrency,
@@ -71,8 +71,11 @@ object PaperOrderExposureEstimator {
     ): BigDecimal? {
         val price = valuation.marketDataUsed.firstOrNull {
             it.instrumentId == request.instrumentId && it.listingId == listingId && it.currency == request.currency
-        } ?: return null
-        return request.quantity.multiply(price.price).multiply(fxRateToBase ?: return null)
-            .setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+        }
+        return if (price == null || fxRateToBase == null) {
+            null
+        } else {
+            request.quantity.multiply(price.price).multiply(fxRateToBase).setScale(MONEY_SCALE, RoundingMode.HALF_UP)
+        }
     }
 }

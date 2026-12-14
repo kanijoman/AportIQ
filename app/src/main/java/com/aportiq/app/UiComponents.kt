@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.aportiq.core.data.BrokerAccountMode
 import java.math.BigDecimal
@@ -56,9 +57,17 @@ fun SummaryBlock(text: String, modifier: Modifier = Modifier) {
             when {
                 row.warning -> StaleDataNotice(row.value)
                 row.label == null -> Text(row.value, style = MaterialTheme.typography.bodyMedium)
-                else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(row.label, style = MaterialTheme.typography.bodyMedium)
-                    Text(row.value, style = MaterialTheme.typography.bodyMedium.merge(TabularFigures))
+                else -> Row(
+                    Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = row.spoken() },
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Both texts may wrap at large font scales; neither pushes the other off screen.
+                    Text(row.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        row.value, Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.bodyMedium.merge(TabularFigures),
+                        textAlign = TextAlign.End
+                    )
                 }
             }
         }

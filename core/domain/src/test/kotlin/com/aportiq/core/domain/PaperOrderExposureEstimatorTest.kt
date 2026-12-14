@@ -26,7 +26,11 @@ class PaperOrderExposureEstimatorTest {
         )
     )
 
-    private fun request(side: BrokerOrderSide, quantity: String = "10", instrument: String = "ABC") = BrokerOrderRequest(
+    private fun request(
+        side: BrokerOrderSide,
+        quantity: String = "10",
+        instrument: String = "ABC"
+    ) = BrokerOrderRequest(
         "c", "acc", instrument, side, BrokerOrderType.LIMIT, bd(quantity), bd("100"), null, "USD",
         BrokerTimeInForce.GOOD_TIL_CANCELLED
     )

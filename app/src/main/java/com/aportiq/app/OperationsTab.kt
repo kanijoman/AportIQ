@@ -195,7 +195,8 @@ private fun TransferCorrectionsSection(portfolioViewModel: PortfolioViewModel, s
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 "Transferencia ${originalOut.transferId?.take(ID_PREVIEW_LENGTH)}: $source → $target · " +
-                    UiFormat.money(amount, originalOut.currency)
+                    UiFormat.money(amount, originalOut.currency),
+                Modifier.weight(1f)
             )
             TextButton(onClick = { pendingTransferId = originalOut.transferId }) { Text("Corregir") }
         }
